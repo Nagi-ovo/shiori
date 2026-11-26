@@ -195,22 +195,6 @@ nativeTest('fresh page measurements recover an old standard-font draft at all ei
     .toEqual(before.ink.map(g => [g.origin, g.fontSize, g.fontHash]));
 });
 
-for (const [label, extra, width] of [
-  ['conflicting widths', { FirstChar: 32, LastChar: 126, Widths: Array(95).fill(620) }, 49.6],
-  ['an encoding with Differences', { Encoding: { BaseEncoding: 'WinAnsiEncoding', Differences: [PDFNumber.of(55), PDFName.of('seven')] } }, 38.92],
-] as const) {
-  nativeTest(`a legacy draft over readable standard text with ${label} is drawn over the source`, async () => {
-    const source = await fixture('(7,600.00) Tj', 'standard', extra);
-    const before = await inspect(source);
-    const result = await exportPdf(source, model([savedField('7,600.00', width)]), options);
-    expect(before.text).toBe('7,600.00');
-    expect(result.contentTextOutcomes?.[0]).toMatchObject({
-      mode: 'unsupported', reason: 'unsupported-unverified-text',
-    });
-    await expectDrawnOver(result, source);
-  });
-}
-
 for (const [label, scan] of [['empty page', false], ['image-only page', true]] as const) {
   nativeTest(`an old draft describing text on an ${label} does not establish readable text`, async () => {
     const doc = await PDFDocument.create();

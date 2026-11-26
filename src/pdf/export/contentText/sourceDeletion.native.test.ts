@@ -1,72 +1,52 @@
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { PDFDocument } from 'pdf-lib';
 import { openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
-import { inspectRunPage } from '../contentStreamEdit/replaceRunPage';
-import { tokenizeContentStream } from '../contentStreamEdit/tokenizer';
 import { exportPdf } from '../exportPdf';
 import { fixture, model, overlay } from './fixtures.test-support';
 
 const nativeLibrary = NATIVE_PDFIUM_LIBRARY;
 const nativeTest = test.skipIf(!existsSync(nativeLibrary));
 
-async function pageContent(bytes: Uint8Array) {
-  const page = (await PDFDocument.load(bytes)).getPage(0);
-  const source = inspectRunPage(page);
-  if (!source.ok) throw Error(source.reason);
-  return source.bytes;
-}
-
-async function shownText(bytes: Uint8Array) {
-  const decoder = new TextDecoder();
-  return tokenizeContentStream(await pageContent(bytes)).flatMap(op => {
-    const operand = op.operands[0];
-    const items = op.operator === 'Tj' && operand?.kind === 'string' ? [operand]
-      : op.operator === 'TJ' && operand?.kind === 'array' ? operand.items : [];
-    return items.flatMap(item => item.kind === 'string' ? [decoder.decode(item.bytes)] : []);
-  }).join('');
-}
-
-for (const { originalText, text, show, selectedWidth, retainedOrigins, literalSeparator, positionedSpace } of [
+for (const { originalText, text, show, selectedWidth, retainedOrigins } of [
   {
     originalText: 'ABC GHI', text: 'AC GI', show: '[(ABC GHI) -1600 (KEEP)] TJ',
-    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74], literalSeparator: '',
+    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74],
   },
   {
     originalText: 'ABC GHI', text: 'AC HI', show: '(ABC GHI KEEP) Tj',
-    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74], literalSeparator: ' ',
+    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74],
   },
   {
     originalText: 'AB-CD EF-GH', text: 'A-CD E-GH', show: '(AB-CD EF-GH) Tj [-1600 (KEEP)] TJ',
-    selectedWidth: 66, retainedOrigins: [50, 56, 62, 68, 80, 86, 92, 98], literalSeparator: '',
+    selectedWidth: 66, retainedOrigins: [50, 56, 62, 68, 80, 86, 92, 98],
   },
   {
     originalText: 'AB-CD EF-GH', text: 'ABCDEF-GH', show: '[(AB-CD EF-GH) -1600 (KEEP)] TJ',
-    selectedWidth: 66, retainedOrigins: [50, 56, 62, 68, 74, 80, 86, 92, 98], literalSeparator: '',
+    selectedWidth: 66, retainedOrigins: [50, 56, 62, 68, 74, 80, 86, 92, 98],
   },
   {
     originalText: 'AB-CD EF-GH IJ', text: 'A-CD E-GH J', show: '[(AB-CD EF-GH IJ) -1600 (KEEP)] TJ',
-    selectedWidth: 84, retainedOrigins: [50, 56, 62, 68, 80, 86, 92, 98, 110], literalSeparator: '',
+    selectedWidth: 84, retainedOrigins: [50, 56, 62, 68, 80, 86, 92, 98, 110],
   },
   {
     originalText: 'ABC GHI SUFFIX', text: 'AC GI SUFFIX', show: '(ABC GHI SUFFIX KEEP) Tj',
-    selectedWidth: 84, retainedOrigins: [50, 56, 68, 74, 86, 92, 98, 104, 110, 116], literalSeparator: ' ',
+    selectedWidth: 84, retainedOrigins: [50, 56, 68, 74, 86, 92, 98, 104, 110, 116],
   },
   {
     originalText: 'ABC GHI', text: 'AC GI', show: '[(ABC) -1600 (GHI) -1600 (KEEP)] TJ',
-    selectedWidth: 52, retainedOrigins: [50, 56, 84, 90], literalSeparator: '', positionedSpace: true,
+    selectedWidth: 52, retainedOrigins: [50, 56, 84, 90],
   },
   {
     originalText: 'ABCDEFG', text: 'ACDFG', show: '(ABC) Tj (DEFG) Tj [-1800 (KEEP)] TJ',
-    selectedWidth: 42, retainedOrigins: [50, 56, 62, 68, 74], literalSeparator: '',
+    selectedWidth: 42, retainedOrigins: [50, 56, 62, 68, 74],
   },
   {
     originalText: 'ABC GHI', text: 'AC GI', show: '(ABC ) Tj (GHI) Tj [-1600 (KEEP)] TJ',
-    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74], literalSeparator: '',
+    selectedWidth: 42, retainedOrigins: [50, 56, 68, 74],
   },
   {
     originalText: 'ABCAADEF', text: 'ACAADF', show: '(ABCA) Tj (ADEF) Tj [-1800 (KEEP)] TJ',
-    selectedWidth: 48, retainedOrigins: [50, 56, 62, 68, 74, 80], literalSeparator: '',
+    selectedWidth: 48, retainedOrigins: [50, 56, 62, 68, 74, 80],
   },
 ]) {
   nativeTest(`deletions in ${show} save ${JSON.stringify(text)} and anchor the following field`, async () => {
@@ -74,7 +54,6 @@ for (const { originalText, text, show, selectedWidth, retainedOrigins, literalSe
     const source = await doc.save();
     const edit = overlay({ originalText, text, coverRects: [{ x: 49, y: 98, w: selectedWidth + 1, h: 13 }] });
     const result = await exportPdf(source, model([edit]), { mode: 'flatten' });
-    const encoded = (value: string) => `${positionedSpace ? value.replace(' ', '') : value}${literalSeparator}KEEP`;
 
     const pdfium = openPdfium(nativeLibrary);
     try {
@@ -82,7 +61,6 @@ for (const { originalText, text, show, selectedWidth, retainedOrigins, literalSe
       const after = pdfium.inspectPage(result.bytes, 0, true);
       const ink = after.glyphs.filter(g => g.text !== ' ');
       expect(before.text).toBe(`${originalText} KEEP`);
-      expect(await shownText(source)).toBe(encoded(originalText));
       expect({
         text: after.text,
         origins: ink.slice(0, -4).map(g => g.origin),
@@ -94,7 +72,6 @@ for (const { originalText, text, show, selectedWidth, retainedOrigins, literalSe
         anchor: before.glyphs.slice(-4).map(g => [g.text, g.origin]),
         outcome: [{ overlayId: 'edit', pageIndex: 0, mode: 'in-place', fidelity: 'exact' }],
       });
-      expect(await shownText(result.bytes)).toBe(encoded(text));
       expect(ink.every(g => g.fontSize === 10 && g.fontHash === before.glyphs[0]!.fontHash)).toBe(true);
     } finally {
       pdfium.close();

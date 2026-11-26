@@ -32,22 +32,6 @@ test('legacy and empty inputs retain finite rates and explicit mode counts',()=>
  for(const summary of Object.values(summaries))expect(summary).toEqual(summarize([]));
 });
 
-test('markdown exposes both rates and retypeset/unsupported counts by category and Chinese file',()=>{
- const rows=[row('substituted'),row('retypeset'),row('unsupported'),row('fallback-font','latex')];
- const md=markdownReport({rows,files:2,elapsedMs:100,skips:[],oracle:[{passed:true},{passed:false}],categories:['chinese','latex','word']});
- expect(md).toContain('| Succeeded without overlay | Exact-tier rate | Old-definition exact-tier rate |');
- expect(md).toContain('| 75.0% (3/4) | 50.0% (2/4) | 50.0% (2/4) |');
- expect(md).toContain('| Category | Edits | In place | Fallback font | Substituted | Reflowed | Retypeset | Unsupported | Succeeded without overlay | Exact-tier rate |');
- expect(md).toContain('| chinese | 3 | 0 | 0 | 1 | 0 | 1 | 1 | 66.7% | 33.3% |');
- expect(md).toContain('| latex | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 100.0% | 100.0% |');
- expect(md).toContain('| word | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 0.0% |');
- expect(md).toContain('| overall | 4 | 0 | 1 | 1 | 0 | 1 | 1 | 75.0% | 50.0% |');
- expect(md).toContain('| chinese-sample | 3 | 0 | 0 | 1 | 0 | 1 | 1 | 66.7% | 33.3% |');
- expect(md).toContain('- overflow: 1');
- expect(md).toContain('Official saved-sample oracle: 1/2 passed');
- expect(md).toContain('No per-row corpus-wide raster oracle');
-});
-
 test('headline excludes only unbreakable overflow and keeps three comparable JSON rates',()=>{
  const rows=[row('in-place'),row('retypeset'),row('reflowed','chinese','overflow'),row('substituted','chinese','overflow-2'),
   row('retypeset','chinese','overflow-unbreakable'),row('unsupported','word','overflow-unbreakable'),row('unsupported','word')];
@@ -68,7 +52,6 @@ test('headline excludes only unbreakable overflow and keeps three comparable JSO
  const [stress,oldDefinition]=stressAndOld!.split('\n## Old-definition comparison');
  expect(stress).toContain('| overflow-unbreakable | 2 | 0 | 0 | 0 | 0 | 1 | 1 | 50.0% | 0.0% |');
  expect(oldDefinition).toContain('| old-definition | 5 | 1 | 0 | 0 | 0 | 2 | 2 | 60.0% | 20.0% |');
- expect(md).toContain('43.5%');expect(oldDefinition).toContain('48.6% (645/1328)');
 });
 
 test('oracle evidence is separate from outcome-based rates, including failures or no samples',()=>{

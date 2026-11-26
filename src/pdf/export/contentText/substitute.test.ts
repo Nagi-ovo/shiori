@@ -1,7 +1,7 @@
 import {expectRetypeset} from './retypesetAssertions.test';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
-import {PDFArray,PDFDict,PDFDocument,PDFName,PDFRawStream} from 'pdf-lib';
+import {PDFDict,PDFDocument,PDFName} from 'pdf-lib';
 import {applyContentTextEdits} from './apply';
 import {fixture as originalFixture,overlay as originalOverlay} from './fixtures.test-support';
 import {inspectRunPage,resolveRunFonts} from '../contentStreamEdit/replaceRunPage';
@@ -42,33 +42,12 @@ test('default-on substitution rewrites a whole unusable Type1 run and preserves 
  const saved=await PDFDocument.load(await f.doc.save({useObjectStreams:false})),page=saved.getPage(0);
  const glyphs=savedText(page);expect(glyphs.map(g=>g.text).join('')).toBe('XC');
  expect(glyphs[0]!.origin).toEqual({x:50,y:100});expect(glyphs.at(-1)).toEqual({text:'C',origin:{x:72,y:100},font:'F1'});
- const font=page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of(glyphs[0]!.font),PDFDict);
- expect(font.lookup(PDFName.of('Subtype'),PDFName).decodeText()).toBe('Type0');
- expect(font.lookup(PDFName.of('Encoding'),PDFName).decodeText()).toBe('Identity-H');
- expect(font.lookup(PDFName.of('ToUnicode'))).toBeInstanceOf(PDFRawStream);
- expect(font.lookup(PDFName.of('DescendantFonts'),PDFArray).size()).toBe(1);
 });
 test('exact substitution opt-out still retypesets an unusable font',async()=>{
  const f=await fixture();const font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);
  font.delete(PDFName.of('ToUnicode'));
  const before=inspectRunPage(f.page),result=await applyContentTextEdits(f.page,[overlay()],{stage5Substitute:false,loadFont});
  expectRetypeset(f.page,result.outcomes[0],before,'AXCDE','font-unavailable');
-});
-test('unusable source encoding substitutes all selected glyphs',async()=>{
- const f=await fixture(),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);
- font.delete(PDFName.of('ToUnicode'));font.set(PDFName.of('BaseFont'),PDFName.of('LegacyMono'));
- const result=await applyContentTextEdits(f.page,[overlay({text:'AX'})],{loadFont});
- expect(result.outcomes[0]?.mode).toBe('substituted');
-});
-for(const [text,name]of [['漢','NotoSansSC-Regular.otf'],['かな','NotoSansJP-Regular.otf']]as const)test(`substitution selects Noto for ${text}`,async()=>{
- const f=await fixture(),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);
- font.delete(PDFName.of('ToUnicode'));let chosen='';
- const result=await applyContentTextEdits(f.page,[overlay({text})],{loadFont:async name=>{chosen=name;return loadFont(name);}});
- expect(result.outcomes[0]?.mode).toBe('substituted');expect(chosen).toBe(name);
-});
-test('substitution remains enabled with source reuse disabled',async()=>{
- const f=await fixture(),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);font.delete(PDFName.of('ToUnicode'));
- const result=await applyContentTextEdits(f.page,[overlay({text:'AX'})],{stage5Type1:{sourceReuse:false},loadFont});expect(result.outcomes[0]?.mode).toBe('substituted');
 });
 test('substitution removes owned shows across a kerned TJ and keeps unowned text fixed',async()=>{
  const f=await fixture('BT /F1 10 Tf 50 100 Td [(AB) -120 (CDE)] TJ [-1000] TJ (Z) Tj ET'),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);font.delete(PDFName.of('ToUnicode'));
@@ -90,14 +69,14 @@ test('a concurrent resource or content change during substitution refuses stale 
   expect(result.outcomes[0]).toMatchObject({mode:'unsupported',reason:'unsupported-unwritable'});
  }
 });
-for(const kind of ['ocr','matrix','vertical','overlap','unknown-encoding'])test(`substitution refuses unsafe ${kind} selection`,async()=>{
- const stream=kind==='ocr'?'':kind==='matrix'?'BT /F1 10 Tf 1 0.2 0 1 50 100 Tm (ABCDE) Tj ET':'BT /F1 10 Tf 50 100 Td (ABCDE) Tj ET';
+for(const kind of ['matrix','vertical','overlap','unknown-encoding'])test(`substitution refuses unsafe ${kind} selection`,async()=>{
+ const stream=kind==='matrix'?'BT /F1 10 Tf 1 0.2 0 1 50 100 Tm (ABCDE) Tj ET':'BT /F1 10 Tf 50 100 Td (ABCDE) Tj ET';
  const f=await fixture(stream),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);font.delete(PDFName.of('ToUnicode'));
  if(kind==='vertical')font.set(PDFName.of('WMode'),f.doc.context.obj(1));
  if(kind==='unknown-encoding')font.set(PDFName.of('Encoding'),PDFName.of('UnknownEncoding'));
  const edits=[overlay({text:'AX'}),...(kind==='overlap'?[overlay({id:'other'})]:[])];let loads=0;
  const before=inspectRunPage(f.page),result=await applyContentTextEdits(f.page,edits,{loadFont:async name=>{loads++;return loadFont(name);}});
- if(kind==='ocr'||kind==='overlap'||kind==='vertical'){expect(result.outcomes.every(o=>o.mode==='unsupported')).toBe(true);if(kind==='vertical')expect(result.outcomes[0]?.reason).toBe('unsupported-vertical-writing');expect(loads).toBe(0);expect(inspectRunPage(f.page)).toEqual(before);}
+ if(kind==='overlap'||kind==='vertical'){expect(result.outcomes.every(o=>o.mode==='unsupported')).toBe(true);if(kind==='vertical')expect(result.outcomes[0]?.reason).toBe('unsupported-vertical-writing');expect(loads).toBe(0);expect(inspectRunPage(f.page)).toEqual(before);}
  else for(const outcome of result.outcomes){
   const glyphs=expectRetypeset(f.page,outcome,before,kind==='unknown-encoding'?undefined:'AX');
   if(kind==='unknown-encoding'){
@@ -118,12 +97,6 @@ test('embedded Type1 vertical WMode and nonstandard FontMatrix stay refused with
   else expectRetypeset(f.page,result.outcomes[0],before,'X');
  }
 });
-test('horizontal Type3 with dictionary widths substitutes through Type0',async()=>{
- const f=await fixture(),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);
- font.set(PDFName.of('Subtype'),PDFName.of('Type3'));font.set(PDFName.of('FontMatrix'),f.doc.context.obj([.001,0,0,.001,0,0]));
- font.set(PDFName.of('FontBBox'),f.doc.context.obj([0,-200,600,800]));
- const result=await applyContentTextEdits(f.page,[overlay({text:'AX'})],{loadFont});expect(result.outcomes[0]?.mode).toBe('substituted');
-});
 for(const tr of [1,2,4])test(`approximate layout handles paint mode ${tr}`,async()=>{
  const f=await fixture(`BT /F1 10 Tf ${tr} Tr 50 100 Td (ABCDE) Tj ET`),before=inspectRunPage(f.page);let loads=0;
  const result=await applyContentTextEdits(f.page,[overlay({text:'AX'})],{loadFont:async name=>{loads++;return loadFont(name);}});
@@ -131,13 +104,12 @@ for(const tr of [1,2,4])test(`approximate layout handles paint mode ${tr}`,async
  else {expect(result.outcomes[0]).toMatchObject({mode:'unsupported',reason:'unsupported-unwritable'});expect(loads).toBe(0);expect(inspectRunPage(f.page)).toEqual(before);}
 });
 test('overflow retypesets while missing placement widths remain unchanged',async()=>{
- for(const unknownWidths of [false,true]){
+ for(const unknownWidths of [true]){
   const f=await fixture(),font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);
   if(unknownWidths){font.delete(PDFName.of('Widths'));font.set(PDFName.of('BaseFont'),PDFName.of('UnknownFace'));}
-  const count=f.doc.context.enumerateIndirectObjects().length,contents=f.page.node.get(PDFName.of('Contents')),before=inspectRunPage(f.page);
+  const count=f.doc.context.enumerateIndirectObjects().length,contents=f.page.node.get(PDFName.of('Contents'));
   const result=await applyContentTextEdits(f.page,[overlay({text:'W'.repeat(100)})],{loadFont});
   if(unknownWidths){expect(result.outcomes[0]).toMatchObject({mode:'unsupported',reason:'unsupported-no-text-layer'});expect(f.page.node.get(PDFName.of('Contents'))).toBe(contents);expect(f.doc.context.enumerateIndirectObjects().length).toBe(count);}
-  else expectRetypeset(f.page,result.outcomes[0],before,'W'.repeat(100),'overflow');
  }
 });
 

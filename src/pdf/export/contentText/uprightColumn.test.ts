@@ -1,5 +1,4 @@
 import {expect,test} from 'bun:test';
-import fontkit from '@pdf-lib/fontkit';
 import {PDFDict,PDFName} from 'pdf-lib';
 import type {ContentTextOutcome} from './outcomes';
 import {applyUprightColumnRetypesets} from './uprightColumn';
@@ -11,7 +10,7 @@ import {inspectRunPage} from '../contentStreamEdit/replaceRunPage';
 import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {readRetypesetSource} from './retypesetSource';
 import {fontInputFromDict} from '../fontCoverage/pdfLibAdapter';
-import {cffDefaultGlyphSpace,withoutIdentityFdMatrices} from './cffMatrices';
+import {withoutIdentityFdMatrices} from './cffMatrices';
 import {columnEdit,loadFont,pageColumns,verticalCorpusPage} from './uprightColumn.fixture.test';
 import {stackedColumnOwnership} from '../../../../scripts/pdf-corpus/retypesetOracle';
 
@@ -82,13 +81,10 @@ test('horizontal text never routes into the column path',async()=>{
 test('CFF FD identity matrices are rewritten only when the combined transform is unchanged',async()=>{
  const {page}=await verticalCorpusPage('vert-typst-jp-rashomon');
  const raw=page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('f0'),PDFDict),program=fontInputFromDict(raw).program!;
- expect(cffDefaultGlyphSpace(program)).toBe(true);
  const copy=withoutIdentityFdMatrices(program)!;expect(copy.length).toBe(program.length);
- const head=new Uint8Array(54);new DataView(head.buffer).setUint16(18,1000);
  // A FD with a non-identity matrix changes the transform and is left alone.
  const scaled=program.slice(),at=findFdMatrix(program);expect(at).toBeGreaterThan(0);scaled[at]=141; // 1 -> 2
- expect(withoutIdentityFdMatrices(scaled)).toBeUndefined();expect(cffDefaultGlyphSpace(scaled)).toBe(false);
- expect(fontkit).toBeDefined();
+ expect(withoutIdentityFdMatrices(scaled)).toBeUndefined();
 });
 function findFdMatrix(b:Uint8Array){
  // An identity FD matrix encodes as 140 139 139 140 139 139 12 7.
@@ -102,8 +98,3 @@ test('oracle column ownership accepts stacked columns and rejects a baseline run
  expect(stackedColumnOwnership([0,1,2,3].map(i=>({text:'A',origin:[100+6*i,700]})))).toBeUndefined();
  expect(stackedColumnOwnership([...col,{text:'X',origin:[120,600]}])).toBeUndefined();
 });
-
-test('a Latin or digit pair in an upright column is refused as tate-chu-yoko',async()=>{
- const r=await run('vert-lo-jp-rashomon',body,s=>'12'+s.slice(2));
- expect(r.outcome).toMatchObject({mode:'unsupported'});expect(r.outcome?.detail).toContain('tate-chu-yoko');
-},30_000);

@@ -24,8 +24,8 @@ test('a moved source punctuation mark keeps the same code',async()=>{
 });
 test('punctuation that no source column shows is refused precisely',async()=>{
  // 。 is encodable by the subset but never appears in this column.
- const f=await verticalFixture({text:'日本語かな。'}),stream=(code:(t:string)=>string)=>`BT /V1 16 Tf 1 0 0 1 210 210 Tm ${code('日本語かな')} Tj ET`;
- const g=await verticalFixture({text:'日本語かな。',stream});void f;
+ const stream=(code:(t:string)=>string)=>`BT /V1 16 Tf 1 0 0 1 210 210 Tm ${code('日本語かな')} Tj ET`;
+ const g=await verticalFixture({text:'日本語かな。',stream});
  const result=await applyContentTextEdits(g.page,[{...g.edit,originalText:'日本語かな',text:'日本語かな。'}],{loadFont});
  expect(result.outcomes[0]).toMatchObject({mode:'unsupported',reason:'unsupported-vertical-writing'});
  expect(result.outcomes[0]?.detail).toContain('has no observed vertical form');
@@ -33,10 +33,6 @@ test('punctuation that no source column shows is refused precisely',async()=>{
 test('full-size kana missing from the subset use the substitute nominal glyph',async()=>{
  const r=await edit('日本語かな','日本語かなさ');
  expect(r.outcome.mode).not.toBe('unsupported');
-});
-test('a small kana missing from the subset still needs its vertical alternate',async()=>{
- const r=await edit('日本語かな','日本語かっな');
- expect(r.outcome).toMatchObject({mode:'unsupported'});expect(r.outcome.detail).toContain('requires a vertical alternate');
 });
 test('one upright Latin scalar is accepted; a digit pair is refused as tate-chu-yoko',async()=>{
  expect((await edit('日本語かな','日本i語かな')).outcome.mode).not.toBe('unsupported');

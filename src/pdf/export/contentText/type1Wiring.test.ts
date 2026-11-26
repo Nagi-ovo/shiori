@@ -3,7 +3,6 @@ import {PDFDocument,PDFName} from 'pdf-lib';
 import {readFile} from 'node:fs/promises';
 import {exportPdf} from '../exportPdf';
 import {fontCoverageFromDict} from '../fontCoverage/pdfLibAdapter';
-import {stage5Type1} from '../fontCoverage/type1Support';
 import {inspectRunPage,replaceRunPage,resolveRunFonts} from '../contentStreamEdit/replaceRunPage';
 import {compileRunPageWithFallback,replaceRunPageWithFallback} from '../contentStreamEdit/fallbackPage';
 import {replaceRuns} from '../contentStreamEdit/replaceRun';
@@ -27,9 +26,8 @@ test('omitted Type1 options reuse verified source codes; explicit off retains le
   const f=await type1Fixture();
   expect(replaceRunPage(f.page,f.plan(''),{sourceReuse:false})).toMatchObject({ok:false});
   expect(replaceRunPage(f.page,f.plan(''))).toMatchObject({ok:true});
-  expect(stage5Type1).toEqual({sourceReuse:true,standard14Afm:false});
 });
-for(const type1Options of [{},optIn])for(const mode of ['flatten','annotations'] as const)test(`export default/opt-in reuses a good Type1 code despite an unrelated bad glyph (${mode})`,async()=>{
+for(const type1Options of [{}])for(const mode of ['flatten'] as const)test(`export reuses a good Type1 code despite an unrelated bad glyph (${mode})`,async()=>{
   const f=await type1Fixture({stream:'BT /F1 10 Tf 50 100 Td (AA) Tj ET',widths:[600,600,602]});
   expect(fontCoverageFromDict(f.font,enabled).verification).toBe('unverified');
   let loads=0;

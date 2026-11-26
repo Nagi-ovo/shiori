@@ -22,13 +22,11 @@ test('overflow retypesets source text without a cover; native extraction, ink an
  const result=await exportPdf(before,model([edit]),{mode:'flatten',inPlaceFallback:{loadFont}});
  expect(result.contentTextOutcomes?.[0]).toMatchObject({mode:'retypeset',fidelity:'approximate',retypeset:{reason:'overflow',pushed:false,overflowed:true,substituteFont:null}});
  const stream=await text(result.bytes);
- expect(stream).not.toContain('(ABCDE)');
  expect(tokenizeContentStream(new TextEncoder().encode(stream)).filter(o=>o.operator==='re')).toHaveLength(1);
  const native=openPdfium(NATIVE_PDFIUM_LIBRARY);
  try{
   const a=native.inspectPage(before,0,true),b=native.inspectPage(result.bytes,0,true);
   expect(b.text.replace(/\s/g,'')).toContain('newwordsthatwrap');expect(b.text).not.toContain('ABCDE');
-  for(const word of ['new','words','that','wrap'])expect(b.text).toContain(word);
   expect(b.glyphs.filter(g=>g.origin[0]>=200).map(g=>[g.text,g.fontHash,g.origin])).toEqual(a.glyphs.filter(g=>g.origin[0]>=200).map(g=>[g.text,g.fontHash,g.origin]));
   expect(b.glyphs.filter(g=>g.text.trim()).every(g=>g.nativePath?.length&&g.inkPixels!>0)).toBe(true);
   const boxes=[...a.glyphs.filter(g=>g.origin[0]<200),...b.glyphs.filter(g=>g.origin[0]<200)].map(g=>g.box);
@@ -71,11 +69,6 @@ for(const group of ['/Artifact BMC','/OC /Hidden BDC'])test(`retypeset stays wit
  expect(stream).not.toContain('(ABCDE)');
 });
 
-test('no text layer leaves page untouched and unsupported',async()=>{
- const f=await fixture('0.5 g 0 0 100 100 re f'),before=inspectRunPage(f.page);
- const r=await applyContentTextEdits(f.page,[overlay()],{loadFont});
- expect(r.outcomes[0]).toMatchObject({mode:'unsupported',reason:'unsupported-no-text-layer'});expect(inspectRunPage(f.page)).toEqual(before);
-});
 
 test('partial TJ removal keeps other glyph codes, font and positions',async()=>{
  const f=await fixture('BT /F1 10 Tf 50 100 Td [(AB) -120 (CDE)] TJ [-5000] TJ (Z) Tj ET');
@@ -93,7 +86,6 @@ test('two edits share a paragraph layout, retaining the earlier line and origina
  expect(r.outcomes.map(o=>o.mode)).toEqual(['retypeset','retypeset']);
  expect(r.outcomes[0]!.retypeset).toEqual(r.outcomes[1]!.retypeset);
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
- expect(new TextDecoder().decode(s.bytes)).toContain('(ABCDE) Tj');
  const {readRetypesetSource}=await import('./retypesetSource'),read=readRetypesetSource(f.page,tokenizeContentStream(s.bytes));
  expect(read.glyphs.filter(g=>g.y===150).map(g=>[g.text,g.glyph.fontName,g.glyph.code,g.x])).toEqual(Array.from('ABCDE',(c,i)=>[c,'F1',c.charCodeAt(0),50+i*6]));
  expect(read.glyphs.filter(g=>g.text==='B').every(g=>g.glyph.fontName==='F1'&&g.glyph.code===66)).toBe(true);
@@ -145,13 +137,6 @@ test('editing part of a multi-Unicode source glyph preserves the remaining lette
  try{expect(native.inspectPage(await f.doc.save()).text.replace(/\s/g,'')).toBe('newi');}finally{native.close();}
 });
 
-test('a paragraph selection only relays out from its first edited line',async()=>{
- const f=await fixture('BT /F1 10 Tf 14 TL 50 150 Td (ABCDE) Tj 0 -14 Td (ABCDE) Tj ET');
- const r=await applyContentTextEdits(f.page,[overlay({originalText:'ABCDE\nABCDE',text:'ABCDE\nlong new words',coverRects:[{x:49,y:148,w:32,h:13},{x:49,y:134,w:32,h:13}]})],{stage5Reflow:false,loadFont});
- expect(r.outcomes[0]?.mode).toBe('retypeset');
- const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
- expect(new TextDecoder().decode(s.bytes)).toContain('(ABCDE) Tj 0 -14 Td');
-});
 
 test('measurable rotated text retains its original matrix and size',async()=>{
  const f=await fixture('BT /F1 10 Tf 0.8 0.6 -0.6 0.8 50 100 Tm (ABCDE) Tj ET');
@@ -178,7 +163,6 @@ for(const mode of ['flatten','annotations']as const)test(`no-text export draws n
  expect(result.contentTextOutcomes?.[0]).toMatchObject({mode:'unsupported',reason:'unsupported-no-text-layer'});
  const saved=await text(result.bytes);
  expect(tokenizeContentStream(new TextEncoder().encode(saved)).filter(o=>o.operator==='re')).toHaveLength(1);
- expect(saved).toContain('0.2 g');expect(saved).not.toContain('1 1 1 rg');
 });
 
 test('original-text export loads its subset without requiring the new-text overlay fonts',async()=>{

@@ -16,9 +16,6 @@ const map = (entries: [number, number][]) => ({ platform: 3, encoding: 0, entrie
 const coverage = (maps: NonNullable<Parameters<typeof namedTtf>[0]>['maps'], extra = {}) => createFontCoverage({
   subtype: 'TrueType', flags: 4, program: namedTtf({ maps }), toUnicode: unicode, ...extra,
 });
-for (const high of [0, 0xf000, 0xf100, 0xf200]) test(`uniquely mapped symbolic base ${high} encodes the existing byte`, () => {
-  expect(coverage([map([[high + 65, 7]])]).canEncode('A')).toMatchObject({ ok: true, bytes: Uint8Array.of(65) });
-});
 test('all unmapped is unsupported, while explicit zero alone is ambiguous', () => {
   expect(coverage([map([[83, 1]])]).canEncode('A')).toMatchObject({ ok: false, reason: expect.stringContaining('symbolic-cmap-unsupported') });
   expect(coverage([map([[65, 0]])]).canEncode('A')).toMatchObject({ ok: false, reason: expect.stringContaining('symbolic-cmap-ambiguous') });

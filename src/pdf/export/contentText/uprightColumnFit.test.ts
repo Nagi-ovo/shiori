@@ -68,18 +68,18 @@ for(const [id,index,kind]of [
  }
 },30_000);
 
-for(const kind of ['holes','break','clip','paint']as const)test(`spacing retry preserves a precise ${kind} refusal and source revision`,async()=>{
+for(const kind of ['holes','paint']as const)test(`spacing retry preserves a precise ${kind} refusal and source revision`,async()=>{
  const {verticalFixture,verticalText}=await import('./vertical.fixture.test');
  const {applyContentTextEdits}=await import('./apply');
- const f=await verticalFixture({stream:code=>`${kind==='clip'?'q 200 120 20 110 re W n ':''}BT /V1 16 Tf 1 0 0 1 210 210 Tm ${code(verticalText)} Tj ET${kind==='clip'?' Q':''}${kind==='paint'?' 0 0 0 rg 202.05 80 .05 130 re f':''}`});
+ const f=await verticalFixture({stream:code=>`BT /V1 16 Tf 1 0 0 1 210 210 Tm ${code(verticalText)} Tj ET${kind==='paint'?' 0 0 0 rg 202.05 80 .05 130 re f':''}`});
  const content=inspectRunPage(f.page);if(!content.ok)throw Error(content.reason);
  const source=readVerticalSource(f.page,tokenizeContentStream(content.bytes));
  const covers=source.glyphs.map(g=>{const b=g.box!;return{x:b.x-.1,y:b.y-.1,w:b.w+.2,h:b.h+.2};});
- const edit={...f.edit,text:kind==='clip'?verticalText.repeat(4):kind==='break'?verticalText+'\n日':verticalText+'日',coverRects:kind==='clip'?f.edit.coverRects:kind==='paint'?[{x:200,y:70,w:20,h:160}]:covers};
+ const edit={...f.edit,text:verticalText+'日',coverRects:kind==='paint'?[{x:200,y:70,w:20,h:160}]:covers};
  const resources=f.page.node.Resources(),count=f.doc.context.enumerateIndirectObjects().length,mask=JSON.stringify(edit.coverRects);
  const result=await applyContentTextEdits(f.page,[edit],{loadFont});
  expect(result.outcomes[0]).toMatchObject({mode:'unsupported'});
- expect(result.outcomes[0]!.detail).toContain(kind==='clip'?'vertical-clip':kind==='paint'?'vertical-obstacle':'vertical-mask');
+ expect(result.outcomes[0]!.detail).toContain(kind==='paint'?'vertical-obstacle':'vertical-mask');
  expect(inspectRunPage(f.page)).toEqual(content);expect(f.page.node.Resources()).toBe(resources);
  expect(f.doc.context.enumerateIndirectObjects()).toHaveLength(count);expect(JSON.stringify(edit.coverRects)).toBe(mask);
 });

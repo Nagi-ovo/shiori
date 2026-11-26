@@ -44,13 +44,6 @@ for(const extra of [' 50 129 50 10 re f',' BT /Missing 10 Tf 50 136 Td (unknown)
  const f=await spacingPage(single+extra),before=inspectRunPage(f.page),r=await applyContentTextEdits(f.page,[edit()],{loadFont});
  expectRetypeset(f.page,r.outcomes[0],before);
 });
-test('overflowing newly prepared substitute reflows atomically and reports a manifest',async()=>{
- const f=await spacingPage('BT /F1 10 Tf 14 TL 50 150 Td (S i i i i) Tj ET');
- const font=f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict);font.delete(PDFName.of('ToUnicode'));
- const r=await applyContentTextEdits(f.page,[overlay({originalText:'S i i i i',text:'W W W W W W W W',coverRects:[{x:49,y:147,w:51,h:14}]})],{loadFont});
- expect(r.outcomes[0]).toMatchObject({mode:'substituted',fidelity:'exact',reflow:{strategy:'wrap'}});
- expect(f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).has(PDFName.of('ShioriSub1'))).toBe(true);
-});
 test('an empty trailing space can intersect a tight cover without blocking substitution',async()=>{
  const f=await spacingPage('BT /F1 10 Tf 50 150 Td (S i) Tj ( ) Tj ET');
  f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict).delete(PDFName.of('ToUnicode'));

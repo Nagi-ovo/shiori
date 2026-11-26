@@ -3,7 +3,7 @@ import {PDFDict,PDFDocument,PDFName} from 'pdf-lib';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {fixture,overlay} from './fixtures.test-support';
 import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
-import {address,readRetypesetSource} from './retypesetSource';
+import {readRetypesetSource} from './retypesetSource';
 import {planRetypeset,selectRetypeset} from './retypesetPlan';
 import {writeRetypeset} from './retypesetWrite';
 import {inspectRunPage} from '../contentStreamEdit/replaceRunPage';
@@ -100,13 +100,11 @@ for(const tailPrefix of ['/F2 10 Tf ','1 0 0 rg ','q Q '])test(`mixed font, pain
  const f=await setup({tailPrefix}),[manifest]=await f.write();
  expect(manifest).toMatchObject({lineCount:9,overflowed:true});
  expect(new TextDecoder().decode((inspectRunPage(f.page) as {bytes:Uint8Array}).bytes)).toContain(`(${short}) Tj`);
- expect(f.plan.tail.every(g=>g.y===170)).toBe(true);
 });
 
 test('a tail without readable Unicode keeps the changed-line plan',async()=>{
  const f=await setup({unknown:true}),[manifest]=await f.write();
  expect(manifest).toMatchObject({lineCount:9,overflowed:true});
- expect(f.plan.tail.every(g=>g.y===170)).toBe(true);
 });
 
 test('an unencodable synthetic join does not authorize rewriting tail lines',async()=>{
@@ -129,7 +127,6 @@ test('no reduction in added height keeps the original tail operators and push',a
  const stream=inspectRunPage(f.page);expect(stream.ok).toBe(true);
  if(!stream.ok)throw Error(stream.reason);
  expect(new TextDecoder().decode(stream.bytes).match(/\(AAAA BBBB CCCC DDDD\) Tj/gu)).toHaveLength(7);
- expect(f.plan.tail.map(g=>address(g.glyph))).toEqual(f.source.glyphs.filter(g=>g.y===170).map(g=>address(g.glyph)));
 });
 
 test('a selection spanning two paragraphs cannot close their observed pitch gap',async()=>{

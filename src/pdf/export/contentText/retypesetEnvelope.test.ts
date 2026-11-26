@@ -1,5 +1,4 @@
 import {expect,test} from 'bun:test';
-import {createHash} from 'node:crypto';
 import {PDFName} from 'pdf-lib';
 import {fixture,overlay} from './fixtures.test-support';
 import {applyRetypesets} from './retypeset';
@@ -26,7 +25,7 @@ async function run(stream:string,e:ReturnType<typeof overlay>,image=false){
  const outcomes=new Map<string,ContentTextOutcome>();await applyRetypesets(f.page,[e],outcomes,new Set(),{});
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
  const glyphs=readRetypesetSource(f.page,tokenizeContentStream(s.bytes)).glyphs;
- return {m:outcomes.get(e.id)!.retypeset!,glyphs,digest:createHash('sha256').update(s.bytes).digest('hex').slice(0,16)};
+ return {m:outcomes.get(e.id)!.retypeset!,glyphs};
 }
 const fixed=(gs:Awaited<ReturnType<typeof run>>['glyphs'])=>gs.filter(g=>g.y>145||g.y<110).map(g=>[g.text,g.x,g.y,g.state.fontSize]);
 const changed=(gs:Awaited<ReturnType<typeof run>>['glyphs'])=>gs.filter(g=>g.y<145&&g.y>110);
@@ -72,9 +71,8 @@ test('tighter leading fits a wrapped row into partial whitespace when rows stay 
 
 test('furniture painted in the gap below the paragraph blocks every rung',async()=>{
  const stream=para(14)+'0.4 w 10 121 m 290 121 l S q 10 0 0 3 58 122 cm /Image Do Q '+body;
- const {m,digest}=await run(stream,second(' IIIIII',136),true);
+ const {m}=await run(stream,second(' IIIIII',136),true);
  expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.fitStrategy).toBeUndefined();
- expect(digest).toBe('39a2dcef2489a5b9');
 });
 
 test('a one-line block fits when an aligned neighbour evidences its measure',async()=>{

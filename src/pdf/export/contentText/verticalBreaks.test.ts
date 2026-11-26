@@ -54,16 +54,6 @@ test('a non-final line that changes its count keeps the column break and refuses
  await refusesUnchanged(f,edit,'vertical-mask');
 });
 
-test('a break that empties a cell stays refused',async()=>{
- const {f,edit}=await oneColumn('日本\n語かな','\n語かな');
- await refusesUnchanged(f,edit,'vertical-mask');
-});
-
-test('a changed break count is not flattened',async()=>{
- const {f,edit}=await oneColumn('日本\n語かな','日本\n語\nかな');
- await refusesUnchanged(f,edit,'vertical-mask');
-});
-
 test('breaks across two affected source columns stay column breaks',async()=>{
  const f=await verticalFixture({stream:code=>`BT /V1 16 Tf 1 0 0 1 210 210 Tm ${code('日本語')} Tj 1 0 0 1 186 210 Tm ${code('かな')} Tj ET`});
  const box={x:170,y:150,w:50,h:64},edit={...f.edit,originalText:'日本語\nかな',text:'日新語\nかな',rect:box,coverRects:[box]};

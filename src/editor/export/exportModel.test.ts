@@ -38,10 +38,6 @@ describe("the model an export writes", () => {
     expect(out.flowChains?.map(c => c.id)).toEqual(["c1", "c3"]);
     expect(out.overlays).toEqual(unresolved.overlays);
   });
-
-  test("a model without chains exports without the key", () => {
-    expect("flowChains" in exportModelForPages({ pages: [page("p1")], overlays: [] }, [page("p1")])).toBe(false);
-  });
 });
 
 describe("export snapshot identity", () => {

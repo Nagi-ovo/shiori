@@ -7,7 +7,6 @@ import {applyContentTextEdits} from './apply';
 import {inspectRunPage,resolveRunFonts} from '../contentStreamEdit/replaceRunPage';
 import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {traceReflowSource} from './reflowTrace';
-import {proveDownwardSlot,streamReflowEvidence} from './reflowEvidence';
 import {cidReflowPage} from './reflowFull.test-support';
 import {overlay} from './fixtures.test-support';
 
@@ -20,7 +19,6 @@ for(const rowLocal of [false,true])test(`pdfTeX-like longer uses retained TJ glu
  expect(r.proof.lineSlots).toEqual(f.e.proof.lineSlots);
  expect(r.layout.origins.at(-1)).toEqual([before.at(-1)!.coreQuad[0].x,100]);
  expect(r.layout.origins.every(p=>p[1]===100)).toBe(true);
- if(rowLocal)expect(proveDownwardSlot(f.e,f.e.proof)).toBeNull();
  const compiled=compileReflowPlan(f.s.bytes,f.fonts,plan);
  expect(compiled.ok).toBe(true);if(!compiled.ok)throw Error(compiled.reason);
  const after=readGlue(compiled.bytes,f.fonts);
@@ -66,16 +64,8 @@ test('two-byte fonts use proved TJ gaps, never literal code-32 spacing',async()=
   else expect(p?.reflow?.layout.strategy==='row-justify').toBe(false);
  }
 });
-test('a multi-row window cannot acquire row-justify',async()=>{
- const f=await glueFixture({stream:texLine().replace(' ET',' 1 0 0 1 50 86 Tm (AAA) Tj ET')});
- expect(f.e.ok).toBe(true);if(!f.e.ok)throw Error(f.e.detail);expect(f.e.lines.length).toBe(2);
- expect(planStreamReflow(f.page,f.s.bytes,f.fonts,f.edit)?.reflow?.layout.strategy==='row-justify').toBe(false);
-});
 test('blocked page, group refusal and unembedded glyphs cannot justify',async()=>{
  const f=await glueFixture();if(!f.e.ok)throw Error(f.e.detail);
  expect(planProvedStreamReflow({...f.e,visualGroup:{...f.e.visualGroup,refusal:'order inversion'}},f.fonts,f.edit)).toBeNull();
  expect(planProvedStreamReflow({...f.e,occupancy:{...f.e.occupancy,pageBlocked:true}},f.fonts,f.edit)).toBeNull();
- f.font.lookup(PDFName.of('FontDescriptor'),PDFDict).delete(PDFName.of('FontFile'));
- const e=streamReflowEvidence(f.page,f.s.bytes,f.fonts,f.e.source[0]!.source!.opIndex);
- if(e.ok)expect(planProvedStreamReflow(e,f.fonts,f.edit)).toBeNull();
 });

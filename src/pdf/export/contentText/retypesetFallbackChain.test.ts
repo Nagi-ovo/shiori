@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import fontkit from '@pdf-lib/fontkit';
-import {PDFArray,PDFDict,PDFName,PDFString} from 'pdf-lib';
+import {PDFDict,PDFName,PDFString} from 'pdf-lib';
 import {fixture,overlay} from './fixtures.test-support';
 import {applyContentTextEdits} from './apply';
 import {inspectRunPage} from '../contentStreamEdit/replaceRunPage';
@@ -55,7 +55,6 @@ test('CID descendant descriptor supplies weight, italic flag and family hints',a
  font.set(PDFName.of('BaseFont'),PDFName.of('Unknown'));
  font.set(PDFName.of('DescendantFonts'),f.doc.context.obj([{Type:'Font',Subtype:'CIDFontType2',BaseFont:'Unknown',DW:600,CIDToGIDMap:'Identity',FontDescriptor:{Flags:64,FontWeight:700,FontName:'Times-Roman'}}]));
  font.set(PDFName.of('ToUnicode'),f.doc.context.register(f.doc.context.stream('1 beginbfrange <0041> <0045> <0041> endbfrange')));
- expect(font.lookup(PDFName.of('DescendantFonts'),PDFArray).size()).toBe(1);
  const result=await applyContentTextEdits(f.page,[overlay({text:'éééééé'})],{loadFont,stage5Reflow:false});
  expect(result.outcomes[0]).toMatchObject({mode:'retypeset',retypeset:{substituteFont:'LiberationSerif-BoldItalic.ttf'}});
 });

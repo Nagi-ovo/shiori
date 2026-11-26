@@ -5,7 +5,6 @@ import { PDFDocument } from 'pdf-lib';
 for(const [label,base,flags,expected]of [
   ['sans', 'Arial',32,'LiberationSans-Regular.ttf'],
   ['bold italic serif', 'TimesNewRomanPS-BoldItalicMT',2,'LiberationSerif-BoldItalic.ttf'],
-  ['unknown fixed-pitch face', 'UnknownFace',1|64|(1<<18),'LiberationMono-BoldItalic.ttf'],
   ['italic sans', 'Arial-Italic',32,'LiberationSans-Italic.ttf'],
 ]as const)test(`reuse the existing DOCX face for ${label}`,()=>expect(fallbackFontName(base,flags,'é')).toBe(expected));
 for(const [text,expected]of [

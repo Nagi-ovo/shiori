@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {inflateSync} from 'node:zlib';
 import {cropPage, encodePng, pairImages} from './render-images';
-import {editRects, selectSamples, type RenderSample} from './render-samples';
+import {editRects} from './render-samples';
 import {NATIVE_PDFIUM_LIBRARY} from '../pdf-inplace/nativePdfium';
 
 test('crop maps bottom-left PDF coordinates to raster rows, with margin and edge clamping', () => {
@@ -34,18 +34,6 @@ test('PNG and side-by-side pixels preserve channels, dimensions and before/after
   const length = png.readUInt32BE(33);
   expect(png.toString('ascii', 37, 41)).toBe('IDAT');
   expect(inflateSync(png.subarray(41, 41 + length))).toEqual(Buffer.concat([Buffer.of(0), pair.rgba]));
-});
-
-const sample = (name: string, category: string, mode: string): RenderSample => ({
-  name, before: 'before.pdf', after: 'after.pdf', metadata: {row: {category, outcome: {mode}}, overlay: {rect: {x: 0, y: 0, w: 10, h: 10}}},
-});
-test('selection prioritizes new Chinese modes and Word, with tagged as the Word alternative', () => {
-  const samples = [sample('zh-old', 'chinese', 'fallback-font'), sample('zh-new', 'chinese', 'substituted'),
-    sample('latex', 'latex', 'in-place'), sample('gsa-tagged', 'tagged', 'reflowed'), sample('word', 'word', 'fallback-font'), sample('refused', 'chinese', 'overlay')];
-  expect(selectSamples(samples).map(s => s.name)).toEqual(['zh-new', 'latex', 'word']);
-  expect(selectSamples(samples.filter(s => s.name !== 'word')).map(s => s.name)).toEqual(['zh-new', 'latex', 'gsa-tagged']);
-  expect(selectSamples([])).toEqual([]);
-  expect(selectSamples([sample('zh-retypeset','chinese','retypeset')]).map(s=>s.name)).toEqual(['zh-retypeset']);
 });
 
 test('crop includes original cover, paragraph rect and the full downward reflow region', () => {

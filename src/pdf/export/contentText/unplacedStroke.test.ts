@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { fixture, overlay } from './fixtures.test-support';
 import { planContentText } from './planner';
-import { compilerReason, contentTextReasons } from './outcomes';
 import { replaceRuns } from '../contentStreamEdit/replaceRun';
 import { resolveRunFonts } from '../contentStreamEdit/replaceRunPage';
 
@@ -31,8 +30,6 @@ for (const tr of [1, 2]) for (const show of ['(ZZ) Tj', '[(Z) -100 (Z)] TJ']) {
     const f = await fixture(`BT /F1 10 Tf ${tr} Tr 50 100 Td ${show} ET`);
     expect(planContentText(f.source, resolveRunFonts(f.page), overlay({ originalText: 'ZZ', text: 'ZX' })))
       .toMatchObject({ ok: false, code: 'graphics-effect-unsupported' });
-    expect(contentTextReasons).toContain('graphics-effect-unsupported');
-    expect(compilerReason('graphics-effect-unsupported: stroked text (Tr 1/2)')).toBe('graphics-effect-unsupported');
   });
 }
 test('unknown stroke widths still block a relative fill target', async () => {

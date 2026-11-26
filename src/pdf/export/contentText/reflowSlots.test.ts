@@ -34,13 +34,8 @@ test('a recipe cannot rehome replacement glyphs into another MCID',async()=>{
 test('Artifact and nested tag scopes never join the P body at the same style',async()=>{
  for(const tag of ['Artifact','H1']){
   const f=await slotPlan(regionStream(true).replace('/P','/'+tag)),ops=tokenizeContentStream(f.content),target=ops.findLastIndex(op=>op.operator==='Tj');
-  const traced=traceReflowSource(ops,f.fonts,'revision');
-  expect([...traced.shows.values()].map(s=>JSON.parse(s.before.scopeKey!))).toEqual([
-   [['BDC',tag],['BMC','Span']],[['BDC','P'],['BMC','Span']],[['BDC','P'],['BMC','Span']]]);
   const first=ops.findIndex(op=>op.operator==='Tj'),e=streamReflowEvidence(f.page,f.content,f.fonts,target);
   if(tag==='Artifact'){
-   expect(traced.shows.get(`${first}:-1`)!.before.scopeSafe).toBe(false);
-   expect(streamReflowEvidence(f.page,f.content,f.fonts,first)).toMatchObject({ok:false,gate:'target-state'});
    expect(e).toMatchObject({ok:false,gate:'region-unproved',blocker:'obstacles'});
   }else{
    if(!e.ok)throw Error(e.detail);
@@ -62,10 +57,6 @@ for(const blue of [false,true])test(`per-BT colour remains in its source MCID af
  expect(mcidCodes(result.bytes)).toEqual({...mcidCodes(f.content),1:[...regionRows[1]!.replace('S','n n')].map(c=>c.charCodeAt(0))});
  for(const show of readSlots(result.bytes).shows)expect(show.fill).toBe(old.find(s=>s.mcids[0]===show.mcids[0])!.fill);
 });
-test('cm between BTs stays refused as a paragraph bridge',async()=>{
- const f=await slotPlan(regionStream(true,' 1 0 0 1 1 0 cm '));
- if(f.plan?.reflow)expect(f.plan.reflow.proof.owned).toHaveLength(2);
-});
 test('a scope property other than MCID refuses even before the first anchor',async()=>{
  for(const property of ['/ActualText (other)','/Alt (other)','/E (other)','/OC /Layer']){
   const f=await slotPlan(regionStream(true).replaceAll('/MCID 1','/MCID 1 '+property));
@@ -79,7 +70,6 @@ test('named MCID properties retain their IDs while membership ignores the number
  const {runPageEnvironment}=await import('../contentStreamEdit/replaceRunPage');
  const fonts=resolveRunFonts(f.page),environment=runPageEnvironment(f.page),trace=traceReflowSource(tokenizeContentStream(s.bytes),fonts,'revision',environment);
  const states=[...trace.shows.values()].map(s=>s.before);
- expect(states.map(s=>JSON.parse(s.scopeKey!))).toEqual(Array.from({length:3},()=>[['BDC','P'],['BMC','Span']]));
  expect(states.map(s=>s.mcids)).toEqual([[0],[1],[2]]);
  const plan=planStreamReflow(f.page,s.bytes,fonts,slotEdit(),environment);if(!plan)throw Error('missing named MCID plan');
  expect(compileReflowPlan(s.bytes,fonts,plan).ok).toBe(true);

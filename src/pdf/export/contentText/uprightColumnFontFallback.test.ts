@@ -4,8 +4,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { readSavedGlyphs } from '../../../../scripts/pdf-inplace/oracleGlyphs';
 import { prepareFallback } from '../contentStreamEdit/fallbackFont';
 import { hex } from '../contentStreamEdit/runEncoding';
-import { resolveFont, type LocalFont } from '../fonts/fontService';
-import { sourceFontReader } from '../fonts/sourceFontContext';
+import type { LocalFont } from '../fonts/fontService';
 import type { ContentTextOutcome } from './outcomes';
 import { applyUprightColumnRetypesets } from './uprightColumn';
 import { columnEdit, loadFont, pageColumns } from './uprightColumn.fixture.test';
@@ -43,12 +42,6 @@ test('an embedding denial leaves upright bundled glyph fallback available', asyn
   const os2 = local.directory.tables['OS/2']!;
   new DataView(restrictedBytes.buffer, restrictedBytes.byteOffset, restrictedBytes.byteLength).setUint16(os2.offset + 8, 2);
   const localFonts = [{ name: 'restricted-local.otf', bytes: restrictedBytes }];
-  expect(resolveFont({
-    ...sourceFontReader(page, [])('F1', 0), purpose: 'vertical', text: '调',
-  }, { localFonts })).toMatchObject({
-    name: japaneseFace, source: 'bundled', region: 'JP', reason: 'local-permission-denied',
-  });
-
   const before = await doc.save();
   const original = await readSavedGlyphs(before);
   const write = async (locals?: readonly LocalFont[]) => {

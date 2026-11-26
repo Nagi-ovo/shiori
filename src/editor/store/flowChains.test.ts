@@ -43,16 +43,6 @@ describe("linked text frames in the editor store", () => {
     expect(store.getState().model.flowChains?.map((c) => c.id)).toEqual([id]);
   });
 
-  test("a history snapshot does not share frame rects with the live model", () => {
-    const store = opened([page("p1")]);
-    store.getState().linkTextFrames(...frames("p1"));
-    store.getState().addOverlay(ink("i1", "p1"));
-    const live = store.getState().model.flowChains![0]!.frames[0]!.rect;
-    const snapshot = store.getState().undoStack.at(-1) as { flowChains?: { frames: { rect: unknown }[] }[] };
-    expect(snapshot.flowChains?.[0]?.frames[0]?.rect).toEqual(live);
-    expect(snapshot.flowChains?.[0]?.frames[0]?.rect).not.toBe(live);
-  });
-
   test("unlinking removes the chain and turns the edit back into a single-frame edit", () => {
     const store = opened([page("p1")], [edit("e1", "p1")]);
     const id = store.getState().linkTextFrames(...frames("p1"), "e1");

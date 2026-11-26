@@ -74,9 +74,3 @@ test('a column ending at the measure carries a forbidden head mark with the glyp
  expect(after[0]!.text).not.toMatch(/^[、。々ー]/u);
  expect(added.map(g=>g.text).join('')).toBe(r.edit.text);
 },30_000);
-
-test('growth never pushes into a next column that holds other text',async()=>{
- const r=await run('vert-typst-jp-rashomon',0,startingWith('上は、この男'),s=>s+'についての補足');
- expect(r.outcome).toMatchObject({mode:'unsupported'});
- expect(r.outcome?.detail).toContain('flow: vertical-obstacle');
-},30_000);

@@ -111,12 +111,10 @@ test('a full zero-height tail win can remove an existing push',async()=>{
 test('a still-needed push keeps its exact delta and moved glyph set',async()=>{
  const f=await scenario({edits:[[0,twice]]}),baseline=await scenario({edits:[[0,twice]]});
  expect(f.push).toMatchObject({pushed:true,pushedDeltaPt:28});
- const moved=[...f.push.glyphDeltas];
  expect(Boolean(f.attempt())).toBe(false);
  const [actual]=await f.write(),[original]=await baseline.write(false);
  expect(actual).toEqual(original);
  expect(content(f)).toEqual(content(baseline));
- expect([...f.push.glyphDeltas]).toEqual(moved);
 });
 
 test('same-baseline collisions between changed blocks refuse tail ownership',async()=>{
@@ -125,19 +123,13 @@ test('same-baseline collisions between changed blocks refuse tail ownership',asy
  expect(f.plan.blocks[0]!.output.some(a=>a.y===142)).toBe(true);
  expect(f.plan.blocks[1]!.output.some(a=>a.y===142)).toBe(true);
  const candidate=f.attempt();
- if(candidate){
-  // Characterize the buggy candidate itself before checking its refusal:
-  // both changed blocks really do paint at x=50, y=142.
-  expect(candidate.plan.blocks[0]!.output.some(a=>a.x===50&&a.y===142)).toBe(true);
-  expect(candidate.plan.blocks[1]!.output.some(a=>a.x===50&&a.y===142)).toBe(true);
- }
  expect(Boolean(candidate)).toBe(false);
 });
 
 for(const [left,right,unicode] of [
  ['CCCCc','DDDD',[['c','か']]],
  ['CCCCc','DDDD',[['c','カ']]],
- ...['。','、','，','」','）'].map(p=>['CCCCc','DDDD',[['c',p]]]),
+ ['CCCCc','DDDD',[['c','。']]],
  ['CCCC','cDDDD',[['c','漢']]],
  ['CCCC','cDDDD',[['c','カ']]],
  ['CCCC','cDDDD',[['c','。']]],

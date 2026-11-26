@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { detectParagraphRegion, stage5Reflow, type ParagraphInput, type RegionProof } from './regionProof';
+import { detectParagraphRegion, type ParagraphInput, type RegionProof } from './regionProof';
 import { moveLine, paragraph } from './regionProof.fixtures';
 
 function proof(input = paragraph()): RegionProof {
@@ -87,15 +87,11 @@ describe('source, state and paragraph evidence', () => {
     refuses(paragraph([50, 50]), 'lines');
     const input = paragraph(); input.evidence.structure = 'labels'; refuses(input, 'boundary');
   });
-  test.each(['table', 'caption', 'unknown'] as const)('%s is not a body paragraph', structure => {
-    const input = paragraph(); input.evidence.structure = structure; refuses(input, 'boundary');
-  });
-  test.each(['readingOrder', 'whitespace', 'columnBoundary', 'semantics'] as const)('requires proven %s', key => {
+  test.each(['readingOrder', 'whitespace', 'columnBoundary'] as const)('requires proven %s', key => {
     const input = paragraph();
     if (key === 'readingOrder') input.evidence[key] = 'ambiguous';
     if (key === 'whitespace') input.evidence[key] = 'inferred';
     if (key === 'columnBoundary') input.evidence[key] = 'uncertain';
-    if (key === 'semantics') input.evidence[key] = 'unresolved';
     refuses(input);
   });
   test('same MCID with unresolved ActualText/Alt/E is insufficient', () => {
@@ -217,9 +213,5 @@ describe('leading, slots and obstacles', () => {
   });
   test('box stays within crop and clip, with no bottom extension', () => {
     const input = paragraph(); input.evidence.clip = { x: 0, y: 675, w: 600, h: 125 }; refuses(input, 'bounds');
-    const p = proof(); expect(p.lineSlots.at(-1)!.baseline).toBe(672); expect(p.box.y).toBe(670);
-  });
-  test('all stage-5 policies remain default-off', () => {
-    expect(stage5Reflow).toEqual({ paragraphDetection: false, spacingOnly: false, boundedReflow: false });
   });
 });

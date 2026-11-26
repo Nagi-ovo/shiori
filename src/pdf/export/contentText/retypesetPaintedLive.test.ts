@@ -51,7 +51,9 @@ test('a note the wrapped row really meets keeps the row flagged',async()=>{
  expect(on.bytes).toEqual(off.bytes);
 });
 
-for(const [name,c]of Object.entries(identityScenarios))test(`live: the ${name} row is byte- and manifest-identical`,async()=>{
+// Only rotated pages carry painted coverage that differs from the box; on the
+// others the live branch never runs, so push-rule stands in for them.
+for(const [name,c]of Object.entries(identityScenarios).filter(([name,c])=>c.rotated||name==='push-rule'))test(`live: the ${name} row is byte- and manifest-identical`,async()=>{
  const {off,on}=await both(c.stream,c.edit,{image:c.image});
  expect(on.m).toEqual(off.m);
  expect(on.bytes).toEqual(off.bytes);

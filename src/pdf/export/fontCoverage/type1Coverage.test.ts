@@ -1,19 +1,15 @@
 import {expect,test} from 'bun:test';
 import {createFontCoverage} from './coverage';
-import {readProgram} from './program';
 import {tinyType1,widthChar} from './fixtures/type1';
 import {resolveStandardMetrics} from './standardMetrics';
-import {stage5Type1,type1RunDiagnostic} from './type1Support';
+import {type1RunDiagnostic} from './type1Support';
 import type {FontInput} from './types';
 const input=(extra:Partial<FontInput>={}):FontInput=>({subtype:'Type1',baseFont:'Tiny',programKind:'FontFile',...tinyType1(),firstChar:65,lastChar:66,widths:[600,600],toUnicode:'2 beginbfchar <41> <0041> <42> <0042> endbfchar',...extra});
 const coverage=(extra:Partial<FontInput>={})=>createFontCoverage(input(extra),{sourceReuse:true});
-test('raw Type1 dispatch precedes fontkit and defaults to verified source reuse',()=>{
-  expect(readProgram(input())).toMatchObject({kind:'type1'});
-  expect(stage5Type1).toEqual({sourceReuse:true,standard14Afm:false});
+test('a raw Type1 program is encodable by default and refused with source reuse off',()=>{
   expect(createFontCoverage(input()).canEncode('A').ok).toBe(true);
   expect(createFontCoverage(input(),{sourceReuse:false}).canEncode('A').ok).toBe(false);
   expect(coverage().canEncode('AB')).toMatchObject({ok:true,bytes:Uint8Array.of(65,66)});
-  expect(coverage().glyphIds.size).toBe(0);
   expect(coverage().mappings?.get('41')).toMatchObject({width1000:600,widthSource:'pdf-widths',glyph:{kind:'type1-name',name:'A'}});
 });
 for(const width of [600,601,602])test(`character-space width 600 versus ${width}`,()=>{

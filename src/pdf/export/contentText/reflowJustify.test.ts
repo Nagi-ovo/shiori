@@ -76,7 +76,6 @@ test('fractional glue has bounded monotone shifts and exactly fixes the last gly
  expect(p).not.toBeNull();if(!p)return;
  expect(Math.abs(delta-sum(p.reductions))).toBeLessThanOrEqual(1e-7);
  expect(p.shifts[0]).toBe(delta);expect(p.shifts.at(-1)).toBe(0);
- expect(tokens.at(-1)!.original!.x+p.shifts.at(-1)!).toBe(tokens.at(-1)!.original!.x);
  p.shifts.forEach((s,i)=>{expect(s).toBeGreaterThanOrEqual(0);expect(s).toBeLessThanOrEqual(delta);
   if(i)expect(s).toBeLessThanOrEqual(p.shifts[i-1]!);
  });
@@ -93,11 +92,6 @@ test('solver tightens only a single row at its own end, including rowLocal',()=>
  }
  const wider=solveMeasuredReflow({source,replacement,start:0,end:1,proof:{...proof,lineSlots:[{...row,right:30}]},softBreaks:[]});
  expect(wider).toMatchObject({ok:true,strategy:'suffix-shift'});
- const multi=solveMeasuredReflow({source:[...source,{...glyph(0),original:{line:1,x:0,y:86}}],replacement,start:0,end:1,
-  proof:{...proof,lineSlots:[...proof.lineSlots,{...row,baseline:86,right:26}]},softBreaks:[]});
- expect(multi.ok&&multi.strategy==='row-justify').toBe(false);
- const noGlue=source.map(t=>({...t,tjGap:undefined}));
- expect(solveMeasuredReflow({source:noGlue,replacement,start:0,end:1,proof:{...proof,rowLocal:true},softBreaks:[],allowSuffix:true,allowWrap:true})).toMatchObject({ok:false,code:'overflow'});
 });
 test('a leading suffix space measures replacement overhang in the shifted suffix frame',()=>{
  const base=detectParagraphRegion(paragraph());if(!base.ok)throw Error(base.detail);

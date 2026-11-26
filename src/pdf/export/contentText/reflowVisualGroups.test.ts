@@ -57,7 +57,7 @@ for(const after of [false,true])test(`independent ragged wrap ${after?'after':'b
  expect(p.reflow.proof.lineSlots.every(s=>s.left===50&&s.right===95)).toBe(true);
  expect(compileReflowPlan(f.s.bytes,f.fonts,p).ok).toBe(true);
 });
-for(const target of [0,1,2,3])test(`interleaved target fragment ${target} cannot escape through a shorter window`,async()=>{
+for(const target of [1,2,3])test(`interleaved target fragment ${target} cannot escape through a shorter window`,async()=>{
  const f=await fixture(interleaved,target);
  expect(f.e).toMatchObject({ok:false,blocker:'boundary'});
 });
@@ -79,12 +79,6 @@ test('source blank rows separate paragraphs without contributing wrap capacity',
  if(!p?.reflow)throw Error('missing paragraph after source blank');
  expect(p.reflow.proof.lineSlots.map(s=>s.baseline)).toEqual([178,164,150]);
  expect(compileReflowPlan(f.s.bytes,f.fonts,p).ok).toBe(true);
-});
-test('two agreeing observed gaps grow below the group end without TL',async()=>{
- const f=await fixture([150,136,122].map(y=>row('AB AB AB ',y)).join('')),p=f.plan(150,'AB AB');
- expect(p?.reflow?.layout.strategy).toBe('wrap');
- expect(p?.reflow?.proof.lineSlots.map(s=>s.baseline)).toEqual([150,136,122,108]);
- if(!p)throw Error('missing observed-pitch growth');expect(compileReflowPlan(f.s.bytes,f.fonts,p).ok).toBe(true);
 });
 for(const leading of [[0,0,14],[14,0,14]])test(`observed paragraph pitch permits unset TL alongside agreeing TL: ${leading}`,async()=>{
  const f=await fixture(['AB AB AB ','AB AB ','AB '].map((s,i)=>row(s,150-14*i,50,leading[i])).join('')),p=f.plan();

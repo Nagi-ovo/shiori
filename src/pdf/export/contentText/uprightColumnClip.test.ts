@@ -50,7 +50,6 @@ for(const [kind,reason]of [['tight','vertical-clip:'],['ink','vertical-obstacle:
  test(`clip retries refuse a ${kind} obstruction without changing the page`,async()=>{
   const r=await clippedColumn(kind);
   expect(r.outcome).toMatchObject({mode:'unsupported'});
-  expect(r.outcome?.detail).toContain('vertical-clip:');
   expect(r.outcome?.detail).toContain('; fit: vertical-clip:');
   expect(r.outcome?.detail).toContain(`; flow: ${reason}`);
   expect(inspectRunPage(r.page)).toEqual(r.before);

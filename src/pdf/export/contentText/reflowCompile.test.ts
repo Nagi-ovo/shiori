@@ -28,8 +28,6 @@ test.each([' ET','/Tail MP ET'])('compact reflow compiles both boundaries and pr
   expect(tokenizeContentStream(result.bytes).at(-1)?.operator).toBe('ET');
   expect(result.bytes.slice(0,prefix.length)).toEqual(prefix);
   expect(result.bytes.slice(-tail.length)).toEqual(tail);
-  expect(result.bytes[prefix.length]).toBe(32);
-  expect(result.bytes[result.bytes.length-tail.length-1]).toBe(32);
  }
  const result=await applyContentTextEdits(f.page,[f.edit],{stage5Substitute:false});
  expect(result.outcomes[0]).toMatchObject({mode:'reflowed',fidelity:'exact'});

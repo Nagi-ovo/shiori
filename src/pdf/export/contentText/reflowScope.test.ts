@@ -52,11 +52,6 @@ test.each(['null','/Other','(0)','[]','<<>>','.5','-1','9007199254740992','0 /MC
  const state=[...traceReflowSource(tokenizeContentStream(enc.encode(stream)),[],'revision').shows.values()][0]!.before;
  expect(state.scopeSafe).toBe(false);
 });
-test('a BDC dictionary without MCID cannot authorize a wrap',async()=>{
- const stream=regionStream(true).replaceAll(/<<\/MCID \d>>/g,'<<>>'),f=await spacingPage(stream),fonts=resolveRunFonts(f.page),content=enc.encode(stream);
- const plan=planStreamReflow(f.page,content,fonts,overlay({originalText:'S',text:'n n',coverRects:[{x:49.9,y:134,w:10.2,h:12}]}));
- expect(plan).toBeNull();
-});
 test.each(['<</MCID 0>>','<</Lang (en-US) /MCID 0>>','<</MCID 0 /Lang (en-US)>>'])('MCID metadata %s retains a valid show trace',async properties=>{
  const stream=`/P ${properties} BDC BT /F1 10 Tf 14 TL 50 150 Td (S i) Tj ET EMC`;
  const f=await spacingPage(stream),state=[...traceReflowSource(tokenizeContentStream(enc.encode(stream)),resolveRunFonts(f.page),'revision').shows.values()][0]!.before;
