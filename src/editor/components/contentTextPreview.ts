@@ -145,7 +145,7 @@ function previewRequest(
         const result = await rebuildPdf(bytes, previewModel, effective);
         const outcomes = result.contentTextOutcomes ?? [];
         const imageOutcomes = result.sourceImageOutcomes;
-        const drawn = !isBlankPage(page) && (outcomes.some(outcome => outcome.mode !== 'unsupported') ||
+        const drawn = !isBlankPage(page) && (outcomes.some(outcome => outcome.mode !== 'unsupported' || outcome.fallback) ||
           imageOutcomes?.some(outcome => outcome.mode === 'applied'));
         return {
           bytes: drawn ? result.bytes : null,

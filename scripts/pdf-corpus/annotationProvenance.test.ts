@@ -40,7 +40,7 @@ test('a corpus refusal names each original while the sample names its own annota
   const sampleOutcome = { overlayId: 'edit', mode: 'unsupported', reason: 'annotation-anchor',
     anchoredAnnotations: annotations(sampleRefs), detail: detail(sampleRefs) };
   expect(outcome).toMatchObject(sampleOutcome);
-  expect(result.bytes).toEqual(before);
+  expect(outcome.fallback).toBeDefined();
 
   const reported = corpusReportOutcome(outcome, original.getPage(1), samplePage);
   expect(reported).toEqual({ ...outcome, anchoredAnnotations: annotations(originalRefs), detail: detail(originalRefs) });

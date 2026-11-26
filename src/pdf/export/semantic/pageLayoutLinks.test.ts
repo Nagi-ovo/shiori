@@ -171,7 +171,8 @@ test('refuses changing the label shared by a live link and MCID while installing
     overlayId: 'edit', action: 'refused', reason: 'semantic-replacement-text',
   }));
   const doc = await PDFDocument.load(out.bytes);
-  expect(glyphText(createSemanticInspector(doc).inspectPage(0)!.occurrences[0]!.glyphs)).toBe('ABCDEKLMTO');
+  // The refused edit is drawn after the retained source glyphs.
+  expect(glyphText(createSemanticInspector(doc).inspectPage(0)!.occurrences[0]!.glyphs)).toBe('ABCDEKLMTOAXCDE');
   assertLabels(doc);
   assertLinks(doc, [10, 11, 12, 13, 14, 15]);
 });

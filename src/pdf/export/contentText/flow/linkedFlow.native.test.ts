@@ -1,6 +1,5 @@
 import {describe,expect,test} from 'bun:test';
 import {existsSync,readFileSync} from 'node:fs';
-import {PDFArray,PDFDict,PDFDocument,PDFName,PDFRawStream,decodePDFRawStream} from 'pdf-lib';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../../scripts/pdf-inplace/nativePdfium';
 import {exportPdf} from '../../exportPdf';
 import {planLinkedFlow} from './flowPlan';
@@ -11,11 +10,14 @@ const buildFlow = (f: FlowFixture) => build(f, path => readFileSync(path));
 const library = NATIVE_PDFIUM_LIBRARY;
 const nativeTest = test.skipIf(!existsSync(library));
 const strip = (s: string) => s.replace(/\s/g, '');
-async function content(bytes: Uint8Array) {
-  const doc = await PDFDocument.load(bytes), page = doc.getPage(0), c = page.node.Contents();
-  const parts = c instanceof PDFArray ? c.asArray().map(r => doc.context.lookup(r)) : [c];
-  return parts.map(s => s instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(s).decode()).toString('latin1') : '').join('\n')
-    + String(page.node.Resources()?.lookup(PDFName.of('Font'), PDFDict).keys().map(String).sort());
+/** A refused chain is drawn over its first frame by the export fallback: the
+ * whole edit is visible text and the page furniture outside the frames stays. */
+function expectDrawnOver(saved: Awaited<ReturnType<typeof exportPdf>>, edit: { text: string }) {
+  expect(saved.contentTextOutcomes?.[0]?.fallback).toBeDefined();
+  const text = strip(glyphs(saved.bytes).text);
+  expect(text).toContain(strip(edit.text));
+  expect(text).toContain(strip('Header outside the frames'));
+  expect(text).toContain(strip('Footer outside the frames'));
 }
 function glyphs(bytes: Uint8Array) {
   const pdfium = openPdfium(library);
@@ -106,7 +108,7 @@ describe('linked text frames on export', () => {
     ['a malformed Type3 CharProc with a plausible FontBBox', { kind: 'type3', x: 370, y: 490, proc: '1000 0 0 100 d1 0 0 100 100 re f' }, 'flow-unsupported-text'],
     ['a Type3 fill outside the renderer’s coordinate range', { kind: 'type3', x: 370, y: 490, proc: `1000 0 d0 ${'9'.repeat(40)} 0 100 100 re f` }, 'flow-unsupported-text'],
     ['an unknown font away from the frames', { kind: 'unknown', x: 370, y: 490 }, 'flow-unsupported-text'],
-  ] satisfies [string, NonNullable<FlowFixture['unplacedShow']>, string][])('unplaced %s refuses without changing content or fonts', async (_label, unplacedShow, reason) => {
+  ] satisfies [string, NonNullable<FlowFixture['unplacedShow']>, string][])('unplaced %s refuses the flow and the edit is drawn over the first frame', async (_label, unplacedShow, reason) => {
     const f = await buildFlow({ ...base, unplacedShow });
     const plan = await planLinkedFlow(f.bytes, f.model, 'chain-1');
     const saved = await exportPdf(f.bytes, f.model, { mode: 'annotations' });
@@ -114,7 +116,7 @@ describe('linked text frames on export', () => {
       .toEqual({ plan: reason, mode: 'unsupported', reason });
     expect(saved.unexcisedEdits).toBe(1);
     expect(saved.acceptance.status).not.toBe('accepted');
-    expect(await content(saved.bytes)).toBe(await content(f.bytes));
+    expectDrawnOver(saved, f.model.overlays[0] as { text: string });
   });
 
   nativeTest('native d1 paint can escape its declared box into the destination frame', async () => {
@@ -141,7 +143,7 @@ describe('linked text frames on export', () => {
     expect(await planLinkedFlow(f.bytes, f.model, 'chain-1')).toMatchObject({ ok: false, reason: 'flow-destination-obstacle' });
     const saved = await exportPdf(f.bytes, f.model);
     expect(saved.contentTextOutcomes).toMatchObject([{ mode: 'unsupported', reason: 'flow-destination-obstacle' }]);
-    expect(await content(saved.bytes)).toBe(await content(f.bytes));
+    expectDrawnOver(saved, f.model.overlays[0] as { text: string });
   });
 
   nativeTest.each([
@@ -174,15 +176,15 @@ describe('linked text frames on export', () => {
     ['stroked text through the second frame’s destination band', { ...base, extraShow: { text: 'H', x: 40, y: 380, size: 48, mode: 1, at: 'end' } }, 'flow-destination-obstacle'],
     ['a foreign glyph painted between the frames over the first frame', { ...base, secondFirst: true, between: 'H', betweenAt: { x: 40, y: 450, size: 48 } }, 'flow-destination-obstacle'],
     ['an empty second frame beside an unrelated form XObject', { ...base, second: [], logoForm: { x: 370, y: 500, w: 30, h: 30 } }, 'flow-ambiguous-frame'],
-  ] as const)('refusing %s leaves page content and fonts identical and draws nothing', async (_label, fixture, reason) => {
+  ] as const)('refusing %s draws the edit over the first frame and keeps the furniture', async (_label, fixture, reason) => {
     if (!existsSync(library)) return;
     const f = await buildFlow(fixture);
     if (reason === 'stale-source') (f.model.overlays[0] as { originalText: string }).originalText = base.first.join('\n');
     const saved = await exportPdf(f.bytes, f.model, { mode: 'annotations' });
     expect(saved.contentTextOutcomes).toEqual([expect.objectContaining({ overlayId: 'flow-edit', mode: 'unsupported', reason })]);
-    // The original text stays in the file, so the export must say so.
+    // The edit was not rewritten in place, so the export must say so.
     expect(saved.unexcisedEdits).toBe(1);
-    expect(await content(saved.bytes)).toBe(await content(f.bytes));
+    expectDrawnOver(saved, f.model.overlays[0] as { text: string });
     const plan = await planLinkedFlow(f.bytes, f.model, 'chain-1');
     expect(plan).toEqual(expect.objectContaining({ ok: false, reason }));
     if (reason === 'semantic-dependency') {

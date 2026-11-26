@@ -36,7 +36,6 @@ import {
   assertNoStrayPages,
 } from "./exportIntegrity";
 import type {
-  DocumentFilesPolicy,
   ExportMode,
   ExportOptions,
   ExportQuality,
@@ -72,43 +71,20 @@ import { applyLinkedFlows } from './contentText/flow/flowApply';
 import type { ContentTextOutcome } from './contentText/outcomes';
 import { annotationTextLostChars } from "./textDraw";
 import { measureContentTextContact } from "./measureContentTextContact";
+import { editsOf, resolveDocumentFilesPolicy } from "./rebuildEdits";
+import { createContentTextFallback, settleFallbackClashes, type ForcedRefusals } from "./rebuildFallback";
 
 const isSourceEdit = (o: Overlay) => o.type === "contentText" || o.type === "sourceImageEdit";
 
 export type RebuildResult = Omit<ExportResult, "acceptance"> & {
   unexcisedEdits: number;
+  /** Installed edits that moved text under an edit drawn over (rebuildFallback.ts). */
+  fallbackClashes?: string[];
   clippedChars: number;
   /** Nothing to write: `bytes` are the input's, returned as is. */
   unchanged: boolean;
   pageCount: number;
 };
-
-/** What a rebuild changes, in the terms of src/pdf/security/permissions.ts. */
-function editsOf(change: {
-  mode: ExportMode;
-  overlays: Overlay[];
-  pagesUnchanged: boolean;
-  changedAnnotations: boolean;
-  removedDocumentFiles: boolean;
-}): Set<PdfEditKind> {
-  const edits = new Set<PdfEditKind>();
-  if (!change.pagesUnchanged) edits.add("pages");
-  if (change.changedAnnotations) edits.add("annotations");
-  if (change.removedDocumentFiles) edits.add("content");
-  if (change.mode === "flatten" && change.overlays.length > 0) edits.add("content");
-  if (change.mode === "annotations") {
-    for (const overlay of change.overlays) {
-      // Placed images and edits to source content write to the page streams;
-      // everything else is written as an annotation.
-      edits.add(
-        overlay.type === "image" || isSourceEdit(overlay)
-          ? "content"
-          : "annotations",
-      );
-    }
-  }
-  return edits;
-}
 
 export async function rebuildPdf(
   originalBytes: Uint8Array,
@@ -118,8 +94,8 @@ export async function rebuildPdf(
 ): Promise<RebuildResult> {
   const sourceGlyphs = new Map<number, readonly SourceGlyph[] | null>();
   const rebuild = async (candidateModel: DocumentModel) => {
-    const result = await rebuildWithSemanticGate(candidateModel, (requested, checkTextAnchors) =>
-      rebuildCandidate(originalBytes, requested, options, sourceGlyphs, checkTextAnchors, beforeRebuild));
+    const result = await settleFallbackClashes(clashing => rebuildWithSemanticGate(candidateModel, (requested, checkTextAnchors, forced) =>
+      rebuildCandidate(originalBytes, requested, options, sourceGlyphs, checkTextAnchors, new Map([...clashing, ...forced]), beforeRebuild)));
     await measureContentTextContact(originalBytes, candidateModel, options.renderContentText, result);
     return result;
   };
@@ -132,6 +108,7 @@ async function rebuildCandidate(
   options: ExportOptions,
   sourceGlyphs: Map<number, readonly SourceGlyph[] | null>,
   checkTextAnchors: boolean,
+  forced: ForcedRefusals,
   beforeRebuild?: (edits: Set<PdfEditKind>) => void,
 ): Promise<SemanticCandidate> {
   const mode: ExportMode = options.mode ?? "annotations";
@@ -141,6 +118,8 @@ async function rebuildCandidate(
     mode === "none"
       ? []
       : model.overlays.filter((overlay) => exportedPageIds.has(overlay.pageId));
+  // Edits a semantic retry singled out reach no writer; they are drawn over.
+  const writable = exportedOverlays.filter(o => !forced.has(o.id));
   // Clone the bytes to avoid detaching the caller's buffer. ignoreEncryption
   // lets pdf-lib parse PDFs the engine already decrypted at open time.
   const source = await PDFDocument.load(new Uint8Array(originalBytes), {
@@ -172,7 +151,7 @@ async function rebuildCandidate(
     if (original) return retainedAnnotationRefs(original, copy ?? original, page.sourceIndex, protectedObjects);
   };
   const images = prepareRebuildImages(source, model, exportedOverlays, structureEdges);
-  const semanticGate = createRebuildSemanticGate(source, model, exportedOverlays, textAnchors);
+  const semanticGate = createRebuildSemanticGate(source, model, writable, textAnchors);
   const removedAnnotationKids = mode === "none" ? observeAnnotationRemoval(source) : undefined;
   const removedPageDocumentFiles =
     documentFiles === "omit" ? stripPageDocumentFiles(source) : false;
@@ -277,9 +256,10 @@ async function rebuildCandidate(
     () => prepareStructureNavigation(model.pages, placePage, retainedRefs, preserveNavigation), removedAnnotationKids);
   semanticGate?.recordPages(sourceIndices, copiedPages);
   // Settle linked edits before the single-frame writers.
-  const linkedFlows = applyLinkedFlows(model, exportedOverlays, copiedPages, semanticGate?.checkFlow, textAnchors);
+  const linkedFlows = applyLinkedFlows(model, writable, copiedPages, semanticGate?.checkFlow, textAnchors);
   contentTextOutcomes.push(...linkedFlows.outcomes);
-  unexcisedEdits += linkedFlows.outcomes.filter(o => o.mode === 'unsupported').length;
+  const fallback = createContentTextFallback(contentTextOutcomes, forced,
+    new Set(linkedFlows.outcomes.filter(o => o.mode === 'unsupported').map(o => o.overlayId)), !!structureEdges);
   const pendingImages: Array<() => Promise<void>> = [];
   const writeOverlays = async (inserted: PDFPage, page: PageModel, pageOverlays: Overlay[], retained?: ReadonlyMap<string, PDFRef>) => {
     if (mode === "flatten") {
@@ -326,7 +306,10 @@ async function rebuildCandidate(
     }
     const retained = placed ? placed.retained : retainedRefs(page, inserted);
     inserted.setRotation(degrees(page.rotation));
-    let pageOverlays = overlaysForPdfPage(page, exportedOverlays).filter(o => !linkedFlows.settled.has(o.id));
+    const onPage = overlaysForPdfPage(page, exportedOverlays);
+    const bypassed = fallback.bypass(onPage, pageIndex);
+    let pageOverlays = onPage;
+    pageOverlays = pageOverlays.filter(o => !linkedFlows.settled.has(o.id) && !forced.has(o.id));
     const imageEdits = pageOverlays.filter((o): o is SourceImageEditOverlay => o.type === "sourceImageEdit");
     if (imageEdits.length) pageOverlays = pageOverlays.filter(o => o.type !== "sourceImageEdit");
     if (mode !== "none") {
@@ -354,18 +337,24 @@ async function rebuildCandidate(
       }
       pageOverlays = [...edits.remaining, ...pageOverlays.filter(o => refused?.has(o.id))];
     }
-    // Unsupported source edits remain unchanged. Only the content-stream
-    // writers above may render original-text replacements.
-    if(mode !== 'none')unexcisedEdits += pageOverlays.filter(o => o.type === 'contentText').length;
+    // Edits no writer installed are drawn over the source after the semantic
+    // proof, which sees only what the writers changed.
+    const drawnOver = mode === 'none' ? [] : fallback.queue([...pageOverlays, ...bypassed], pageIndex, page, onPage);
+    unexcisedEdits += drawnOver.length;
     pageOverlays = pageOverlays.filter(o => o.type !== 'contentText');
     const write = async () => {
       if (images && imageEdits.length) {
         const textChanged = contentTextOutcomes.some(outcome => outcome.pageIndex === pageIndex && outcome.mode !== "unsupported");
         unexcisedEdits += await images.write(inserted, page, pageIndex, imageEdits, textChanged, anchors[page.sourceIndex]);
       }
+      if (drawnOver.length) {
+        const loss = fallback.draw(inserted, drawnOver, fonts, pageIndex);
+        totalLostChars += loss.lostChars;
+        clippedChars += loss.clippedChars;
+      }
       await writeOverlays(inserted, page, pageOverlays, retained);
     };
-    if (imageEdits.length && images?.gate?.covers(page.sourceIndex)) pendingImages.push(write);
+    if (drawnOver.length || imageEdits.length && images?.gate?.covers(page.sourceIndex)) pendingImages.push(write);
     else await write();
   }
 
@@ -381,6 +370,7 @@ async function rebuildCandidate(
   );
   // Verify text against its source paints before independently changing images.
   const proof = semanticGate?.verify(out, contentTextOutcomes);
+  await fallback.loadFonts(fonts, options);
   for (const write of pendingImages) await write();
   assertDocumentFilesIntegrity(expectedDocumentFiles, out, documentFiles);
   assertNoStrayPages(out);
@@ -389,7 +379,7 @@ async function rebuildCandidate(
   const semanticChanges = [...(proof?.rows ?? []), ...(images?.gate?.rows ?? [])];
   const onlySourceEdits = exportedOverlays.every(isSourceEdit);
   const canKeepSource = pagesUnchanged && !mustRemoveDocumentFiles && !removedPageDocumentFiles && onlySourceEdits;
-  const installed = imageApplied || contentTextOutcomes.some(({ mode }) => mode !== "unsupported");
+  const installed = imageApplied || fallback.drawn || contentTextOutcomes.some(({ mode }) => mode !== "unsupported");
   const anchorRefused = contentTextOutcomes.some(o => o.reason === "annotation-anchor");
   const unchanged = !installed && onlySourceEdits && (
     (canKeepSource && semanticChanges.length > 0) ||
@@ -407,17 +397,10 @@ async function rebuildCandidate(
     ...(semanticChanges.length && { semanticChanges }),
     ...(proof?.conflicts.length && { conflicts: proof.conflicts, canKeepSourceOnRefusal: canKeepSource }),
     anchorRefusalsNeedSemanticProof: anchorRefused && semanticGate?.checksSource,
+    fallbackClashes: fallback.clashes(model),
     unexcisedEdits,
     clippedChars,
     unchanged,
     pageCount: out.getPageCount(),
   };
-}
-
-function resolveDocumentFilesPolicy(
-  policy: DocumentFilesPolicy | undefined,
-  pagesUnchanged: boolean,
-): "preserve" | "omit" {
-  if (policy === "preserve" || policy === "omit") return policy;
-  return pagesUnchanged ? "preserve" : "omit";
 }

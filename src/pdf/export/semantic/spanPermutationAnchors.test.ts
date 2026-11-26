@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { buildContentTextPreview } from '../../../editor/components/contentTextPreview';
-import { inspectRunPage } from '../contentStreamEdit/replaceRunPage';
+import { NATIVE_PDFIUM_LIBRARY, openPdfium } from '../../../../scripts/pdf-inplace/nativePdfium';
 import { fixture, model, overlay } from '../contentText/fixtures.test-support';
 import { exportPdf } from '../exportPdf';
 
@@ -40,16 +40,17 @@ test.each(['review', 'strict'] as const)('an anchored span permutation is refuse
       { ref: link.toString(), subtype: 'Link', kind: 'link', rect: padding },
       { ref: 'direct:2', subtype: 'Square', kind: 'markup', rect: [50, 130, 58, 131] },
     ],
+    fallback: { excised: expect.any(Boolean) },
   }]);
   const verdict = {
     policy: acceptance, status: acceptance === 'strict' ? 'refused' : 'needs-review',
     findings: [{ kind: 'unexcised-edit', count: 1 }],
   };
-  expect(result.bytes).toEqual(source);
+  // The export draws the refused edit over the source, and so does the preview.
   expect(result.unexcisedEdits).toBe(1);
   expect(result.acceptance).toMatchObject(verdict);
   expect(preview.outcomes).toEqual(result.contentTextOutcomes!);
-  expect(preview.bytes).toBeNull();
+  expect(preview.bytes).not.toBeNull();
   expect(preview.acceptance).toMatchObject(verdict);
 });
 
@@ -73,12 +74,12 @@ test('a link intersecting destination ink keeps the semantic refusal', async () 
   const result = await exportPdf(source, model([permutation]), options);
   expect(result.contentTextOutcomes).toEqual([{
     overlayId: permutation.id, mode: 'unsupported', reason: 'semantic-dependency', pageIndex: 0,
+    fallback: { excised: expect.any(Boolean) },
   }]);
   expect(result.semanticChanges).toContainEqual(expect.objectContaining({
     overlayId: permutation.id, action: 'refused', reason: 'semantic-partial-span',
   }));
   expect(result.unexcisedEdits).toBe(1);
-  expect(result.bytes).toEqual(source);
 });
 
 test('an anchored permutation leaves independent text on the same page editable', async () => {
@@ -94,12 +95,14 @@ test('an anchored permutation leaves independent text on the same page editable'
     { overlayId: independent.id, mode: 'in-place', pageIndex: 0 },
   ]);
   expect(result.unexcisedEdits).toBe(1);
+  // The independent edit is written in place as when it is alone; the
+  // refused permutation is drawn over its own lines and the link stays.
   const control = await exportPdf(source, model([independent]), options);
-  const [saved, expected] = await Promise.all([result.bytes, control.bytes].map(async bytes => {
-    const page = (await PDFDocument.load(bytes)).getPage(0);
-    const run = inspectRunPage(page);
-    if (!run.ok) throw Error(run.reason);
-    return { bytes: run.bytes, annotation: page.node.Annots()!.lookup(0, PDFDict).toString() };
-  }));
+  const native = openPdfium(NATIVE_PDFIUM_LIBRARY);
+  try {
+    for (const bytes of [result.bytes, control.bytes]) expect(native.inspectPage(bytes, 0).text).toContain('AXCDE');
+  } finally { native.close(); }
+  const [saved, expected] = await Promise.all([result.bytes, control.bytes].map(async bytes =>
+    (await PDFDocument.load(bytes)).getPage(0).node.Annots()!.lookup(0, PDFDict).toString()));
   expect(saved).toEqual(expected!);
 });

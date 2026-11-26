@@ -77,7 +77,9 @@ test('clean, empty, blank, and unsupported previews carry the page export verdic
     const exported=await exportPdf(bytes,{pages:[scenario.page],overlays:scenario.edits},writerOptions);
     expect(preview.acceptance).toEqual(exported.acceptance);
     expect(preview.acceptance.findings.map(f=>f.kind)).toEqual(scenario.kinds);
-    if (scenario.page===blank || scenario.kinds.length || !scenario.edits.length) expect(preview.bytes).toBeNull();
+    // A refused edit on a source page is drawn over it, so that page is shown.
+    if (scenario.page===blank || !scenario.edits.length) expect(preview.bytes).toBeNull();
+    else expect(preview.bytes).not.toBeNull();
   }
 });
 

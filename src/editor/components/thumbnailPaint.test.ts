@@ -261,9 +261,11 @@ describe("page tile with an edit of the page's own text", () => {
     expect(written).toContain(STRIPE);
     expect(written).toContain("<58>");
 
+    // A refused edit is drawn over the page by the export fallback, so the
+    // tile shows that written page too.
     renders = [];
     expect(await paint([edit({ originalText: "ZZZZZ" })], { page: later, source })).toBe(true);
-    expect(renders).toEqual([{ doc: sourceDoc, sourceIndex: 2, rotation: 0 }]);
+    expect(previewRenders()).toMatchObject([{ sourceIndex: 0 }]);
   });
 
   test("a preview that opens after the caller cancelled is released, never rendered", async () => {
@@ -314,9 +316,9 @@ describe("page tile with a linked-frame edit", () => {
     expect(previewRenders()).toHaveLength(1);
   });
 
-  test("without the chain the refused edit leaves the source page on the tile", async () => {
+  test("without the chain the refused edit is drawn over the page on the tile", async () => {
     const f = await linked();
     expect(await paint(f.model.overlays, { page: f.model.pages[0], source: f.bytes })).toBe(true);
-    expect(previewRenders()).toEqual([]);
+    expect(previewRenders()).toHaveLength(1);
   });
 });

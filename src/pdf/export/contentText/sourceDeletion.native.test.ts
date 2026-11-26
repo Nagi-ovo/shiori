@@ -106,7 +106,7 @@ for (const { show, originalText, text, selectedWidth } of [
   { show: '(ABC) Tj 0 Tc (DEFG) Tj [-1800 (LOCK)] TJ', originalText: 'ABCDEFG', text: 'ACDFG', selectedWidth: 42 },
   { show: '[(ABC) -1600 (GHI) -1600 (LOCK)] TJ', originalText: 'ABC GHI', text: 'ACGI', selectedWidth: 52 },
 ]) {
-  nativeTest(`unproved close-up in ${show} keeps the original text and independent field`, async () => {
+  nativeTest(`unproved close-up in ${show} is drawn over and keeps the independent field`, async () => {
     const { doc } = await fixture(`BT /F1 10 Tf 50 100 Td ${show} ET`);
     const source = await doc.save();
     const edit = overlay({ originalText, text, coverRects: [{ x: 49, y: 98, w: selectedWidth + 1, h: 13 }] });
@@ -117,18 +117,15 @@ for (const { show, originalText, text, selectedWidth } of [
       const before = pdfium.inspectPage(source);
       const after = pdfium.inspectPage(result.bytes);
       expect(before.text).toBe(`${originalText} LOCK`);
-      expect({
-        text: after.text,
-        origins: after.glyphs.map(g => [g.text, g.origin]),
-        outcomes: result.contentTextOutcomes?.map(o => [o.mode, o.fidelity]),
-        unexcised: result.unexcisedEdits,
-      }).toEqual({
-        text: before.text,
-        origins: before.glyphs.map(g => [g.text, g.origin]),
-        outcomes: [['unsupported', undefined]],
-        unexcised: 1,
-      });
-      expect(await pageContent(result.bytes)).toEqual(await pageContent(source));
+      // No writer moves the source; the export fallback draws the edit over it.
+      expect(result.contentTextOutcomes).toMatchObject([{ mode: 'unsupported' }]);
+      expect(result.contentTextOutcomes?.[0]?.fallback).toBeDefined();
+      expect(result.unexcisedEdits).toBe(1);
+      expect(after.text.replace(/\s/gu, '')).toContain(text.replace(/\s/gu, ''));
+      const lock = (page: typeof before) => page.glyphs.filter(g => 'LOCK'.includes(g.text) && g.origin[0] > 50 + selectedWidth)
+        .map(g => [g.text, g.origin]);
+      expect(lock(before)).toHaveLength(4);
+      expect(lock(after)).toEqual(lock(before));
     } finally {
       pdfium.close();
     }
@@ -261,9 +258,12 @@ nativeTest('an inferred space between fields cannot authorize movement or glyph 
   try {
     const before = pdfium.inspectPage(source);
     const after = pdfium.inspectPage(result.bytes);
-    expect(after.text).toBe('AB CD');
-    expect(after.glyphs.map(g => g.origin)).toEqual(before.glyphs.map(g => g.origin));
+    // Nothing moves the source glyphs; the requested text is drawn over them.
     expect(result.contentTextOutcomes).toMatchObject([{ mode: 'unsupported' }]);
+    expect(result.contentTextOutcomes?.[0]?.fallback).toBeDefined();
+    const fallback = result.contentTextOutcomes![0]!.fallback!;
+    expect(after.text.replace(/\s/gu, '')).toBe(fallback.excised ? 'ABCD' : 'ABCDABCD');
+    if (!fallback.excised) expect(after.glyphs.slice(0, 4).map(g => g.origin)).toEqual(before.glyphs.map(g => g.origin));
   } finally {
     pdfium.close();
   }

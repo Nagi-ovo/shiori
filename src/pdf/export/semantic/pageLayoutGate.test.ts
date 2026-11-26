@@ -50,14 +50,16 @@ const marked = overlay({ id: 'marked' });
 const freeRect = { x: 49, y: 48, w: 32, h: 13 };
 const free = overlay({ id: 'free', originalText: 'KLMNO', text: 'KLMTO', rect: freeRect, coverRects: [freeRect] });
 
-async function assertRetainedPage(bytes: Uint8Array, index: number, text: string) {
+// `drawn`: replacement text of refused edits, drawn after the retained source
+// glyphs by the export fallback without touching their marked content.
+async function assertRetainedPage(bytes: Uint8Array, index: number, text: string, drawn = '') {
   const doc = await PDFDocument.load(bytes);
   const tree = doc.catalog.lookup(name('StructTreeRoot'), PDFDict);
   expect(doc.catalog.lookup(name('MarkInfo'), PDFDict).get(name('Marked'))).toBe(PDFBool.True);
   const inspection = createSemanticInspector(doc);
   const content = inspection.inspectPage(index)!;
   expect(content.issues.filter(issue => issue.kind !== 'coverage')).toEqual([]);
-  expect(glyphText(content.occurrences[0]!.glyphs)).toBe(text);
+  expect(glyphText(content.occurrences[0]!.glyphs)).toBe(text + drawn);
   const owner = inspection.structure.items.find(item => item.page === doc.getPage(index).ref && item.mcid === 0)!.owner;
   expect(owner.parent?.dict.get(name('P'))).toBe(doc.catalog.get(name('StructTreeRoot')));
   expect(inspection.structure.numberTree.values.has(3)).toBe(true);
@@ -114,7 +116,8 @@ test('retains a subset label and refuses a partial edit while writing independen
     dependency: expect.objectContaining({ pageIndex: 1, kind: 'actual-text' }),
   }));
   expect(await inventorySemantics(out.bytes, 0)).toContainEqual(expect.objectContaining({ text: 'ABCDE', source: 'struct-elem' }));
-  await assertRetainedPage(out.bytes, 0, 'ABCDEKLMTO');
+  expect(out.contentTextOutcomes?.[0]?.fallback).toEqual({ excised: false });
+  await assertRetainedPage(out.bytes, 0, 'ABCDEKLMTO', 'X');
 
   const updated = await exportPdf(source, { pages: [page], overlays: [marked] }, { acceptance: 'strict' });
   expect(updated.acceptance.status).toBe('accepted');
@@ -129,7 +132,7 @@ test('omits a cross-page label with its removed child and refuses edits covered 
     overlayId: marked.id, action: 'refused', reason: 'semantic-replacement-text',
   }));
   expect(await inventorySemantics(out.bytes, 0)).toMatchObject([{ kind: 'mcid' }]);
-  await assertRetainedPage(out.bytes, 0, 'ABCDEKLMTO');
+  await assertRetainedPage(out.bytes, 0, 'ABCDEKLMTO', 'AXCDE');
 });
 
 test('keeps an explicit MCR live on layout-only export and retries around a stream rewrite', async () => {
@@ -142,7 +145,9 @@ test('keeps an explicit MCR live on layout-only export and retries around a stre
   const doc = await PDFDocument.load(out.bytes);
   expect(doc.getPageCount()).toBe(2);
   const { items } = createSemanticInspector(doc).structure;
-  expect(items[0]?.stream).toBe(doc.getPage(0).node.get(name('Contents')));
+  // The fallback appends its drawing; the referenced source stream stays on the page.
+  const contents = doc.getPage(0).node.get(name('Contents'));
+  expect(contents instanceof PDFArray ? contents.asArray() : [contents]).toContain(items[0]!.stream!);
   expect(items[0]?.streamOwner).toBe(doc.getPage(0).ref);
   expect(await inventorySemantics(out.bytes, 0)).toContainEqual(expect.objectContaining({ kind: 'mcr-stm' }));
 });
@@ -158,7 +163,8 @@ test('does not use a deleted page or a duplicated occurrence to repair source ow
     ]);
     const doc = await PDFDocument.load(out.bytes);
     const inspection = createSemanticInspector(doc);
-    expect(glyphText(inspection.inspectPage(0)!.occurrences[0]!.glyphs)).toBe('ABCDEKLMTO');
+    // The refused edit is drawn after the retained source glyphs.
+    expect(glyphText(inspection.inspectPage(0)!.occurrences[0]!.glyphs)).toBe('ABCDEKLMTOAXCDE');
     if (!broken) expect(glyphText(inspection.inspectPage(1)!.occurrences[0]!.glyphs)).toBe('ABCDEKLMNO');
     expect(inspection.structure.items).toEqual([]);
     for (const page of doc.getPages()) expect(page.node.has(name('StructParents'))).toBe(false);

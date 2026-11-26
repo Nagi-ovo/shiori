@@ -39,6 +39,18 @@ async function editCorpus(id:string,index:number,kind:string){
  }finally{native.close();}
 }
 
+// A refused column is drawn over by the export fallback (contentTextFallback.ts);
+// no writer moved anything: every source glyph outside the edit mask keeps its
+// text and origin, the populated next column included.
+function expectDrawnOverOnly(r:Awaited<ReturnType<typeof editCorpus>>){
+ expect(r.outcome.fallback).toBeDefined();
+ const inMask=(p:readonly number[])=>r.edit.coverRects.some(b=>p[0]!>=b.x-.5&&p[0]!<=b.x+b.w+.5&&p[1]!>=b.y-.5&&p[1]!<=b.y+b.h+.5);
+ const kept=r.snapshot.glyphs.filter(g=>g.text.trim()&&!inMask(g.origin));
+ expect(kept.length).toBeGreaterThan(0);
+ const missing=kept.filter(g=>!r.output.glyphs.some(o=>o.text===g.text&&Math.abs(o.origin[0]-g.origin[0])<.01&&Math.abs(o.origin[1]-g.origin[1])<.01));
+ expect(missing.map(g=>[g.text,g.origin])).toEqual([]);
+}
+
 for(const [id,index,kind]of [
  ['vert-browser-jp-kumo',0,'overflow'],
  ['vert-browser-jp-kumo',1,'overflow-2'],
@@ -91,7 +103,7 @@ for(const [id,index]of [['vert-browser-jp-tcy',1],['vert-luatex-jp-tcy-2col',2]]
  const r=await editCorpus(id,index,kind);
  expect(r.outcome).toMatchObject({mode:'unsupported'});
  expect(r.outcome.detail).toContain('flow: vertical-obstacle:');
- expect(inspectRunPage(r.after)).toEqual(inspectRunPage(r.page));
+ expectDrawnOverOnly(r);
 },30_000);
 
 for(const [id,index,kind,reason]of [
@@ -100,7 +112,7 @@ for(const [id,index,kind,reason]of [
 ]as const)test(`${id} ${kind}: unproved fit keeps its precise refusal`,async()=>{
  const r=await editCorpus(id,index,kind);
  expect(r.outcome).toMatchObject({mode:'unsupported'});expect(r.outcome.detail).toContain(reason);
- expect(inspectRunPage(r.after)).toEqual(inspectRunPage(r.page));
+ expectDrawnOverOnly(r);
 },30_000);
 
 // The split overlay 案\nと names two consecutive cells of one column, not a

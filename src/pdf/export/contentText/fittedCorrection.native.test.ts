@@ -143,7 +143,10 @@ for (const muted of [false, true]) nativeTest(`saves a correction with room to w
   }
 });
 
-for (const muted of [false, true]) nativeTest(`saving a tracked correction preserves the ${muted ? 'muted' : 'contrasting'} printed index`, async () => {
+// A correction that touches the printed index is refused (the writer cannot
+// keep the artwork) and the export fallback draws it over the source. Its
+// cover paints over the artwork it overlaps, as exports did before the writers.
+for (const muted of [false, true]) nativeTest(`a tracked correction beside the ${muted ? 'muted' : 'contrasting'} printed index is refused and drawn over`, async () => {
   const source = await fixture(true, muted);
   const native = openPdfium(library);
   try {
@@ -156,24 +159,12 @@ for (const muted of [false, true]) nativeTest(`saving a tracked correction prese
       sourceBaselinesPt: [100], fontSize: 18.42, fontFamily: 'sans',
       sourceGlyphs: glyphs.map(g => ({ text: g.text, x: g.origin[0], y: g.origin[1], advance: g.box[2] - g.origin[0] })),
     });
-    const saved = await exportPdf(source, model([edit]), { mode: 'annotations' });
-    const after = native.inspectPage(saved.bytes, 0, true);
-    const blue = ({ pixels }: typeof before) => {
-      const occupied = [];
-      for (let i = 0; i < pixels!.length; i += 4) {
-        const r = pixels![i + 2]!, g = pixels![i + 1]!, b = pixels![i]!;
-        if (muted ? b > 211 && b - r > 15 && b - g > 12 : b - r > 100 && b - g > 70) occupied.push(i);
-      }
-      return occupied;
-    };
-    expect(blue(before).length).toBeGreaterThan(50);
-    expect(blue(after)).toEqual(blue(before));
-    if (saved.contentTextOutcomes?.[0]?.mode === 'unsupported') expect(after.text).toBe(before.text);
-    else expect(after.text.replace(/\s/gu, '')).toContain(afterText.replaceAll(' ', ''));
-    if (Bun.which('pdftoppm')) {
-      const measured = await exportPdf(source, model([edit]), { mode: 'annotations', renderContentText: renderFixtureRegion });
-      const readback = native.inspectPage(measured.bytes, 0, true);
-      expect(blue(readback)).toEqual(blue(before));
+    const renderers = Bun.which('pdftoppm') ? [undefined, renderFixtureRegion] : [undefined];
+    for (const renderContentText of renderers) {
+      const saved = await exportPdf(source, model([edit]), { mode: 'annotations', renderContentText });
+      expect(saved.contentTextOutcomes?.[0]).toMatchObject({ mode: 'unsupported', reason: 'unsupported-artwork-contact', fallback: {} });
+      const after = native.inspectPage(saved.bytes, 0, true);
+      expect(after.text.replace(/\s/gu, '')).toContain(afterText.replaceAll(' ', ''));
     }
   } finally {
     native.close();

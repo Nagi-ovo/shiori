@@ -46,7 +46,7 @@ describe("ExportDialog acceptance", () => {
   // An original-text edit whose glyphs could not be cut from the page is only
   // painted over: the PDF looks edited, but search and copy still return the
   // old text. Saving that without a word let a "redacted" name leave the app.
-  test("requires confirmation before saving edits that leave the original text in the file", async () => {
+  test("requires confirmation before saving edits drawn over the original text", async () => {
     fixture.runExport = async () => ({
       bytes: new Uint8Array(1024),
       lostChars: 0,
@@ -60,7 +60,7 @@ describe("ExportDialog acceptance", () => {
     fireEvent.click(view.getByRole("button", { name: "Export PDF" }));
     await waitFor(() =>
       expect(view.getByRole("alert").textContent).toContain(
-        "2 text edits could not be applied. Their original text remains unchanged in the exported PDF.",
+        "2 text edits could not be rewritten in place. They are drawn over the original text, in a bundled font when the original font cannot show them.",
       ),
     );
     expect(saveCalls).toHaveLength(0);
@@ -69,7 +69,7 @@ describe("ExportDialog acceptance", () => {
     await waitFor(() => expect(saveCalls).toHaveLength(1));
   });
 
-  test("names both problems when an export substitutes characters and keeps original text", async () => {
+  test("names both problems when an export substitutes characters and draws edits over the original", async () => {
     fixture.runExport = async () => ({
       bytes: new Uint8Array(1024),
       lostChars: 1,
@@ -86,7 +86,7 @@ describe("ExportDialog acceptance", () => {
     expect(alert).toContain(
       "1 character cannot be encoded and will be replaced with “?” in the exported PDF.",
     );
-    expect(alert).toContain("1 text edit could not be applied. Its original text remains unchanged in the exported PDF.");
+    expect(alert).toContain("1 text edit could not be rewritten in place. It is drawn over the original text, in a bundled font when the original font cannot show it.");
     expect(saveCalls).toHaveLength(0);
   });
 

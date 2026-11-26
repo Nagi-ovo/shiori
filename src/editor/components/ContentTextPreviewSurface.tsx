@@ -40,7 +40,7 @@ export function ContentTextPreviewSurface({bytes,sourceDoc,page,overlays,scale,e
   const draft=list.find(o=>o.id===frame.editingId);
   const draftKey=draft && JSON.stringify(draft);
   const exclusionRefusal=(outcomes:readonly ContentTextOutcome[]):ContentTextPreviewState['exclusionRefusal']=>{
-   const failure=outcomes.find(o=>o.overlayId===frame.editingId && o.mode==='unsupported');
+   const failure=outcomes.find(o=>o.overlayId===frame.editingId && o.mode==='unsupported' && !o.fallback);
    return failure && draftKey ? {id:failure.overlayId,key:draftKey,reason:failure.reason??'unsupported-unwritable'}:undefined;
   };
   let cancelled=false,task:ReturnType<typeof appPdfEngine.renderRegion>|undefined;
@@ -51,12 +51,13 @@ export function ContentTextPreviewSurface({bytes,sourceDoc,page,overlays,scale,e
     const preview=await request.build();
     if(cancelled)return;
     acceptance=preview.acceptance;
-    const accepted=new Set(preview.outcomes.filter(o=>o.mode!=='unsupported').map(o=>o.overlayId));
+    // An edit the writers refused is still drawn over the source by the export.
+    const accepted=new Set(preview.outcomes.filter(o=>o.mode!=='unsupported'||o.fallback).map(o=>o.overlayId));
     const appliedImages=new Set(preview.imageOutcomes?.filter(o=>o.mode==='applied').map(o=>o.overlayId));
     const imageEdits=list.filter((o): o is SourceImageEditOverlay=>o.type==='sourceImageEdit' && appliedImages.has(o.id));
     const imageFailed=preview.imageOutcomes?.some(o=>o.mode==='unsupported');
     const result={accepted,exclusionRefusal:exclusionRefusal(preview.outcomes),outcomes:preview.outcomes,acceptance,imageEdits,imageFailed};
-    // Resolved refusals show the source page with no cover.
+    // Refusals nothing drew over show the source page with no cover.
     if(!preview.bytes){setState({source,frame,value:result,ready:false});return;}
     const loaded=await appPdfEngine.load(preview.bytes,{});doc=loaded.doc;
     if(cancelled)return;

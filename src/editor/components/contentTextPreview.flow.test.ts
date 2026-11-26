@@ -20,11 +20,12 @@ test('the editing preview flows a linked edit into its next frame, as the export
   expect(preview.bytes).not.toBeNull();
 });
 
-test('the preview reports a refused chain by its reason and shows the source page', async () => {
+test('the preview reports a refused chain by its reason and draws the edit over the source page', async () => {
   const f = await fixture(), edit = { ...(f.model.overlays[0] as ContentTextOverlay), text: `${'Boxes go up on the hoist. '.repeat(40)}` };
   const preview = await buildContentTextPreview(f.bytes, f.model.pages[0]!, [edit], undefined, undefined, { flowChains: f.model.flowChains });
   expect(preview.outcomes).toEqual([expect.objectContaining({ overlayId: edit.id, mode: 'unsupported', reason: 'flow-chain-exhausted' })]);
-  expect(preview.bytes).toBeNull();
+  expect(preview.outcomes[0]?.fallback).toBeDefined();
+  expect(preview.bytes).not.toBeNull();
 });
 
 test('the preview refuses a chain into another page by that reason, not as an unknown chain', async () => {

@@ -108,9 +108,12 @@ rasterTest("export measures contact when a size change keeps the same text", asy
   const source = await doc.save();
   const edited = model([{ ...edit("I", "I", 50), fontSize: 12 }]);
   const review = await exportPdf(source, edited, renderOptions);
-  expect(review.acceptance.findings).toContainEqual({
-    kind: "new-collision", overlayId: "edit", pageIndex: 0, region: { x: 53, y: 106.5, w: 1, h: 0.25 },
-  });
+  // The grown glyph reaches the mark at 53,106.4 (1 pt square). The region's
+  // height is one or two raster rows depending on the host PDFium build.
+  const finding = review.acceptance.findings.find(f => f.kind === "new-collision" && f.overlayId === "edit");
+  expect(finding).toMatchObject({ pageIndex: 0, region: { x: 53, y: 106.5, w: 1 } });
+  expect(finding!.region!.h).toBeGreaterThan(0);
+  expect(finding!.region!.y + finding!.region!.h).toBeLessThanOrEqual(107.4);
 });
 
 test("an encrypted strict export keeps the source ciphertext and analytic refusal evidence", async () => {

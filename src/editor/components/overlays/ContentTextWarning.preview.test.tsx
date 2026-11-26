@@ -138,7 +138,8 @@ test('a reused edit ID clears its result when the source page, document, or acti
   const imageOnly = await (await fixture('0.5 g 0 0 100 100 re f')).doc.save();
   view.rerender(<Editor bytes={imageOnly} sourcePage={otherPage} value={otherPageDraft} editing />);
   expect(describedStatus(view)).toBe(pending);
-  await settled(view, `${offPage} This page has no editable text layer. Add a note or open a text-based PDF to edit the text.`);
+  // The export draws the refused edit over the page, so the draft stays in place.
+  await settled(view, "Drawn over the original text, in a bundled font when the original font cannot show it. · This page has no editable text layer to rewrite.");
   expect(view.getByRole('textbox').style.color).not.toBe('transparent');
 });
 

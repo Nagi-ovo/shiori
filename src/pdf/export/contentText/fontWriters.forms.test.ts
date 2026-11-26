@@ -31,7 +31,8 @@ for(const [label,body,structure,region] of [
   // page. Export still refuses the edit because the Form has no ParentTree entry.
   expect(outcomes).toMatchObject([{mode:'unsupported',reason:'semantic-dependency'}]);
   expect(result.semanticChanges).toContainEqual(expect.objectContaining({action:'refused',reason:'semantic-unresolved'}));
-  expect(result.bytes).toEqual(before);
+  // The refused edit is drawn over the source instead (contentTextFallback.ts).
+  expect(outcomes?.[0]?.fallback).toBeDefined();
   out=await PDFDocument.create();
   const [copied]=await out.copyPages(doc,[0]);
   out.addPage(copied!);

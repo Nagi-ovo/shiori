@@ -106,12 +106,15 @@ test('a partial tagged equivalent refuses before regional font resolution', asyn
     action: 'refused', reason: 'semantic-replacement-text',
     dependency: expect.objectContaining({ kind: 'actual-text', text: 'ABCDE' }),
   }));
-  expect(result.bytes).toEqual(source);
+  // Drawn over by the export fallback, which uses only the bundled faces.
+  expect(result.contentTextOutcomes?.[0]?.fallback).toBeDefined();
   const preview = await buildContentTextPreview(source, document.pages[0]!, [edit], undefined, undefined, options);
-  expect(preview.bytes).toBeNull();
+  expect(preview.bytes).not.toBeNull();
   expect(preview.outcomes).toEqual(result.contentTextOutcomes!);
   expect(preview.semanticChanges).toEqual(result.semanticChanges!);
   expect(result.acceptance.status).toBe('refused');
-  expect(preview.acceptance).toMatchObject({ status: 'refused', findings: result.acceptance.findings });
+  // The preview loads the bundled CJK face for the drawn-over glyph; this export has none, so it also reports lost text.
+  expect(preview.acceptance).toMatchObject({ status: 'refused', findings: [{ kind: 'unexcised-edit', count: 1 }] });
+  expect(result.acceptance.findings).toContainEqual({ kind: 'unexcised-edit', count: 1 });
   expect(requests).toEqual([]);
 });

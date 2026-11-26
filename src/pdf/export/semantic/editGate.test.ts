@@ -6,8 +6,8 @@ import { exportPdf } from '../exportPdf';
 import { inventorySemantics } from '../semanticGate';
 import { createSemanticInspector } from './inspection';
 import { glyphText } from './editIntent';
-import { inspectRunPage } from '../contentStreamEdit/replaceRunPage';
 import { fixture, model, overlay } from '../contentText/fixtures.test-support';
+import { NATIVE_PDFIUM_LIBRARY, openPdfium } from '../../../../scripts/pdf-inplace/nativePdfium';
 
 const name = PDFName.of;
 const row = (id: string, originalText: string, text: string, x: number, y: number) => {
@@ -15,6 +15,11 @@ const row = (id: string, originalText: string, text: string, x: number, y: numbe
   return overlay({ id, originalText, text, rect, coverRects: [rect] });
 };
 const show = (text: string, y: number) => `BT /F1 10 Tf 50 ${y} Td (${text}) Tj ET`;
+/** Page text as PDFium extracts it, whitespace removed. */
+function pageText(bytes: Uint8Array) {
+  const native = openPdfium(NATIVE_PDFIUM_LIBRARY);
+  try { return native.inspectPage(bytes, 0).text.replace(/\s/gu, ''); } finally { native.close(); }
+}
 
 async function tag(input: Awaited<ReturnType<typeof fixture>>, ids: number[], bad?: number, explicit?: number) {
   const { doc, page } = input, ctx = doc.context, root = ctx.nextRef();
@@ -63,7 +68,10 @@ test('refuses an uncovered write when coalescing removes an explicit MCR stream'
     overlayId: 'free', action: 'refused', reason: 'semantic-structure-reference',
     dependency: expect.objectContaining({ kind: 'mcr-stm', mcid: 0 }),
   }));
-  expect(out.bytes).toEqual(source);
+  // No writer touched the stream; the export fallback drew the edit over it.
+  expect(out.contentTextOutcomes?.[0]?.fallback).toBeDefined();
+  expect(pageText(out.bytes)).toContain('FGTIJ');
+  expect(pageText(out.bytes)).toContain('ABCDE');
 });
 
 // A successful stream compilation can still invalidate an explicit MCR
@@ -81,7 +89,8 @@ test('semantic verification keeps precedence over a source annotation anchor', a
   const out = await exportPdf(source, model([edit]), options);
   expect(out.contentTextOutcomes).toEqual(control.contentTextOutcomes!);
   expect(out.semanticChanges).toEqual(control.semanticChanges!);
-  expect(out.bytes).toEqual(source);
+  expect(out.contentTextOutcomes?.[0]?.fallback).toBeDefined();
+  expect(pageText(out.bytes)).toContain('Thecaptiongrows');
 });
 
 test('a broken MCR only refuses edits that touch the unresolved span', async () => {
@@ -104,16 +113,6 @@ test('a broken MCR only refuses edits that touch the unresolved span', async () 
     dependency: expect.objectContaining({ kind: 'mcr-stm', stream: broken.toString() }),
   }));
   expect(out.semanticChanges?.map(change => change.overlayId)).not.toContain('free');
-});
-
-test('refuses partial untagged replacement text even if a retypeset would strip it', async () => {
-  const input = await fixture(`/Span << /ActualText (Readable label) >> BDC ${show('ABCDE', 100)} EMC`);
-  const source = await input.doc.save();
-  const out = await exportPdf(source, model([row('partial', 'BCD', 'ZZ', 56, 100)]));
-  expect(out.contentTextOutcomes).toMatchObject([{ mode: 'unsupported', reason: 'semantic-dependency' }]);
-  expect(out.semanticChanges).toMatchObject([{ action: 'refused', reason: 'semantic-replacement-text' }]);
-  const saved = await PDFDocument.load(out.bytes);
-  expect(inspectRunPage(saved.getPage(0))).toMatchObject({ ok: true, bytes: input.source });
 });
 
 test('reads crop-local glyphs on a later source page in export and preview', async () => {
@@ -211,26 +210,6 @@ test('a duplicate StructParents key affects the addressed MCID across source pag
   ]);
   expect(result.semanticChanges).toMatchObject([{
     overlayId: 'marked', action: 'refused', reason: 'semantic-unresolved', dependency: { mcid: 0 },
-  }]);
-});
-
-test('an encrypted refusal retains the ciphertext and reports source dependencies', async () => {
-  const input = await fixture(`/Span << /E (Expanded label) >> BDC ${show('ABCDE', 100)} EMC`);
-  const plain = await input.doc.save();
-  const cipher = Uint8Array.of(1, 2, 3);
-  const result = await exportPdf(cipher, model([row('partial', 'BCD', 'ZZZ', 56, 100)]), {
-    acceptance: 'strict',
-    sourceEncryption: {
-      security: null,
-      plaintext: async () => plain,
-      encrypt: async () => { throw Error('Refusal rewrote the source ciphertext'); },
-    },
-  });
-  expect(result.bytes).toEqual(cipher);
-  expect(result.acceptance.status).toBe('refused');
-  expect(result.semanticChanges).toMatchObject([{
-    overlayId: 'partial', action: 'refused', reason: 'semantic-replacement-text',
-    dependency: { kind: 'expansion', text: 'Expanded label', pageIndex: 0 },
   }]);
 });
 

@@ -14,6 +14,10 @@ export type ContentTextOutcome={overlayId:string;mode:'in-place'|'fallback-font'
  /** Zero-based index in the output page order. */
  pageIndex?:number;
  contact?:import('./contact').ContentTextContact;
+ /** Only on `unsupported`: the export drew the edit over the source instead
+  * (contentTextFallback.ts). `excised`: every covered source glyph was also
+  * removed, so the old text no longer reaches search or copy. */
+ fallback?:{excised:boolean};
  /** The installed edit removed or invalidated a text equivalent it covered. */
  strippedEquivalent?:boolean;
  /** The native source face and fit frame were preserved by reducing letter spacing. */

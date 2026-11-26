@@ -26,7 +26,8 @@ import type { ContentTextPreviewOptions } from './contentTextPreview';
 // 5. leaving the edit flashes the source glyphs or double prints before the
 //    written frame lands;
 // 6. a superseded frame lands after a newer one;
-// 7. an unsupported edit hides its source text or draws a cover;
+// 7. an unsupported edit is shown differently from the export, which draws
+//    it over the source (contentTextFallback.ts);
 // 8. the overlay SVG still paints a cover shape for a source-text edit.
 let fail = false, destroyed = 0;
 let loads: Uint8Array[] = [], gate: ((index: number) => Promise<void>) | null = null, drawn: unknown[] = [];
@@ -163,11 +164,14 @@ test('a superseded frame never lands over a newer one', async () => {
   expect(drawn.length).toBe(draws);
 });
 
-test('an unsupported edit leaves its original visible and draws no cover', async () => {
+// The export draws a refused edit over the source; the frame shows that page
+// and the DOM paints no cover of its own.
+test('an unsupported edit is drawn over in the frame, with no DOM cover', async () => {
   const { doc } = await fixture('0.5 g 0 0 100 100 re f'), edit = overlay();
   const view = render(<ContentTextPreviewSurface bytes={await doc.save()} page={page} overlays={[edit]} scale={1} editingId="edit"><State edit={edit} /><svg><OverlaySvg overlay={edit} page={page} scale={1} selected={false} liveReveals={[]} /></svg></ContentTextPreviewSurface>);
-  await waitFor(() => expect(view.getByTestId('state').textContent).toBe('unsupported-no-text-layer'));
-  expect(shown(view)).toBe('false');
+  await waitFor(() => expect(view.getByTestId('state').textContent).toBe('raster'));
+  await waitFor(() => expect(view.getByTestId('state').dataset.mode).toBe('unsupported'));
+  await waitFor(() => expect(shown(view)).toBe('true'));
   expect(view.container.querySelector('svg rect, svg path')).toBeNull();
 });
 
@@ -182,7 +186,7 @@ function EditingControl({ edit }: { edit: ContentTextOverlay }) {
   </>;
 }
 
-test('a refused exclusion reveals the same editor with a reason until a supported frame is ready', async () => {
+test('a refused exclusion is drawn over and keeps the same editor with its reason until a supported frame is ready', async () => {
   // Fill-and-clip text controls the stripe painted after it. The writer
   // cannot remove these glyphs without also changing what the stripe paints.
   const line = 'BT /F1 10 Tf 4 Tr 50 100 Td (ABCDE) Tj ET';
@@ -206,19 +210,20 @@ test('a refused exclusion reveals the same editor with a reason until a supporte
   expect(field.style.color).toBe('transparent');
   expect(description()).toBe('Updating preview…');
   await waitFor(() => expect(description()).toContain(refusal));
-  expect(field.style.color).not.toBe('transparent');
+  expect(description()).toContain('Drawn over the original text');
+  await waitFor(() => expect(field.style.color).not.toBe('transparent'));
   expect(document.activeElement).toBe(field);
   expect([field.selectionStart, field.selectionEnd]).toEqual([1, 3]);
-  expect(loads).toHaveLength(0);
+  expect(loads).toHaveLength(1);
 
   const changed = { ...edit, text: 'AXCDE' };
   view.rerender(editor(refusedBytes, changed));
   expect(view.getByRole('textbox')).toBe(field);
   expect(field.value).toBe('AXCDE');
-  expect(description()).toContain(refusal);
+  await waitFor(() => expect(description()).toContain(refusal));
 
   view.rerender(editor(supportedBytes, changed));
-  await waitFor(() => expect(loads).toHaveLength(1));
+  await waitFor(() => expect(loads).toHaveLength(2));
   await waitFor(() => expect(field.style.color).toBe('inherit'));
   expect(description()).not.toContain(refusal);
   expect(view.getByRole('textbox')).toBe(field);

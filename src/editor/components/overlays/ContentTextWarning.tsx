@@ -26,6 +26,7 @@ export function ContentTextWarning({id,editing,overflow,missing,inDraftStrip=fal
   outcome?.standardFontMetrics?t('contentText.notices.standardFontMetrics')
    :outcome?.sourceSpacingAdjusted?t('contentText.notices.sourceSpacingAdjusted')
    :outcome?.mode==='retypeset'||outcome?.fidelity==='approximate'?t('contentText.notices.retypeset'):null,face,
+  outcome?.fallback?t('contentText.notices.drawnOver'):null,
   manifest?.overflowed?t('contentText.notices.frameOverflow'):null,
   hasFinding('new-collision',contact==='new-collision')?t('contentText.notices.newCollision'):null,
   preExisting?t('contentText.notices.preExistingContact'):null,

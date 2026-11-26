@@ -58,6 +58,35 @@ export async function loadExportFonts(
   const courierBoldOblique = await out.embedFont(StandardFonts.CourierBoldOblique);
   const zapf = await out.embedFont(StandardFonts.ZapfDingbats);
 
+  const {
+    unicodeFont, unicodeBoldFont, unicodePathFont, unicodeJpFont, unicodeJpBoldFont, unicodeJpPathFont,
+  } = await loadUnicodeFonts(exportedOverlays, mode, options);
+
+  return {
+    helv,
+    helvBold,
+    helvOblique,
+    helvBoldOblique,
+    times,
+    timesBold,
+    timesItalic,
+    timesBoldItalic,
+    courier,
+    courierBold,
+    courierOblique,
+    courierBoldOblique,
+    zapf,
+    unicodeFont,
+    unicodeBoldFont,
+    unicodePathFont,
+    unicodeJpFont,
+    unicodeJpBoldFont,
+    unicodeJpPathFont,
+  };
+}
+
+/** The bundled CJK path faces the text of `exportedOverlays` needs. */
+async function loadUnicodeFonts(exportedOverlays: Overlay[], mode: ExportMode, options: ExportOptions) {
   // Editable sticky notes carry text only in /Contents; flattened notes draw
   // their text into the page and need the same Unicode path as text overlays.
   const textOverlays = exportedOverlays.filter(
@@ -137,28 +166,17 @@ export async function loadExportFonts(
     );
   }
 
-  return {
-    helv,
-    helvBold,
-    helvOblique,
-    helvBoldOblique,
-    times,
-    timesBold,
-    timesItalic,
-    timesBoldItalic,
-    courier,
-    courierBold,
-    courierOblique,
-    courierBoldOblique,
-    zapf,
-    unicodeFont,
-    unicodeBoldFont,
-    unicodePathFont,
-    unicodeJpFont,
-    unicodeJpBoldFont,
-    unicodeJpPathFont,
-  };
+  return { unicodeFont, unicodeBoldFont, unicodePathFont, unicodeJpFont, unicodeJpBoldFont, unicodeJpPathFont };
 }
+
+/** Fill the CJK faces `fonts` lacks for text drawn after the first load:
+ * original-text edits the content-stream writers refused (contentTextFallback.ts). */
+export async function addFallbackFonts(fonts: FontSet, overlays: Overlay[], options: ExportOptions): Promise<void> {
+  const extra = await loadUnicodeFonts(overlays, "flatten", options);
+  fonts.unicodePathFont ??= extra.unicodePathFont;
+  fonts.unicodeJpPathFont ??= extra.unicodeJpPathFont;
+}
+
 
 // The editable-annotation writer takes the same faces under its own names.
 export function annotationFonts(fonts: FontSet): AnnotationFonts {

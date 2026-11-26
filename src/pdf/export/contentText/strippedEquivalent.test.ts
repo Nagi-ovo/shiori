@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
-import { inspectRunPage } from "../contentStreamEdit/replaceRunPage";
+import { NATIVE_PDFIUM_LIBRARY, openPdfium } from "../../../../scripts/pdf-inplace/nativePdfium";
 import { inventorySemantics } from '../semanticGate';
 import { exportPdf } from "../exportPdf";
 import { applyContentTextEdits } from "./apply";
@@ -75,12 +75,13 @@ test("stripping one use of a named equivalent keeps a shared dictionary live for
   expect(remaining[0]!.bbox!.y).toBeLessThan(80);
 });
 
-test("partially replacing a named equivalent keeps the source bytes", async () => {
+test("partially replacing a named equivalent keeps the equivalent and draws the edit over", async () => {
   const source = await namedEquivalent("Alt");
   const out = await exportPdf(source, model([edit("label", "BC", "XX", 56)]));
   expect(out.contentTextOutcomes).toMatchObject([{ mode: "unsupported", reason: "semantic-dependency" }]);
+  expect(out.contentTextOutcomes?.[0]?.fallback).toBeDefined();
   expect(out.semanticChanges).toMatchObject([{ action: "refused", reason: "semantic-replacement-text" }]);
-  expect(out.bytes).toEqual(source);
+  expect((await inventorySemantics(out.bytes, 0)).map(e => e.text)).toEqual((await inventorySemantics(source, 0)).map(e => e.text));
 });
 
 test("a partial equivalent is refused while independent text in the same line still exports", async () => {
@@ -100,9 +101,10 @@ test("a partial equivalent is refused while independent text in the same line st
   expect(strict.contentTextOutcomes?.map(o => [o.mode, o.reason])).toEqual([
     ["in-place", undefined], ["unsupported", review.contentTextOutcomes?.[1]?.reason], ["unsupported", "semantic-dependency"],
   ]);
-  const plainOnly = await exportPdf(source, model([plain]));
-  const content = async (data: Uint8Array) => inspectRunPage((await PDFDocument.load(data)).getPage(0));
-  expect(await content(strict.bytes)).toEqual(await content(plainOnly.bytes));
+  // Both refusals are drawn over; the independent edit is still written.
+  expect(strict.contentTextOutcomes?.filter(o => o.mode === "unsupported").every(o => o.fallback)).toBe(true);
+  const native = openPdfium(NATIVE_PDFIUM_LIBRARY);
+  try { expect(native.inspectPage(strict.bytes, 0).text).toContain("FGTIJ"); } finally { native.close(); }
 });
 
 test("an equivalent on an unselected portion of a rewritten line is outside the edit", async () => {

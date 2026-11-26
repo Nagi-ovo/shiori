@@ -50,6 +50,17 @@ async function inspect(bytes: Uint8Array) {
   }
 }
 
+// A refused edit is drawn over its field by the export fallback: the
+// replacement is what a reader sees and extracts, nothing outside the field moves.
+async function expectDrawnOver(result: Awaited<ReturnType<typeof exportPdf>>, source: Uint8Array, text = '9,600.00') {
+  const fallback = result.contentTextOutcomes?.[0]?.fallback;
+  expect(fallback).toBeDefined();
+  expect(result.unexcisedEdits).toBe(1);
+  const after = (await inspect(result.bytes)).text.replace(/\s/gu, ''), before = (await inspect(source)).text;
+  // Glyphs the pass could not excise stay in the content, covered.
+  expect(after).toBe(fallback!.excised ? text : text + before);
+}
+
 async function editField(source: Uint8Array, originalText: string, text: string, width: number) {
   const rect = { x: 49.99, y: 98, w: width + 0.02, h: 12 };
   const { ink } = await inspect(source);
@@ -113,14 +124,13 @@ for (const [label, extra, customWidth] of [
   ['conflicting widths', { FirstChar: 32, LastChar: 126, Widths: Array(95).fill(620) }, 49.6],
   ['custom encoding', { Encoding: { BaseEncoding: 'WinAnsiEncoding', Differences: [PDFNumber.of(55), PDFName.of('seven')] } }, 38.92],
 ] as const) {
-  nativeTest(`readable Helvetica with ${label} preserves the original field and explains the metrics refusal`, async () => {
+  nativeTest(`readable Helvetica with ${label} draws over the original field and explains the metrics refusal`, async () => {
     const source = await fixture('(7,600.00) Tj', 'standard', extra);
     const before = await inspect(source);
     expect(before.text).toBe('7,600.00');
     const result = await editField(source, '7,600.00', '9,600.00', customWidth);
     expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: 'unsupported', reason: 'unsupported-unverified-text' });
-    const after = await inspect(result.bytes);
-    expect(after).toEqual(before);
+    await expectDrawnOver(result, source);
   });
 }
 
@@ -157,7 +167,7 @@ const savedField = (originalText = '7,600.00', width = 38.92) => {
     sourceBaselinesPt: [100], fontFamily: 'sans' });
 };
 
-nativeTest('an old draft without observations preserves readable standard text and identifies the missing proof', async () => {
+nativeTest('an old draft without observations is drawn over readable standard text and identifies the missing proof', async () => {
   const source = await fixture('(7,600.00) Tj', 'standard');
   const before = await inspect(source);
   const result = await exportPdf(source, model([savedField()]), options);
@@ -165,7 +175,7 @@ nativeTest('an old draft without observations preserves readable standard text a
   expect(result.contentTextOutcomes?.[0]).toMatchObject({
     mode: 'unsupported', reason: 'unsupported-unverified-text',
   });
-  expect(await inspect(result.bytes)).toEqual(before);
+  await expectDrawnOver(result, source);
 });
 
 nativeTest('fresh page measurements recover an old standard-font draft at all eight original positions', async () => {
@@ -189,7 +199,7 @@ for (const [label, extra, width] of [
   ['conflicting widths', { FirstChar: 32, LastChar: 126, Widths: Array(95).fill(620) }, 49.6],
   ['an encoding with Differences', { Encoding: { BaseEncoding: 'WinAnsiEncoding', Differences: [PDFNumber.of(55), PDFName.of('seven')] } }, 38.92],
 ] as const) {
-  nativeTest(`a legacy draft over readable standard text with ${label} preserves the source`, async () => {
+  nativeTest(`a legacy draft over readable standard text with ${label} is drawn over the source`, async () => {
     const source = await fixture('(7,600.00) Tj', 'standard', extra);
     const before = await inspect(source);
     const result = await exportPdf(source, model([savedField('7,600.00', width)]), options);
@@ -197,7 +207,7 @@ for (const [label, extra, width] of [
     expect(result.contentTextOutcomes?.[0]).toMatchObject({
       mode: 'unsupported', reason: 'unsupported-unverified-text',
     });
-    expect(await inspect(result.bytes)).toEqual(before);
+    await expectDrawnOver(result, source);
   });
 }
 
@@ -218,6 +228,6 @@ for (const [label, scan] of [['empty page', false], ['image-only page', true]] a
     expect(result.contentTextOutcomes?.[0]).toMatchObject({
       mode: 'unsupported', reason: 'unsupported-no-text-layer',
     });
-    expect(await inspect(result.bytes)).toEqual(await inspect(source));
+    await expectDrawnOver(result, source);
   });
 }

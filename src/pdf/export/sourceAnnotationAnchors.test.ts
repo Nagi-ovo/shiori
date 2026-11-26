@@ -37,8 +37,11 @@ test('a mixed flattened export keeps the original widget and page text at its an
     if (!run.ok) throw Error(run.reason);
     return new TextDecoder().decode(run.bytes);
   };
-  expect(stream(output.getPage(0))).toBe(stream((await PDFDocument.load(control.bytes)).getPage(0)));
-  expect(stream(output.getPage(0))).toContain('(ABCDE)');
+  // The independent rewrite matches the control; the anchored edit is drawn
+  // over its source line by the export fallback, leaving the widget alone.
+  const independentRun = stream((await PDFDocument.load(control.bytes)).getPage(0)).match(/BT \/F1 10 Tf 200 150 Td .*? ET/u)![0];
+  expect(stream(output.getPage(0))).toContain(independentRun);
+  expect(result.contentTextOutcomes?.[0]?.fallback).toBeDefined();
   expect(stream(output.getPage(0))).not.toContain('Widget value');
   expect(output.getForm().getTextField('reference').getText()).toBe('Widget value');
 
@@ -104,9 +107,10 @@ test.each(['Highlight', 'Link'])('a %s over the spill frame is reported by expor
     const saved = await exportPdf(f.bytes, f.model, options);
     const preview = await buildContentTextPreview(f.bytes, f.model.pages[0]!, [f.model.overlays[0] as ContentTextOverlay],
       undefined, undefined, { ...options, flowChains: f.model.flowChains });
-    expect(saved.bytes).toEqual(f.bytes);
+    // The refused chain is drawn over its first frame by the export fallback.
+    expect(saved.bytes).not.toEqual(f.bytes);
     expect(saved.contentTextOutcomes).toEqual([{
-      overlayId: 'flow-edit', pageIndex: 0, mode: 'unsupported', ...refusal,
+      overlayId: 'flow-edit', pageIndex: 0, mode: 'unsupported', ...refusal, fallback: { excised: expect.any(Boolean) },
     }]);
     expect(preview.outcomes).toEqual(saved.contentTextOutcomes!);
   }
