@@ -4,6 +4,7 @@ import { PDFName, type PDFPage } from "pdf-lib";
 import { hasPageOrigin, overlayToPdfPageSpace, pageOrigin, pdfRectToPageLocal } from "../../../model/pageSpace";
 import { isBlankPage, type ContentTextOverlay, type DocumentModel, type Overlay, type PageModel, type PdfRect, type TextFlowChain } from "../../../model/types";
 import type { ContentTextOutcome } from "../outcomes";
+import { requestsSize, unappliedStyle } from "../requestedStyle";
 import type { FlowFootprint } from "../../semantic/editIntent";
 import { planFlowOnPage, type CheckFlowSemantics, type FlowPagePlan } from "./flowEngine";
 import type { FlowRefusal } from "./flowTypes";
@@ -33,6 +34,12 @@ export function applyLinkedFlows(
     const refuse = ({ reason, detail, anchoredAnnotations }: Pick<FlowRefusal, 'reason' | 'detail' | 'anchoredAnnotations'>) => {
       outcomes.push({ ...location, mode: "unsupported", reason, ...(detail && { detail }), ...(anchoredAnnotations && { anchoredAnnotations }) });
     };
+    // Flowed text keeps the source size and style (requestedStyle.ts).
+    const styled = unappliedStyle(overlay) ?? (requestsSize(overlay) ? { reason: "style-change" as const, detail: "fontSize" } : undefined);
+    if (styled) {
+      outcomes.push({ ...location, mode: "unsupported", reason: styled.reason, detail: styled.detail });
+      continue;
+    }
     const edit = chainEdit({ ...model, overlays: [overlay] }, overlay.flowChainId);
     if ("ok" in edit) {
       refuse(edit);

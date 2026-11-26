@@ -77,7 +77,10 @@ nativeTest('a size that a bounded frame cannot hold is refused, never written at
  const {before,result,outcome}=await run('0.9 g 48 96 34 16 re f 0 g BT /F1 10 Tf 50 100 Td (ABCDE) Tj ET',{text:'ABCDE',fontSize:30});
  expect(outcome).toMatchObject({mode:'unsupported',reason:'style-change'});
  expect(outcome?.detail).toContain('size-request-unmet');
- expect(glyphs(result.bytes)).toEqual(glyphs(before));
+ // The export's fallback draws the edit over the cell at the requested size.
+ expect(outcome?.fallback).toBeDefined();
+ expect(glyphs(before).map(g=>g.fontSize)).toEqual([10,10,10,10,10]);
+ expect(glyphs(result.bytes).map(g=>[g.text,Math.round(g.fontSize)])).toEqual([['A',30],['B',30],['C',30],['D',30],['E',30]]);
 });
 
 nativeTest('a rotated source keeps its orientation at the requested size',async()=>{
@@ -95,7 +98,8 @@ nativeTest('mixed source sizes scale together; the dominant size lands on the re
 });
 
 nativeTest('fill colours and a following run keep their source state',async()=>{
- const {result}=await run('BT 1 0 0 rg /F1 10 Tf 50 100 Td (ABCDE) Tj 0 0 1 rg (QR) Tj ET',{text:'AXCDE',fontSize:15,color:'#ff0000'});
+ // The captured source style is the run's own red; only the size changes.
+ const {result}=await run('BT 1 0 0 rg /F1 10 Tf 50 100 Td (ABCDE) Tj 0 0 1 rg (QR) Tj ET',{text:'AXCDE',fontSize:15,color:'#ff0000',sourceStyle:{...overlay().sourceStyle!,color:'#ff0000'}});
  const after=glyphs(result.bytes),line=sizes(after,100);
  expect(line).toEqual([['A',15],['X',15],['C',15],['D',15],['E',15],['Q',10],['R',10]]);
  // The grown run owns more of its line; the suffix moves only to clear it.

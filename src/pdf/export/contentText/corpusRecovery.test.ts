@@ -3,7 +3,8 @@ import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {PDFDict,PDFName} from 'pdf-lib';
 import {applyContentTextEdits} from './apply';
-import {fixture,overlay} from './fixtures.test-support';
+import {fixture,model,overlay} from './fixtures.test-support';
+import {exportPdf} from '../exportPdf';
 import {spacingPage} from './reflowApply.test-support';
 import {inspectRunPage} from '../contentStreamEdit/replaceRunPage';
 
@@ -66,9 +67,15 @@ test('ordinary negative source kerning does not forbid whole-run substitution',a
 test('substitute reflow cannot move the source beneath a refused sibling overlay',async()=>{
  const f=await spacingPage('BT /F1 10 Tf 14 TL 50 150 Td (S i i i i) Tj 0 -14 Td (S i) Tj ET');
  f.page.node.Resources()!.lookup(PDFName.of('Font'),PDFDict).lookup(PDFName.of('F1'),PDFDict).delete(PDFName.of('ToUnicode'));
- const before=inspectRunPage(f.page),other={...overlay({id:'other',originalText:'S',text:'i',coverRects:[{x:49,y:134,w:12,h:12}]}),bold:true};
- const r=await applyContentTextEdits(f.page,[overlay({originalText:'S i i i i',text:'W W W W W W W W',coverRects:[{x:49,y:147,w:51,h:14}]}),other],{loadFont});
- for(const outcome of r.outcomes)expectRetypeset(f.page,outcome,before);expect(r.outcomes[0]?.retypeset?.pushed).toBe(false);
+ // The bold sibling is refused (no writer applies weight) and drawn over its
+ // source cover; an edit whose rewrite reaches that cover is drawn over too.
+ const other={...overlay({id:'other',originalText:'S',text:'i',coverRects:[{x:49,y:134,w:12,h:12}]}),bold:true};
+ const first=overlay({originalText:'S i i i i',text:'W W W W W W W W',coverRects:[{x:49,y:147,w:51,h:14}]});
+ const result=await exportPdf(await f.doc.save(),model([first,other]),{mode:'flatten',inPlaceFallback:{loadFont}});
+ expect(result.contentTextOutcomes).toMatchObject([
+  {overlayId:first.id,mode:'unsupported',reason:'shared-text-object',fallback:{}},
+  {overlayId:'other',mode:'unsupported',reason:'style-change',fallback:{}},
+ ]);
 });
 test('substitute overflow uses approximate layout when exact reflow is disabled',async()=>{
  const f=await spacingPage('BT /F1 10 Tf 14 TL 50 150 Td (S i i i i) Tj ET');

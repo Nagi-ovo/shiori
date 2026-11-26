@@ -14,6 +14,7 @@ import {compileFittedCorrection} from './fittedCorrection';
 import {deferRetypesetSiblings} from './retypesetSiblings';
 import {planContentText} from './planner';
 import {compilerReason,type ContentTextOutcome} from './outcomes';
+import {unappliedStyle} from './requestedStyle';
 import {planOriginalSlotSpacing} from './spacingPlan';
 import {explainStreamReflow,type StreamReflowGate} from './reflowAuto';
 import {reflowAffectedBoxes,reflowManifest} from './reflowManifest';
@@ -27,7 +28,18 @@ import {annotationAnchorRefusal,readSourceAnnotationAnchors,type AnchoredAnnotat
 const overlaps=(a:PdfRect,b:PdfRect)=>a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
 /** All addresses and validation are from one immutable revision. The only
  * installation is the final combined plan, after per-overlay preflight. */
-export async function applyContentTextEdits(page:PDFPage,overlays:readonly Overlay[],options:RunPageOptions&SubstituteOptions&{stage5Reflow?:boolean;renderContentText?:ContactRenderer;reflowRequests?:ReadonlyMap<string,ReflowRequest>}={},sourceAnchors?:readonly AnchoredAnnotation[]){
+type ApplyOptions=RunPageOptions&SubstituteOptions&{stage5Reflow?:boolean;renderContentText?:ContactRenderer;reflowRequests?:ReadonlyMap<string,ReflowRequest>};
+/** Edits asking for formatting no writer applies never reach a writer (see
+ * requestedStyle.ts); they stay in `remaining` for the export's fallback. */
+export async function applyContentTextEdits(page:PDFPage,overlays:readonly Overlay[],options:ApplyOptions={},sourceAnchors?:readonly AnchoredAnnotation[]){
+ const styled=new Map(overlays.flatMap(o=>{const r=o.type==='contentText'&&unappliedStyle(o);return r?[[o.id,r] as const]:[];}));
+ if(!styled.size)return applyWritable(page,overlays,options,sourceAnchors);
+ const result=await applyWritable(page,overlays.filter(o=>!styled.has(o.id)),options,sourceAnchors);
+ const written=new Map(result.outcomes.map(o=>[o.overlayId,o]));
+ return{outcomes:overlays.flatMap(o=>o.type==='contentText'?[styled.get(o.id)??written.get(o.id)!]:[]),
+  remaining:overlays.filter(o=>styled.has(o.id)||result.remaining.includes(o))};
+}
+async function applyWritable(page:PDFPage,overlays:readonly Overlay[],options:ApplyOptions={},sourceAnchors?:readonly AnchoredAnnotation[]){
  options=withCachedLocalFonts(options);
  const stage5Reflow=reflowEnabled(options.stage5Reflow);
  const edits=overlays.filter((o):o is ContentTextOverlay=>o.type==='contentText'),accepted=new Set<string>();

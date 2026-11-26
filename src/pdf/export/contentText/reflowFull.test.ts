@@ -108,9 +108,12 @@ test('environment zero forces reflow off even with explicit true',async()=>{
   expect(r.outcomes[0]).toMatchObject({mode:'retypeset',fidelity:'approximate',retypeset:{reason:'overflow'}});
  }finally{if(previous===undefined)delete process.env.SHIORI_STAGE5_REFLOW;else process.env.SHIORI_STAGE5_REFLOW=previous;}
 });
-test('line-count style changes use approximate layout',async()=>{
+test('a line-count change with a weight change is left to the export fallback',async()=>{
+ // No writer applies weight; retypesetting would drop the bold silently.
  const f=await spacingPage(stream()),before=inspectRunPage(f.page),a={...edit(122,'n\nn'),bold:true};
- const r=await applyContentTextEdits(f.page,[a]);expectRetypeset(f.page,r.outcomes[0],before);
+ const r=await applyContentTextEdits(f.page,[a]);
+ expect(r.outcomes[0]).toMatchObject({mode:'unsupported',reason:'style-change'});
+ expect(r.remaining).toEqual([a]);expect(inspectRunPage(f.page)).toEqual(before);
 });
 test('a short paragraph boundary leaves later same-BT text unowned and fixed',async()=>{
  const f=await spacingPage(stream().replace(' ET',' 1 0 0 1 50 94 Tm (i) Tj ET')),before=read(f.page);

@@ -5,7 +5,7 @@ import { exportPdf, type ExportMode } from "./exportPdf";
 import type { ExportSourceEncryption } from "./encryptedSource";
 import type { ContentTextOverlay, DocumentModel, PdfRect } from "../model/types";
 
-// Original-text edits rewrite source operators; unsupported edits draw nothing.
+// Original-text edits rewrite source operators; refused ones are drawn over.
 import {inspectRunPage} from './contentStreamEdit/replaceRunPage';
 import {tokenizeContentStream} from './contentStreamEdit/tokenizer';
 const loadFont=(name:string)=>Bun.file(name.startsWith('Noto')?`src/assets/fonts/${name}`:`node_modules/@docx-editor.dev/fonts/assets/${name}`).bytes();
@@ -79,8 +79,11 @@ function model(overlays: ContentTextOverlay[]): DocumentModel {
   };
 }
 
+// Edits made in the editor capture their source style; a draft without it is
+// drawn by the export fallback instead (requestedStyle.ts).
 function edit(id: string, cover: PdfRect): ContentTextOverlay {
   return {
+    sourceStyle: { fontSize: 12, color: "#1a1815", bold: false, align: "left", fontFamily: "sans", backgroundColor: "#ffffff" },
     id,
     type: "contentText",
     pageId: "p1",

@@ -2,8 +2,10 @@
 // excises what it can of the covered source glyphs, covers the rest and draws
 // the requested text and style on top, as exports did before the writers.
 // Failure list: a refused edit (link annotation on the line) vanishing from
-// flatten and annotations exports; the fallback not recorded on the outcome;
-// an accepted edit changing path.
+// flatten and annotations exports; a colour-only or bold-only change reported
+// as installed while the page keeps the source style; a legacy draft without a
+// captured source style losing its requested size; the fallback not recorded
+// on the outcome; an accepted edit changing path.
 import { describe, expect, test } from "bun:test";
 import { PDFName } from "pdf-lib";
 import { exportPdf } from "./exportPdf";
@@ -32,6 +34,23 @@ function rendered(bytes: Uint8Array) {
   try { return native.inspectPage(bytes, 0, true); } finally { native.close(); }
 }
 
+/** Pixels (2x render, BGRA) inside a PDF-space box matching `test`. */
+function countPixels(page: ReturnType<typeof rendered>, box: { x: number; y: number; w: number; h: number },
+  test: (b: number, g: number, r: number) => boolean) {
+  const w = Math.round(page.width * 2), pixels = page.pixels!;
+  let count = 0;
+  for (let y = Math.floor((page.height - box.y - box.h) * 2); y < Math.ceil((page.height - box.y) * 2); y++) {
+    for (let x = Math.floor(box.x * 2); x < Math.ceil((box.x + box.w) * 2); x++) {
+      const o = (y * w + x) * 4;
+      if (test(pixels[o]!, pixels[o + 1]!, pixels[o + 2]!)) count++;
+    }
+  }
+  return count;
+}
+const TEXT_BOX = { x: 45, y: 92, w: 60, h: 22 };
+const ink = (b: number, g: number, r: number) => Math.min(b, g, r) < 160;
+const red = (b: number, g: number, r: number) => r > 180 && g < 90 && b < 90;
+
 describe("refused content-text edits fall back to drawing over the source", () => {
   for (const mode of modes) {
     test(`a link on the line refuses the rewrite but the edit is drawn (${mode})`, async () => {
@@ -44,7 +63,39 @@ describe("refused content-text edits fall back to drawing over the source", () =
       expect(page.text.replace(/\s/gu, "")).toBe("ABCDEFGHIJKLMNO");
       expect(result.unexcisedEdits).toBe(1);
     });
+
+    test(`a colour-only change is drawn in the requested colour (${mode})`, async () => {
+      const before = await sourceBytes();
+      const edit = overlay({ text: "ABCDE", color: "#ff0000", sourceStyle });
+      const result = await exportPdf(before, model([edit]), { mode });
+      expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: "unsupported", reason: "style-change" });
+      expect(countPixels(rendered(before), TEXT_BOX, red)).toBe(0);
+      const page = rendered(result.bytes);
+      expect(countPixels(page, TEXT_BOX, red)).toBeGreaterThan(20);
+      expect(page.text.trim()).toBe("ABCDE");
+    });
+
+    test(`turning bold on is drawn heavier than the source (${mode})`, async () => {
+      const before = await sourceBytes();
+      const edit = overlay({ text: "ABCDE", bold: true, sourceStyle });
+      const result = await exportPdf(before, model([edit]), { mode });
+      expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: "unsupported", reason: "style-change" });
+      const page = rendered(result.bytes);
+      expect(page.text.trim()).toBe("ABCDE");
+      expect(countPixels(page, TEXT_BOX, ink)).toBeGreaterThan(countPixels(rendered(before), TEXT_BOX, ink) * 1.15);
+    });
   }
+
+  test("a draft without a captured source style keeps its requested size", async () => {
+    const before = await sourceBytes();
+    const edit = overlay({ text: "ABCDE", fontSize: 14 });
+    delete edit.sourceStyle;
+    const result = await exportPdf(before, model([edit]), { mode: "flatten" });
+    expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: "unsupported", reason: "missing-source-style" });
+    const glyphs = rendered(result.bytes).glyphs.filter(g => g.text.trim());
+    expect(glyphs.map(g => g.text).join("")).toBe("ABCDE");
+    for (const glyph of glyphs) expect(glyph.fontSize).toBeCloseTo(14, 0);
+  });
 
   test("an accepted size change is still installed by the writers", async () => {
     const before = await sourceBytes();
