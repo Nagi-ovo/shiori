@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import {join} from 'node:path';
 import { checkNativeEvidence } from './checkNativeEvidence';
-import { openPdfium } from './nativePdfium';
+import { openPdfium,NATIVE_PDFIUM_LIBRARY} from './nativePdfium';
 import { readSavedGlyphs } from './oracleGlyphs';
-const library = join(process.env.SHIORI_PDFIUM_DIR ?? resolve('vendor/pdfium/linux-x64/lib'), 'libpdfium.so');
+const library = NATIVE_PDFIUM_LIBRARY;
 const nativeTest = test.skipIf(process.platform !== 'linux' || process.arch !== 'x64' || !existsSync(library));
 nativeTest('native self-check rejects an inked .notdef with forged positive GID for the specific native reason', async () => {
   const out = await mkdtemp(join(tmpdir(), 'shiori-notdef-'));

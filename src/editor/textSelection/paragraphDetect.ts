@@ -14,8 +14,7 @@
 import { fontKeyName } from "../../pdf/engine/fontKey";
 import type { DisplayRect, TextRunDisplayBounds } from "./highlightRects";
 
-// Thresholds in POINTS (multiplied by the display scale internally).
-// Sources: RESEARCH doc "Suggested v1 thresholds".
+// Distance thresholds use PDF points and are converted by the display scale.
 export const PARAGRAPH_DETECT = {
   // Same-line: |baseline delta| <= max(floorPt, ratio × median font size).
   sameLineFloorPt: 1.5,
@@ -356,7 +355,13 @@ export function lineDisplayRect(line: DetectedLine): DisplayRect {
 // break (> ~0.2em, the typical word space being ~0.25em) and neither side
 // already provides whitespace.
 export function paragraphLineText(line: DetectedLine, scale: number): string {
+  return paragraphLineRuns(line, scale).text;
+}
+
+/** The line text plus where each run starts in it (shared with the caret hit). */
+export function paragraphLineRuns(line: DetectedLine, scale: number): { text: string; starts: number[] } {
   let out = "";
+  const starts: number[] = [];
   for (let i = 0; i < line.runs.length; i += 1) {
     const run = line.runs[i]!;
     if (i > 0) {
@@ -370,9 +375,10 @@ export function paragraphLineText(line: DetectedLine, scale: number): string {
         out += " ";
       }
     }
+    starts.push(out.length);
     out += run.text;
   }
-  return out;
+  return { text: out, starts };
 }
 
 export function detectParagraphs(

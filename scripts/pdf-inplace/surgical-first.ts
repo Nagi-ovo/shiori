@@ -1,8 +1,9 @@
 // Rerun: bun scripts/pdf-inplace/surgical-first.ts
-// Native library: SHIORI_PDFIUM_DIR or vendor/pdfium/linux-x64/lib.
+// Native library: NATIVE_PDFIUM_LIBRARY (SHIORI_PDFIUM_DIR overrides the directory).
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { NATIVE_PDFIUM_LIBRARY } from './nativePdfium';
 import { fileURLToPath } from 'node:url';
 import { inspectRunPage, replaceRunPage, resolveRunFonts } from '../../src/pdf/export/contentStreamEdit/replaceRunPage';
 import { type RunEdit } from '../../src/pdf/export/contentStreamEdit/replaceRun';
@@ -97,7 +98,7 @@ manifest.push(...await stage3Cases(out));
 manifest.push(await subsetFallbackCase(out));
 manifest.push(...await wordSpacingCases(out));
 await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
-const lib = join(process.env.SHIORI_PDFIUM_DIR ?? join(root, 'vendor/pdfium/linux-x64/lib'), 'libpdfium.so');
+const lib = NATIVE_PDFIUM_LIBRARY;
 await nativeOracle(lib, out);
 await checkNativeEvidence(lib, out);
 await previewCost(out);
