@@ -9,6 +9,7 @@ import {readRetypesetSource} from './retypesetSource';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
 import {compareRetypesetNativePages} from '../../../../scripts/pdf-corpus/retypesetOracle';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list recorded in STATUS.md before these production-path regressions.
 const title='BT /F1 20 Tf 24 TL 50 150 Td (ABCDEFGHIJ) Tj ET ';
@@ -21,6 +22,10 @@ const beyondOwnBand=()=>longer('ABCDEFGHIJKLM');
 function glyphs(page:Parameters<typeof inspectRunPage>[0]){
  const s=inspectRunPage(page);if(!s.ok)throw Error(s.reason);
  return readRetypesetSource(page,tokenizeContentStream(s.bytes)).glyphs;
+}
+async function refused(f:Awaited<ReturnType<typeof fixture>>,e:ReturnType<typeof longer>,push?:string){
+ const outcomes=new Map<string,ContentTextOutcome>();await applyRetypesets(f.page,[e],outcomes,new Set(),{});
+ expectOverlapRefused(outcomes.get(e.id),push);
 }
 async function edit(f:Awaited<ReturnType<typeof fixture>>,e=longer()){
  const outcomes=new Map<string,ContentTextOutcome>();await applyRetypesets(f.page,[e],outcomes,new Set(),{});
@@ -56,10 +61,8 @@ for(const kind of ['rule','image','indented-text']as const)test(`slightly wider 
 });
 
 test('full-width rule remains a barrier; no partial push past it',async()=>{
- const f=await fixture(title+'0.4 w 10 127 m 290 127 l S '+body),before=await f.doc.save(),old=glyphs(f.page),m=await edit(f,beyondOwnBand());
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.pushReason).toStartWith('push-blocked-by-');
+ const f=await fixture(title+'0.4 w 10 127 m 290 127 l S '+body),old=glyphs(f.page);await refused(f,beyondOwnBand(),'push-blocked-by-');
  expect(origins(glyphs(f.page).filter(g=>g.state.fontSize===10))).toEqual(origins(old.filter(g=>g.state.fontSize===10)));
- await artifact('full-width-rule',f,before,m);
 });
 for(const y of [8,181])test(`margin logo stays fixed at y=${y}`,async()=>{
  const source=title+body+`q 20 0 0 10 60 ${y} cm /Image Do Q `,f=await fixture(source);image(f);
@@ -101,17 +104,15 @@ test('spacing is tried before shrinking size',async()=>{
 });
 
 test('frame exhaustion retains overflow at the documented floor without pushing the table',async()=>{
- const f=await fixture('0.4 w 45 140 130 34 re S '+title+body),old=glyphs(f.page),m=await edit(f,longer('ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ'));
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.pushReason).toBe('push-blocked-by-bounded-frame');
+ const f=await fixture('0.4 w 45 140 130 34 re S '+title+body),old=glyphs(f.page);await refused(f,longer('ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ'),'push-blocked-by-bounded-frame');
  expect(glyphs(f.page).filter(g=>g.state.fontSize>10).every(g=>g.state.fontSize>=17)).toBe(true);
  expect(origins(glyphs(f.page).filter(g=>g.state.fontSize===10))).toEqual(origins(old.filter(g=>g.state.fontSize===10)));
 });
 
 // A one-letter growth now compacts inside the title's own band instead.
 test('ordinary column paragraph retains source size when neither a push nor its own band fits',async()=>{
- const f=await fixture(title+'0.4 w 10 127 m 290 127 l S '+body),m=await edit(f,beyondOwnBand());
+ const f=await fixture(title+'0.4 w 10 127 m 290 127 l S '+body);await refused(f,beyondOwnBand());
  expect(glyphs(f.page).filter(g=>g.state.fontSize>10).every(g=>g.state.fontSize===20)).toBe(true);
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});
 });
 
 // Real GSA covers have a filled banner plus its border inside a page clip.
@@ -133,8 +134,7 @@ test('frame fitting measures and emits the same state under a scaled CTM',async(
 });
 
 test('a wider rule cannot reach into an evidenced adjacent column',async()=>{
- const f=await fixture(title+'0.4 w 47 127 m 180 127 l S '+body+'BT /F1 10 Tf 176 105 Td (FOREIGN) Tj ET'),old=glyphs(f.page),m=await edit(f,beyondOwnBand());
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});
+ const f=await fixture(title+'0.4 w 47 127 m 180 127 l S '+body+'BT /F1 10 Tf 176 105 Td (FOREIGN) Tj ET'),old=glyphs(f.page);await refused(f,beyondOwnBand());
  expect(origins(glyphs(f.page).filter(g=>g.state.fontSize===10))).toEqual(origins(old.filter(g=>g.state.fontSize===10)));
 });
 
@@ -159,8 +159,7 @@ for(const filled of [true,false])test(`connected ${filled?'filled':'compound str
 });
 
 test('page-sized outline is furniture and does not license free-column font shrinking',async()=>{
- const f=await fixture('0.4 w 1 1 298 198 re S '+title+'0.4 w 10 127 m 290 127 l S '+body),m=await edit(f);
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.fitStrategy).toBeUndefined();
+ const f=await fixture('0.4 w 1 1 298 198 re S '+title+'0.4 w 10 127 m 290 127 l S '+body);await refused(f,longer());
  expect(glyphs(f.page).filter(g=>g.state.fontSize>10).every(g=>g.state.fontSize===20)).toBe(true);
 });
 

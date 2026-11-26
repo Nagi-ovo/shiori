@@ -44,9 +44,12 @@ export function evaluateAcceptance(
   }
   for (const outcome of input.contentTextOutcomes ?? []) {
     const { overlayId, pageIndex, contact, retypeset } = outcome;
+    const location = pageIndex === undefined ? { overlayId } : { overlayId, pageIndex };
+    // Retypeset refused this text for meeting content it could not move; the
+    // fallback drew the same text, so that measurement still stands.
+    if (outcome.inkOverlap && outcome.fallback) findings.push({ kind: "overflow-envelope", ...location });
     // Strict refusals retain the evidence measured on the discarded edit.
     if (outcome.mode === "unsupported" && outcome.reason !== "acceptance-strict") continue;
-    const location = pageIndex === undefined ? { overlayId } : { overlayId, pageIndex };
     if (contact?.kind === "new-collision") {
       findings.push({ kind: "new-collision", ...location, region: { ...contact.region } });
     } else if (contact?.kind === "uncertain") {

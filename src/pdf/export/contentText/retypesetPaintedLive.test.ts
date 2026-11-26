@@ -3,6 +3,7 @@ import {bareSideNote,identityScenarios,lone,runUnobserved,sideNote,titleBy} from
 import {title} from './retypesetChain.scenarios.test-support';
 import {retypesetPaintedLive} from './retypesetPainted';
 import {RETYPESET_ENVELOPE_FLOOR} from './retypesetEnvelope';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // r32 P2-B live failure list, written before enabling painted coverage
 // (the shadow list is in retypesetPaintedShadow.test.ts):
@@ -25,29 +26,29 @@ async function both(stream:string,edit?:Parameters<typeof runUnobserved>[1],opts
  return{off,on};
 }
 
-test('a margin note whose painted envelope misses the wrapped row no longer flags it, and nothing moves',async()=>{
+// Without painted coverage the note reads as a whole-page box the new row
+// would meet, so the edit is refused (retypesetCollision.ts).
+test('a margin note whose painted envelope misses the wrapped row no longer refuses it, and nothing moves',async()=>{
  const {off,on}=await both(title+sideNote);
- expect(off.m).toMatchObject({pushed:false,overflowInkOverlap:true});
+ expectOverlapRefused(off.outcome);
  expect(on.m).toMatchObject({pushed:false,pushedDeltaPt:0,overflowInkOverlap:false,quality:{overflowInkOverlap:false}});
  expect(on.m.fitStrategy).toBeUndefined();expect(on.m.pushReason).toBeUndefined();
- // Clearing a false flag writes exactly the bytes the flagged row wrote.
- expect(on.bytes).toEqual(off.bytes);
  // And reports what the same edit reports on the page without the note.
  const clean=await runUnobserved(title);
  expect(on.m).toMatchObject({lineCount:clean.m.lineCount,overflowed:clean.m.overflowed,overflowInkOverlap:false});
 });
 
-test('a margin note with no envelope stays unknown and keeps the row flagged',async()=>{
+test('a margin note with no envelope stays unknown and keeps the edit refused',async()=>{
  const {off,on}=await both(title+bareSideNote);
- expect(on.m).toMatchObject({pushed:false,overflowInkOverlap:true});
- expect(on.m.pushReason).toBe(off.m.pushReason!);
+ expectOverlapRefused(on.outcome);
+ expect(on.outcome!.detail).toBe(off.outcome!.detail!);
  expect(on.bytes).toEqual(off.bytes);
 });
 
-test('a note the wrapped row really meets keeps the row flagged',async()=>{
+test('a note the wrapped row really meets keeps the edit refused',async()=>{
  const {off,on}=await both(title+'BT /F1 8 Tf 0 1 -1 0 62 110 Tm (NOTE) Tj ET 0.4 w 10 105 m 290 105 l S ',titleBy('ABCDEFGHIJKLM'));
- expect(on.m).toMatchObject({pushed:false,overflowInkOverlap:true});
- expect(on.m.pushReason).toBe(off.m.pushReason!);
+ expectOverlapRefused(on.outcome);
+ expect(on.outcome!.detail).toBe(off.outcome!.detail!);
  expect(on.bytes).toEqual(off.bytes);
 });
 
@@ -62,7 +63,7 @@ for(const [name,c]of Object.entries(identityScenarios).filter(([name,c])=>c.rota
 test('a one-line block on a page with a margin note compacts inside its own band',async()=>{
  const grow=(s:string)=>['EEEE FFFF GGGG HHHH','EEEE FFFF GGGG HHHH'+s,10,[49,136,116,11]] as [string,string,number,number[]];
  const {off,on}=await both(lone+sideNote,grow('I'));
- expect(off.m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(off.m.fitStrategy).toBeUndefined();
+ expectOverlapRefused(off.outcome);
  expect(on.m).toMatchObject({pushed:false,overflowInkOverlap:false,fitStrategy:'fit-envelope',lineCount:1});
  expect(on.m.envelopeFit).toMatchObject({basis:'own-band'});
  expect(on.m.envelopeFit!.sizeScale).toBeGreaterThanOrEqual(RETYPESET_ENVELOPE_FLOOR);

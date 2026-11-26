@@ -10,6 +10,7 @@ import {readRetypesetSource} from './retypesetSource';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
 import {compareRetypesetRaster} from '../../../../scripts/pdf-corpus/retypesetRaster';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list is recorded in STATUS.md before these tests and implementation.
 const directory='test-artifacts/r23-clip';
@@ -102,7 +103,7 @@ for(const [reason,clip]of [
 // Three more letters need .83 of the size, below the .85 floor, so the
 // clip refusal stays the outcome under test.
  const f=await fixture(title+`q ${clip} ${release} Q`),old=read(f),outcome=await editTitle(f,'ABCDEFGHIJKLM');
- expect(outcome).toMatchObject({mode:'retypeset',retypeset:{pushed:false,pushReason:`push-blocked-by-${reason}`}});
+ expectOverlapRefused(outcome,`push-blocked-by-${reason}`);
  const following=(r:typeof old)=>r.glyphs.filter(g=>g.state.fontSize===10).map(g=>[g.text,g.x,g.y,r.scopes.get(g.glyph.opIndex)?.clip]);
  expect(following(read(f))).toEqual(following(old));
 });

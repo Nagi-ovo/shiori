@@ -1,5 +1,13 @@
 import type {planRetypeset} from './retypesetPlan';
-import type {RetypesetCluster,RetypesetAdjustment} from './retypesetTypes';
+import type {RetypesetCluster,RetypesetAdjustment,RetypesetLine} from './retypesetTypes';
+import {retypesetAdvance} from './retypesetSource';
+
+/** How much tighter than its glyphs' own advances a source line is set:
+ * tightening TJ kerning or per-glyph placement (Word, PowerPoint). The same
+ * text at natural advances needs that much room back. */
+function sourceTightening(line:RetypesetLine,local:(x:number,y:number)=>{x:number;y:number}){
+ return line.glyphs.slice(1).reduce((n,g,i)=>{const p=line.glyphs[i]!;return n+Math.max(0,p.x+retypesetAdvance(p,local)-g.x);},0);
+}
 
 /** Measurement and emission share this state; the source home stays intact. */
 export function retypesetClusterState(a:RetypesetCluster){
@@ -28,7 +36,10 @@ export function layoutRetypeset(plan:ReturnType<typeof planRetypeset>,adjustment
   // A one-line group witnesses no measure beyond its own ink: a size request
   // grows that line with the text. Known paragraph measures rewrap instead.
   const left=measure?.left??group.lines[1]?.x??group.left,own=group.lines.length===1&&!measure&&requested>1;
-  const right=own?original.x+(Math.max(group.right,left+size)-original.x)*requested:measure?.right??Math.max(group.right,left+size),width=right-left;
+  // The block's own kerning slack joins its measure, so a same-width edit
+  // never wraps. An explicit measure (frame, envelope) is already proved.
+  const slack=measure?0:Math.max(0,...group.lines.slice(block.firstLine,block.lastLine+1).map(l=>sourceTightening(l,plan.frame.local)));
+  const right=(own?original.x+(Math.max(group.right,left+size)-original.x)*requested:measure?.right??Math.max(group.right,left+size))+slack,width=right-left;
   const newline=()=>{x=left;y-=group.pitch*requested*(adjustment?.leadingScale??adjustment?.sizeScale??1);rows++;};
   for(let i=0;i<output.length;){
    if(output[i]!.hard){newline();i++;continue;}

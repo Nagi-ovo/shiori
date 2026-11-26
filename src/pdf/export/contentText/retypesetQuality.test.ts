@@ -9,6 +9,7 @@ import {readRetypesetSource} from './retypesetSource';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
 import type {ContentTextOverlay} from '../../model/types';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list precedes implementation in STATUS.md. Exercise saved production
 // streams and native glyph/raster geometry, rather than a layout implementation.
@@ -74,16 +75,15 @@ test('same-column text and graphics share one delta; outsiders and spacing survi
 for(const [name,obstacle]of [
  ['crop',''],
  ['foreign','0.3 g 110 82 130 22 re f'],
-] as const)test(`blocked push retains overflow and all following ink (${name})`,async()=>{
+] as const)test(`blocked push refuses the overlapping wrap and keeps all following ink (${name})`,async()=>{
  const f=await fixture(title+release+obstacle);
  // The crop boundary must block the affected block itself. A distant
  // bottom line across an absorbing gap is correctly left stationary.
  if(name==='crop')f.page.setCropBox(0,100,300,100);
- const before=read(f.page);
- const m=await edit(f.page,beyondOwnBand());
- expect(m.pushed).toBe(false);expect(m.pushReason).toMatch(/^push-blocked-by-/);expect(m.overflowInkOverlap).toBe(true);
+ const before=read(f.page),outcomes=new Map<string,ContentTextOutcome>();
+ await applyRetypesets(f.page,[beyondOwnBand()],outcomes,new Set(),{loadFont});
+ expectOverlapRefused(outcomes.get('edit'),'push-blocked-by-');
  expect(positions(read(f.page).glyphs.filter(g=>g.state.fontSize===10))).toEqual(positions(before.glyphs.filter(g=>g.state.fontSize===10)));
- expect(read(f.page).glyphs.map(g=>g.text).join('')).toContain('ABCDEFGHIJK');
 });
 
 // Before the chain this full-measure line blocked the push. It shares x with
@@ -98,8 +98,9 @@ test('a full-measure line below the column moves whole with it by one delta',asy
 
 test('partially shared TJ show cannot move its other-column glyphs',async()=>{
  const f=await fixture(title+'BT /F1 10 Tf 55 120 Td [(Release) -15000 (OUTSIDER)] TJ ET');
- const old=read(f.page),m=await edit(f.page,beyondOwnBand());
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.pushReason).toMatch(/^push-blocked-by-/);
+ const old=read(f.page),outcomes=new Map<string,ContentTextOutcome>();
+ await applyRetypesets(f.page,[beyondOwnBand()],outcomes,new Set(),{loadFont});
+ expectOverlapRefused(outcomes.get('edit'),'push-blocked-by-');
  expect(positions(read(f.page).glyphs.filter(g=>g.state.fontSize===10))).toEqual(positions(old.glyphs.filter(g=>g.state.fontSize===10)));
 });
 // Additional failure cases, before extending emission: unchanged source lines
@@ -154,11 +155,11 @@ for(const clip of ['50 140 120 40 re W n','50 140 m 170 140 l 110 190 l h W n'])
  expect(inspectRunPage(f.page)).toEqual(before);
 });
 
-test('two separately changed blocks report overlap with each other and keep the intervening source line',async()=>{
+test('two separately changed blocks whose wrap meets the intervening source line are refused',async()=>{
  const f=await fixture('BT /F1 10 Tf 14 TL 50 150 Td (ABCDE) Tj 0 -14 Td (FGHIJ) Tj 0 -14 Td (KLMNO) Tj ET');
  const outcomes=new Map<string,ContentTextOutcome>(),a=overlay({text:'ABCDEFGHIJKLM',coverRects:[{x:49,y:148,w:32,h:13}]}),b=overlay({id:'second',originalText:'KLMNO',text:'PQRST',coverRects:[{x:49,y:120,w:32,h:13}]});
  await applyRetypesets(f.page,[a,b],outcomes,new Set(),{loadFont});
- expect(outcomes.get('edit')).toMatchObject({mode:'retypeset',retypeset:{pushed:false,overflowInkOverlap:true,pushReason:'push-blocked-by-multiple-changed-blocks'}});
+ expectOverlapRefused(outcomes.get('edit'),'push-blocked-by-multiple-changed-blocks');
  expect(read(f.page).stream).toContain('(FGHIJ) Tj');
  expect(read(f.page).glyphs.filter(g=>g.y===136).map(g=>g.text).join('')).toContain('FGHIJ');
 });

@@ -82,6 +82,7 @@ export async function applyRetypesets(page:PDFPage,edits:readonly ContentTextOve
    }
    const plans=planned.get(node)??[];plans.push({edits,plan});planned.set(node,plans);
   }catch(error){for(const e of edits)refuse(e.overlay,'unsupported-unwritable',String(error));}
+  const collided=new Set<string>();
   const results:{edits:RetypesetEdit[];manifest:Omit<RetypesetManifest,'reason'>;strippedEquivalentIds?:string[]}[]=[];
   const idle=(plan:ReturnType<typeof planRetypeset>):Awaited<ReturnType<typeof prepareRetypesetWrite>>['manifests'][number]=>{
    const points=plan.group.lines.flatMap(l=>l.glyphs.flatMap(g=>g.glyph.quad)),x=Math.min(...points.map(p=>p.x)),y=Math.min(...points.map(p=>p.y)),right=Math.max(...points.map(p=>p.x)),top=Math.max(...points.map(p=>p.y));
@@ -92,13 +93,20 @@ export async function applyRetypesets(page:PDFPage,edits:readonly ContentTextOve
    const manifests=new Map(plans.filter(p=>!p.plan.blocks.length).map(p=>[p,idle(p.plan)]));
    while(writable.length){
     const candidate=await prepareRetypesetWrite(node.page,node.bytes,node.ops,node.read,writable.map(p=>p.plan),options,byNode.size>1?'multiple-stream-edits':accepted.size?'other-edited-content':undefined,!protectArtwork,protectArtwork);
-    const remaining=anchors.length?writable.filter((p,i)=>{
-     const boxes=retypesetAffectedBoxes(candidate.manifests[i]!).map(box=>formPageBox(node.matrix,box));
-     const anchor=annotationAnchorRefusal(anchors,boxes);
-     if(!anchor)return true;
-     for(const {overlay}of p.edits)outcomes.set(overlay.id,{overlayId:overlay.id,mode:'unsupported',...anchor});
+    // New ink on stationary content the push could not move is refused, so
+    // the edit goes to the drawn fallback instead of painting over the page.
+    const remaining=writable.filter((p,i)=>{
+     if(anchors.length){
+      const boxes=retypesetAffectedBoxes(candidate.manifests[i]!).map(box=>formPageBox(node.matrix,box));
+      const anchor=annotationAnchorRefusal(anchors,boxes);
+      if(anchor){for(const {overlay}of p.edits)outcomes.set(overlay.id,{overlayId:overlay.id,mode:'unsupported',...anchor});return false;}
+     }
+     // New ink on stationary content the push could not move is refused, so
+     // the edit goes to the drawn fallback instead of painting over the page.
+     if(!candidate.collisions[i])return true;
+     for(const {overlay}of p.edits){collided.add(overlay.id);outcomes.set(overlay.id,{overlayId:overlay.id,mode:'unsupported',reason:'overflow',detail:`retypeset ink would overlap content it cannot move (${candidate.manifests[i]!.pushReason??'no push needed'})`,inkOverlap:true});}
      return false;
-    }):writable;
+    });
     if(remaining.length===writable.length){
      candidate.install();
      node.changed=true;
@@ -117,7 +125,7 @@ export async function applyRetypesets(page:PDFPage,edits:readonly ContentTextOve
      quality:{...q,maxUnchangedLineStartXDriftPt:residualX,maxUnchangedLineBaselineDriftPt:residualY},
      pushedRegions:manifest.pushedRegions.map(r=>({before:formPageBox(node.matrix,r.before),after:formPageBox(node.matrix,r.after)}))}});
    }
-  }catch(error){for(const p of plans)for(const e of p.edits)if(outcomes.get(e.overlay.id)?.reason!=='annotation-anchor')refuse(e.overlay,String(error).includes(RETYPESET_SIZE_UNMET)?'style-change':'unsupported-unwritable',String(error));}
+  }catch(error){for(const p of plans)for(const e of p.edits)if(!collided.has(e.overlay.id)&&outcomes.get(e.overlay.id)?.reason!=='annotation-anchor')refuse(e.overlay,String(error).includes(RETYPESET_SIZE_UNMET)?'style-change':'unsupported-unwritable',String(error));}
   if(!results.length)return;
   if(retypesetFormStamp(page)!==stamp)throw Error('page or Form resources changed during retypeset preparation');
   installRetypesetForms(page,tree.root);

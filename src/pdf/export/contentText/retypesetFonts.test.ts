@@ -20,7 +20,7 @@ const loadFont=(name:string)=>readFile(name.startsWith('Noto')?`src/assets/fonts
 const directory='test-artifacts/retypeset-fonts-r21';
 const command='bun test src/pdf/export/contentText/retypesetFonts.test.ts';
 
-async function sourcePage(lines:readonly string[],name='NotoSansSC-Regular.otf'){
+async function sourcePage(lines:readonly string[],name='NotoSansSC-Regular.otf',pitch=16){
  const doc=await PDFDocument.create(),page=doc.addPage([300,200]);
  const prepared=await prepareFallback(doc,'F1',name,Array.from(lines.join('')),{loadFont});
  const encode=(text:string)=>{
@@ -29,7 +29,7 @@ async function sourcePage(lines:readonly string[],name='NotoSansSC-Regular.otf')
  };
  // Stroke forces the production approximate writer without changing the
  // exact-tier proof or depending on its overflow/spacing heuristics.
- const stream=`BT /F1 10 Tf 1 Tr 16 TL ${lines.map((line,i)=>`1 0 0 1 50 ${150-i*16} Tm <${encode(line)}> Tj`).join(' ')} ET`;
+ const stream=`BT /F1 10 Tf 1 Tr ${pitch} TL ${lines.map((line,i)=>`1 0 0 1 50 ${150-i*pitch} Tm <${encode(line)}> Tj`).join(' ')} ET`;
  page.node.set(PDFName.of('Resources'),doc.context.obj({Font:{F1:prepared.ref}}));
  page.node.set(PDFName.of('Contents'),doc.context.register(doc.context.flateStream(stream)));
  return {doc,page,prepared};
@@ -74,8 +74,10 @@ for(const [label,originalText,text,name,substituteFont=name]of [
 });
 
 test('CJK on an untouched earlier paragraph line still selects Noto for a Latin-only tail',async()=>{
- const f=await sourcePage(['动手学深度学习','aaaaaa']);
- const r=await applyContentTextEdits(f.page,[overlay({originalText:'aaaaaa',text:'aaaiaaa',coverRects:[{x:49,y:132,w:40,h:15}]})],{loadFont,stage5Reflow:false});
+ // 24 pt apart: the substitute's glyph boxes are taller than the subset's, and
+ // at 16 pt the new i's box would reach the CJK line's (an overlap refusal).
+ const f=await sourcePage(['动手学深度学习','aaaaaa'],undefined,24);
+ const r=await applyContentTextEdits(f.page,[overlay({originalText:'aaaaaa',text:'aaaiaaa',coverRects:[{x:49,y:124,w:40,h:15}]})],{loadFont,stage5Reflow:false});
  expect(r.outcomes[0]).toMatchObject({mode:'retypeset',retypeset:{substituteFont:'NotoSansSC-Regular.otf'}});
  const stream=inspectRunPage(f.page);if(!stream.ok)throw Error(stream.reason);
  const output=readRetypesetSource(f.page,tokenizeContentStream(stream.bytes));

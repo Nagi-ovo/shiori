@@ -12,6 +12,7 @@ import {contains,intersects} from './regionProof/geometry';
 import type {RetypesetFrame} from './retypesetFrame';
 import type {RetypesetPushSpace} from './retypesetForms';
 import {emitRetypesetPushText} from './retypesetPushEmit';
+import type {RetypesetContact} from './retypesetCollision';
 
 type Plan=ReturnType<typeof planRetypeset>;
 type Source=ReturnType<typeof readRetypesetSource>;
@@ -51,7 +52,10 @@ export function planRetypesetPush(page:PDFPage,ops:ContentOp[],source:Source,pla
  // Band growth: source boxes, unless a chain asks for painted coverage.
  const painted=!!chain?.stopOnPainted,grow={hit:painted?hit:(r:PdfRect,o:Item)=>intersects(r,o.box),lands:painted?lands:(d:PdfRect)=>newInk.some(n=>intersects(n.box,d))};
  const growOverlap=(except:Set<Item>)=>newInk.some(n=>items.some(o=>!except.has(o)&&grow.hit(n.box,o)));
- const result={pushed:false,pushedDeltaPt:0,pushReason:undefined as string|undefined,overflowInkOverlap:internalOverlap||overlap(new Set()),glyphDeltas:new Map<string,number>(),paintDeltas:new Map<number,number>(),regions:[] as {before:PdfRect;after:PdfRect}[],patches:[] as PushPatch[]};
+ // Every meeting of output ink with stationary ink, for the install gate
+ // (retypesetCollision.ts); a completed push leaves none.
+ const contacts:RetypesetContact[]=newInk.flatMap(n=>items.filter(o=>hit(n.box,o)).map(o=>({ink:n.box,other:o.box,op:o.op,text:!!o.glyph})));
+ const result={pushed:false,pushedDeltaPt:0,pushReason:undefined as string|undefined,overflowInkOverlap:internalOverlap||contacts.length>0,contacts,glyphDeltas:new Map<string,number>(),paintDeltas:new Map<number,number>(),regions:[] as {before:PdfRect;after:PdfRect}[],patches:[] as PushPatch[]};
  if(internalOverlap)return{...result,pushReason:'push-blocked-by-multiple-changed-blocks'};
  if(boundedFrame)return{...result,pushReason:!insideFrame||result.overflowInkOverlap?'push-blocked-by-bounded-frame':undefined};
  if(fit.addedHeight<=.01)return result;
@@ -175,7 +179,7 @@ export function planRetypesetPush(page:PDFPage,ops:ContentOp[],source:Source,pla
  }
  if(patches.some((p,i)=>patches.slice(i+1).some(q=>p.start<q.end&&q.start<p.end)))return blocked('interleaved-graphics');
  for(const o of moving)if(o.glyph)result.glyphDeltas.set(address(o.glyph.glyph),delta);else result.paintDeltas.set(o.op,delta);
- return{...result,pushed:true,pushedDeltaPt:delta,overflowInkOverlap:false,patches,regions:units.filter(u=>u.members.every(o=>moving.has(o))).map(u=>({before:u.box,after:{...u.box,y:u.box.y-delta}}))};
+ return{...result,pushed:true,pushedDeltaPt:delta,overflowInkOverlap:false,contacts:[],patches,regions:units.filter(u=>u.members.every(o=>moving.has(o))).map(u=>({before:u.box,after:{...u.box,y:u.box.y-delta}}))};
 }
 
 /** Rewalk compiled graphics as a multiset of conservative paint bounds. This

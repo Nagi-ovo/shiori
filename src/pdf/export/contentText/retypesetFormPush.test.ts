@@ -9,6 +9,7 @@ import {planRetypeset,selectRetypeset} from './retypesetPlan';
 import {writeRetypeset} from './retypesetWrite';
 import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list recorded first in STATUS.md. Saved native evidence checks actual
 // translations, fixed outsiders, and private occurrence/resource installation.
@@ -74,9 +75,8 @@ for(const kind of ['bbox','clip','unknown-clip','parent-clip','ancestor-bbox','o
   const parent=f.doc.context.register(f.doc.context.stream('/Child Do',{Type:'XObject',Subtype:'Form',BBox:[0,100,300,200],Resources:{XObject:{Child:f.ref}}}));
   f.page.node.Resources()!.lookup(PDFName.of('XObject'),PDFDict).set(PDFName.of('Fm'),parent);
  }
- const before=await f.doc.save(),m=await apply(f),after=await f.doc.save();
- expect(m).toMatchObject({pushed:false,pushedDeltaPt:0,pushedRegions:[],overflowInkOverlap:true});
- expect(m.pushReason).toBe(kind==='bbox'||kind==='ancestor-bbox'?'push-blocked-by-form-bbox':kind==='obstacle'?'push-blocked-by-fixed-or-foreign-obstacle':'push-blocked-by-form-clip');
+ const before=await f.doc.save(),outcome=(await applyContentTextEdits(f.page,[edit()],{loadFont})).outcomes[0],after=await f.doc.save();
+ expectOverlapRefused(outcome,kind==='bbox'||kind==='ancestor-bbox'?'push-blocked-by-form-bbox':kind==='obstacle'?'push-blocked-by-fixed-or-foreign-obstacle':'push-blocked-by-form-clip');
  const native=openPdfium(NATIVE_PDFIUM_LIBRARY);
  try{const a=native.inspectPage(before),b=native.inspectPage(after);for(const g of a.glyphs.filter(g=>g.fontSize===10))expect(b.glyphs.find(n=>n.text===g.text&&JSON.stringify(n.origin)===JSON.stringify(g.origin))).toBeDefined();}finally{native.close();}
 });

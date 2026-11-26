@@ -1,4 +1,4 @@
-import {expectRetypeset} from './retypesetAssertions.test';
+import {expectRetypeset,expectOverlapRefused} from './retypesetAssertions.test';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {PDFName} from 'pdf-lib';
@@ -62,11 +62,16 @@ test('automatic Type1 wrap uses PDF widths and conservative ink',async()=>{
  const f=await requestPage(),r=await applyContentTextEdits(f.page,[{...f.overlay,text:'甲乙'}],{stage5Reflow:true,stage5Type1:{sourceReuse:true}});
  expect(r.outcomes[0]).toMatchObject({mode:'reflowed',fidelity:'exact',reflow:{strategy:'wrap'}});
 });
-test('intersecting paint and stroked text use approximate layout',async()=>{
- for(const prefix of ['50 100 20 20 re f ','1 Tr ']){
-  const f=await spacingPage(prefix+stream('S i i i i')),before=inspectRunPage(f.page),r=await applyContentTextEdits(f.page,[edit()],{loadFont});
-  expectRetypeset(f.page,r.outcomes[0],before);
- }
+test('intersecting paint uses approximate layout',async()=>{
+ const f=await spacingPage('50 100 20 20 re f '+stream('S i i i i')),before=inspectRunPage(f.page),r=await applyContentTextEdits(f.page,[edit()],{loadFont});
+ expectRetypeset(f.page,r.outcomes[0],before);
+});
+// Stroked ink cannot move into the push destination, so the wrapped word would
+// print on the stationary line below: approximate layout refuses, not overprints.
+test('stroked text whose push is blocked refuses the overprinting approximate layout',async()=>{
+ const f=await spacingPage('1 Tr '+stream('S i i i i')),before=inspectRunPage(f.page),r=await applyContentTextEdits(f.page,[edit()],{loadFont});
+ expectOverlapRefused(r.outcomes[0],'push-blocked-by-destination-overlap');
+ expect(inspectRunPage(f.page)).toEqual(before);
 });
 test('leading TJ first-line indent is taken from the first show',async()=>{
  const f=await spacingPage(stream('S i',50,60).replace('1 0 0 1 60 150 Tm (S i i i ) Tj','1 0 0 1 50 150 Tm [-1000 (S i i i )] TJ'));

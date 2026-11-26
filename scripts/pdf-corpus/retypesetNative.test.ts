@@ -35,7 +35,9 @@ test.skipIf(!existsSync(library))('saved production retypeset passes its native 
      Type:'XObject',Subtype:'Form',BBox:i%2?[0,0,300,200]:[0,0,0,200],...(i%2?{Matrix:[1,0,0,1]}:{}),
     })));
     f.page.node.Resources()!.set(PDFName.of('XObject'),objects);
-    f.page.node.addContentStream(f.doc.context.register(f.doc.context.stream(' /Bad0 Do /Bad1 Do /Bad2 Do /Bad3 Do /Bad4 Do')));
+    // Invoked before the text: a malformed Form reads as a page-sized unknown
+    // painter; beneath the text it is background the wrapped edit may sit on.
+    f.page.node.set(PDFName.of('Contents'),f.doc.context.obj([f.doc.context.register(f.doc.context.stream('/Bad0 Do /Bad1 Do /Bad2 Do /Bad3 Do /Bad4 Do ')),f.page.node.get(PDFName.of('Contents'))!]));
    }
    if(name==='inherited-warning'){
     // Incomplete zlib checksum in an unrelated source stream.

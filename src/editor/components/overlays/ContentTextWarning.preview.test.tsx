@@ -70,12 +70,15 @@ test('a retypeset that keeps the source font says so and reports the frame, not 
   expect(view.getByRole('status').textContent).not.toMatch(/substitute|overlap/i);
 });
 
-test('an updated result moves from a fitted retypeset to a reported overlap', async () => {
+// The long text would wrap onto the line and fill below, which cannot move:
+// retypeset refuses it, the fallback draws it, and the overlap is reported.
+test('an updated result moves from a fitted retypeset to a drawn-over edit with a reported overlap', async () => {
   const bytes = await sourceWith('BT /F1 10 Tf 50 88 Td (QQQQQQQQ) Tj ET 0 g 0 0 300 85 re f');
   const view = render(<Editor bytes={bytes} value={overlay({ text: 'AXXXXXCDE' })} />);
   await settled(view, 'Layout may change. · Original font kept.');
   view.rerender(<Editor bytes={bytes} value={overlay({ text: 'AXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXCDE' })} />);
-  await settled(view, 'Layout may change. · Original font kept. · Text extends past its original frame. · Text may overlap nearby content.');
+  await settled(view, 'Drawn over the original text, in a bundled font when the original font cannot show it. · '
+    + 'Text may overlap nearby content. · The replacement exceeds the original text space.');
 });
 
 const frameOverflow = 'Layout may change. · Original font kept. · Text extends past its original frame.';

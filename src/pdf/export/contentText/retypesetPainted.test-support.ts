@@ -54,7 +54,7 @@ export async function runPainted(stream:string,edit:Edit=titleBy('ABCDEFGHIJK'),
  try{await applyRetypesets(f.page,[e],outcomes,new Set(),{});}finally{retypesetPaintedShadow.observe=previous;}
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
  const glyphs=readRetypesetSource(f.page,tokenizeContentStream(s.bytes)).glyphs;
- return{m:outcomes.get(e.id)!.retypeset!,seen,glyphs,bytes:s.bytes};
+ return{m:outcomes.get(e.id)!.retypeset!,outcome:outcomes.get(e.id),seen,glyphs,bytes:s.bytes};
 }
 /** Same edit with no observer at all: the shadow must not be what changes
  * the output. */

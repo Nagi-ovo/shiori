@@ -42,5 +42,5 @@ export async function runChainScenario(name:string){
  const outcomes=new Map<string,ContentTextOutcome>();await applyRetypesets(f.page,[e],outcomes,new Set(),{});
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
  const after=readRetypesetSource(f.page,tokenizeContentStream(s.bytes)).glyphs;
- return{f,m:outcomes.get(e.id)!.retypeset!,before,after,bytes:s.bytes};
+ return{f,m:outcomes.get(e.id)!.retypeset!,outcome:outcomes.get(e.id),before,after,bytes:s.bytes};
 }

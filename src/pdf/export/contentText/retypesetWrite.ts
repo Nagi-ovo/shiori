@@ -31,6 +31,7 @@ import {fitRetypesetEnvelope,retypesetFlowEnvelope,type RetypesetEnvelope} from 
 import {planRetypesetChain,retypesetChainEligible,retypesetChainRescue,retypesetChainRules,retypesetChainShadow} from './retypesetChain';
 import {tryRetypesetTail} from './retypesetTail';
 import {verifyWrappedArtwork} from './wrappedArtwork';
+import {retypesetCollisions} from './retypesetCollision';
 
 export const RETYPESET_SIZE_UNMET='size-request-unmet';
 type Plan=ReturnType<typeof planRetypeset>;
@@ -56,7 +57,7 @@ export async function prepareRetypesetWrite(page:PDFPage,bytes:Uint8Array,ops:Co
   candidate=>compileRetypeset(page,bytes,ops,source,candidate,pushBlockReason,allowTailReflow,protectArtwork),
  );
  const current=inspectRunPage(page);if(!current.ok||current.bytes.length!==bytes.length||current.bytes.some((v,i)=>v!==bytes[i])||page.node.Resources()!==originalResources||page.node.get(PDFName.of('Contents'))!==originalContents||substitutionStamp(page)!==stamp)throw Error('page changed during retypeset preparation');
- return {manifests:proved.manifests,install(){
+ return {manifests:proved.manifests,collisions:proved.collisions,install(){
   for(const observe of proved.observations)observe();
   const copier=PDFObjectCopier.for(selected.scratch.context,page.doc.context),patchedFonts=fontDict?.clone()??page.doc.context.obj({});
   for(const p of selected.prepared)patchedFonts.set(PDFName.of(p.resolved.resourceName),copier.copy(p.ref));
@@ -67,7 +68,7 @@ export async function prepareRetypesetWrite(page:PDFPage,bytes:Uint8Array,ops:Co
 }
 
 type Candidate=Awaited<ReturnType<typeof prepareRetypesetFontFit>>;
-type CompiledRetypeset={compiled:Uint8Array;resources:PDFDict;manifests:WrittenRetypeset[];identity:()=>string;observations:(()=>void)[]};
+type CompiledRetypeset={compiled:Uint8Array;resources:PDFDict;manifests:WrittenRetypeset[];collisions:boolean[];identity:()=>string;observations:(()=>void)[]};
 function compileRetypeset(page:PDFPage,bytes:Uint8Array,ops:ContentOp[],source:Source,candidate:Candidate,
  pushBlockReason:string|undefined,allowTailReflow:boolean,protectArtwork:boolean):CompiledRetypeset{
  const {scratch,fonts,names,prepared}=candidate,plans=[...candidate.plans];
@@ -248,5 +249,5 @@ function compileRetypeset(page:PDFPage,bytes:Uint8Array,ops:ContentOp[],source:S
    ...(strippedEquivalentIds.length?{strippedEquivalentIds}:{}),
    quality:{maxUnchangedLineStartXDriftPt:residualX,maxUnchangedLineBaselineDriftPt:residualY,overflowInkOverlap:push.overflowInkOverlap}};
  });
- return {compiled,resources,manifests,identity:()=>retypesetFitIdentity(plans,manifests,pushes),observations};
+ return {compiled,resources,manifests,collisions:retypesetCollisions(plans,pushes,sourceInk),identity:()=>retypesetFitIdentity(plans,manifests,pushes),observations};
 }

@@ -6,6 +6,7 @@ import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {readRetypesetSource} from './retypesetSource';
 import {RETYPESET_ENVELOPE_FLOOR} from './retypesetEnvelope';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // r31 P2-A failure list, written before the envelope change. A one-line
 // block with no aligned neighbour line has no witnessed measure, so the only
@@ -29,7 +30,7 @@ async function run(stream:string,suffix:string){
  await applyRetypesets(f.page,[edit(suffix)],outcomes,new Set(),{});
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
  const glyphs=readRetypesetSource(f.page,tokenizeContentStream(s.bytes)).glyphs;
- return{m:outcomes.get('edit')!.retypeset!,glyphs};
+ return{m:outcomes.get('edit')!.retypeset!,outcome:outcomes.get('edit'),glyphs};
 }
 // Source line: 19 Courier glyphs at 10 pt from x=50 on baseline 138. Its
 // ink (the font box, as the paragraph envelope also measures it) spans
@@ -71,8 +72,7 @@ const refusals:[string,string,string][]=[
  ['tight obstruction in the band',under,'I'],
 ];
 for(const [name,stream,suffix]of refusals)test(`own band refuses without an envelope fit: ${name}`,async()=>{
- const r=await run(stream,suffix);
- expect(r.m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(r.m.fitStrategy).toBeUndefined();
+ expectOverlapRefused((await run(stream,suffix)).outcome);
 });
 
 // A 20 pt title (x 50..170) gains one letter under a rule it cannot push

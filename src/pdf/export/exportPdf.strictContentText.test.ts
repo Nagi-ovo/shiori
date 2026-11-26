@@ -103,22 +103,21 @@ rasterTest("strict installs a measured edit that leaves pre-existing contact in 
   );
 });
 
-rasterTest("export measures contact when a size change keeps the same text", async () => {
+// The grown glyph reaches the mark at 53,106.4 (1 pt square) from outside the
+// old glyph's box: retypeset refuses it, and the drawn fallback keeps that
+// overflow evidence for review.
+test("a size change whose grown glyph reaches a mark is refused and flagged", async () => {
   const { doc } = await fixture("1 0 0 rg 53 106.4 1 1 re f 0 g BT /F1 10 Tf 50 100 Td (I) Tj ET");
-  const source = await doc.save();
-  const edited = model([{ ...edit("I", "I", 50), fontSize: 12 }]);
-  const review = await exportPdf(source, edited, renderOptions);
-  // The grown glyph reaches the mark at 53,106.4 (1 pt square). The region's
-  // height is one or two raster rows depending on the host PDFium build.
-  const finding = review.acceptance.findings.find(f => f.kind === "new-collision" && f.overlayId === "edit");
-  expect(finding).toMatchObject({ pageIndex: 0, region: { x: 53, y: 106.5, w: 1 } });
-  expect(finding!.region!.h).toBeGreaterThan(0);
-  expect(finding!.region!.y + finding!.region!.h).toBeLessThanOrEqual(107.4);
+  const review = await exportPdf(await doc.save(), model([{ ...edit("I", "I", 50), fontSize: 12 }]));
+  expect(review.contentTextOutcomes).toMatchObject([{ mode: "unsupported", reason: "overflow", inkOverlap: true }]);
+  expect(review.acceptance.findings).toContainEqual({ kind: "overflow-envelope", overlayId: "edit", pageIndex: 0 });
 });
 
+// The head's wrap lands on the tinted panel it is set on: retypeset installs it
+// (a background is no obstacle), still flagging the overlap for strict review.
 test("an encrypted strict export keeps the source ciphertext and analytic refusal evidence", async () => {
   const { doc } = await fixture(
-    "BT /F1 10 Tf 12 TL 60 190 Td (RUNNING HEAD) Tj ET 0.4 w 30 184 m 270 184 l S " +
+    "0.95 g 20 20 260 180 re f 0 g BT /F1 10 Tf 12 TL 60 190 Td (RUNNING HEAD) Tj ET " +
     "BT /F1 10 Tf 60 150 Td (BODY TEXT) Tj ET",
   );
   const plain = await doc.save();
@@ -137,4 +136,18 @@ test("an encrypted strict export keeps the source ciphertext and analytic refusa
   expect(strict.contentTextOutcomes).toMatchObject([{ mode: "unsupported", reason: "acceptance-strict" }]);
   expect(strict.acceptance.status).toBe("refused");
   expect(strict.acceptance.findings).toContainEqual({ kind: "overflow-envelope", overlayId: "edit", pageIndex: 0 });
+});
+
+// A wrap that would land on the rule under the head is refused by retypeset and
+// drawn by the fallback, which wraps the same text: review still flags it.
+test("a refused overlapping retypeset drawn by the fallback keeps its overflow evidence", async () => {
+  const { doc } = await fixture(
+    "BT /F1 10 Tf 12 TL 60 190 Td (RUNNING HEAD) Tj ET 0.4 w 30 184 m 270 184 l S " +
+    "BT /F1 10 Tf 60 150 Td (BODY TEXT) Tj ET",
+  );
+  const rect = { x: 59, y: 187, w: 74, h: 12 };
+  const review = await exportPdf(await doc.save(), model([overlay({ originalText: "RUNNING HEAD", text: "RUNNING HEAD XYZ", rect, coverRects: [rect] })]));
+  expect(review.contentTextOutcomes).toMatchObject([{ mode: "unsupported", reason: "overflow", inkOverlap: true, fallback: { excised: true } }]);
+  expect(review.acceptance.status).toBe("needs-review");
+  expect(review.acceptance.findings).toContainEqual({ kind: "overflow-envelope", overlayId: "edit", pageIndex: 0 });
 });

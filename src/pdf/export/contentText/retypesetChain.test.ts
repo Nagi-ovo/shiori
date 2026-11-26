@@ -9,6 +9,7 @@ import {retypesetPaintedInk} from './retypesetInk';
 import {runChainScenario,title} from './retypesetChain.scenarios.test-support';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list (STATUS.md, r27), written before the chain:
 // 1. an existing successful push re-planned under the chain rules is not the
@@ -36,20 +37,20 @@ test('a full-measure row and the column text below it move together by one delta
 
 test('a chain whose last follower is blocked moves nothing and keeps the existing output',async()=>{
  const r=await runChainScenario('wide-row-blocked');
- expect(r.m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(r.m.fitStrategy).toBeUndefined();
- expect(r.m.pushReason).toStartWith('push-blocked-by-');
+ expectOverlapRefused(r.outcome,'push-blocked-by-');
  expect(where(r.after)).toEqual(where(r.before));
 });
 
 test('a wider row sharing x with a foreign column stays a barrier; the foreign column never moves',async()=>{
  const r=await runChainScenario('wide-row-foreign');
- expect(r.m).toMatchObject({pushed:false,overflowInkOverlap:true});
+ expectOverlapRefused(r.outcome,'push-blocked-by-');
  expect(where(r.after)).toEqual(where(r.before));
 });
 
 test('a rule under a running head is furniture even when it spans the measure',async()=>{
  const r=await runChainScenario('running-head');
- expect(r.m).toMatchObject({pushed:false,overflowInkOverlap:true});
+ expectOverlapRefused(r.outcome,'push-blocked-by-');
+ expect(where(r.after)).toEqual(where(r.before));
 });
 
 test('a rescue leaves invisible text in place and moves only painted followers',async()=>{
@@ -64,7 +65,7 @@ test('a rescue leaves invisible text in place and moves only painted followers',
 
 test('a chain whose last row would land in the page foot moves nothing',async()=>{
  const r=await runChainScenario('page-foot');
- expect(r.m).toMatchObject({pushed:false,overflowInkOverlap:true});
+ expectOverlapRefused(r.outcome,'push-blocked-by-');
  expect(where(r.after)).toEqual(where(r.before));
 });
 

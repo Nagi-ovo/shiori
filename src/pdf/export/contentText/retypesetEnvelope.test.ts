@@ -7,6 +7,7 @@ import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {readRetypesetSource} from './retypesetSource';
 import {retypesetEnvelopeLadder,RETYPESET_ENVELOPE_FLOOR} from './retypesetEnvelope';
 import type {ContentTextOutcome} from './outcomes';
+import {expectOverlapRefused} from './retypesetAssertions.test';
 
 // Failure list (STATUS.md, r26): a column paragraph that grows a row into a
 // full-width rule has no push; the ladder must (1) prefer tracking over size,
@@ -25,7 +26,7 @@ async function run(stream:string,e:ReturnType<typeof overlay>,image=false){
  const outcomes=new Map<string,ContentTextOutcome>();await applyRetypesets(f.page,[e],outcomes,new Set(),{});
  const s=inspectRunPage(f.page);if(!s.ok)throw Error(s.reason);
  const glyphs=readRetypesetSource(f.page,tokenizeContentStream(s.bytes)).glyphs;
- return {m:outcomes.get(e.id)!.retypeset!,glyphs};
+ return {m:outcomes.get(e.id)!.retypeset!,outcome:outcomes.get(e.id),glyphs};
 }
 const fixed=(gs:Awaited<ReturnType<typeof run>>['glyphs'])=>gs.filter(g=>g.y>145||g.y<110).map(g=>[g.text,g.x,g.y,g.state.fontSize]);
 const changed=(gs:Awaited<ReturnType<typeof run>>['glyphs'])=>gs.filter(g=>g.y<145&&g.y>110);
@@ -71,8 +72,7 @@ test('tighter leading fits a wrapped row into partial whitespace when rows stay 
 
 test('furniture painted in the gap below the paragraph blocks every rung',async()=>{
  const stream=para(14)+'0.4 w 10 121 m 290 121 l S q 10 0 0 3 58 122 cm /Image Do Q '+body;
- const {m}=await run(stream,second(' IIIIII',136),true);
- expect(m).toMatchObject({pushed:false,overflowInkOverlap:true});expect(m.fitStrategy).toBeUndefined();
+ expectOverlapRefused((await run(stream,second(' IIIIII',136),true)).outcome);
 });
 
 test('a one-line block fits when an aligned neighbour evidences its measure',async()=>{

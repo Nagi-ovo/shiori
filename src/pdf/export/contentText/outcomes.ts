@@ -18,6 +18,10 @@ export type ContentTextOutcome={overlayId:string;mode:'in-place'|'fallback-font'
   * (contentTextFallback.ts). `excised`: every covered source glyph was also
   * removed, so the old text no longer reaches search or copy. */
  fallback?:{excised:boolean};
+ /** Only on an `overflow` refusal: retypeset measured that the laid-out text
+  * meets content it cannot push away (retypesetCollision.ts). The fallback
+  * draws the same text, so acceptance keeps this as overflow evidence. */
+ inkOverlap?:true;
  /** The installed edit removed or invalidated a text equivalent it covered. */
  strippedEquivalent?:boolean;
  /** The native source face and fit frame were preserved by reducing letter spacing. */

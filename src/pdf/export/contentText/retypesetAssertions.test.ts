@@ -14,3 +14,10 @@ export function expectRetypeset(page:PDFPage,outcome:ContentTextOutcome|undefine
  if(replacement)expect(glyphs.map(g=>g.text??'').join('').replace(/\s/g,'')).toContain(replacement.normalize('NFC').replace(/\s/g,''));
  return glyphs;
 }
+/** A retypeset whose new ink would meet content it cannot push out of the way
+ * is refused (retypesetCollision.ts) and drawn by the fallback instead; the
+ * detail names the push that was blocked. */
+export function expectOverlapRefused(outcome:ContentTextOutcome|undefined,push=''){
+ expect(outcome).toMatchObject({mode:'unsupported',reason:'overflow',inkOverlap:true});
+ expect(outcome!.detail).toContain(`retypeset ink would overlap content it cannot move (${push}`);
+}
