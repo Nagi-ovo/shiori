@@ -58,6 +58,15 @@ test('the text tool copies edited text while original geometry remains available
  act(()=>select(root));expect(window.getSelection()!.isCollapsed).toBe(false);expect(root.contains(window.getSelection()!.anchorNode)).toBe(true);expect(root.contains(window.getSelection()!.focusNode)).toBe(true);expect(window.getSelection()!.getRangeAt(0).intersectsNode(root.querySelector('span')!)).toBe(true);let copied='';const event=new Event('copy',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:{setData:(_type:string,value:string)=>{copied=value;}}});document.dispatchEvent(event);// Happy DOM does not perform the browser's default clipboard write.
  expect(event.defaultPrevented?copied:window.getSelection()!.toString()).toBe('AXCDE');
 });
+test('an annotation added elsewhere keeps the edited page text layer and the reader selection',async()=>{
+ const{root}=await mount('select');await waitFor(()=>expect(root.querySelector('span')!.textContent).toBe('AXCDE'));
+ act(()=>select(root));const span=root.querySelector('span')!;
+ const highlight={id:'h',type:'highlight' as const,pageId:'q',rects:[{x:10,y:10,w:20,h:10}],color:'#ffeb3b',opacity:.4};
+ act(()=>useEditorStore.setState(s=>({model:{...s.model,overlays:[...s.model.overlays,highlight]}})));
+ await act(()=>new Promise(resolve=>setTimeout(resolve,30)));
+ expect(root.querySelector('span')).toBe(span);expect(span.isConnected).toBe(true);
+ expect(window.getSelection()!.isCollapsed).toBe(false);expect(window.getSelection()!.getRangeAt(0).intersectsNode(span)).toBe(true);
+});
 test('find highlight paints above the edited-page canvas outside the text stacking context',async()=>{
  const{view,root}=await mount('select');act(()=>useEditorStore.getState().setSearchMatchHighlight({pageId:'p',charStart:1,charEnd:2}));
  await waitFor(()=>expect(view.container.querySelector('svg rect')).not.toBeNull());

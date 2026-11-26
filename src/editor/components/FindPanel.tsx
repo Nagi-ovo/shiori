@@ -37,7 +37,8 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const sourceBytes=useEditorStore(s=>s.opened?.bytes);
   const allOverlays=useEditorStore(s=>s.model.overlays);
   const contentEdits=useMemo(()=>allOverlays.filter((o):o is ContentTextOverlay=>o.type==="contentText"),[allOverlays]);
-  const textRevision=JSON.stringify(contentEdits);
+  const flowChains=useEditorStore(s=>s.model.flowChains);
+  const textRevision=JSON.stringify([contentEdits,flowChains]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const goToPage = useEditorStore((s) => s.goToPage);
   const setSearchMatchHighlight = useEditorStore((s) => s.setSearchMatchHighlight);
@@ -99,7 +100,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           setLoadedCount(i + 1);
           continue;
         }
-        const { content } = await readEditedPageText(doc,page,sourceBytes,contentEdits.filter(o=>o.pageId===page.id),{
+        const { content } = await readEditedPageText(doc,page,sourceBytes,contentEdits.filter(o=>o.pageId===page.id),flowChains,{
           textOnly: true,
           checkAbort: () => {
             if (cancelled) throw new Error("Find indexing was cancelled");
@@ -137,7 +138,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [doc, open, pages,contentEdits,sourceBytes,textRevision]);
+  }, [doc, open, pages,contentEdits,flowChains,sourceBytes,textRevision]);
 
   const searchIndexResult = useMemo(() => {
     try {
