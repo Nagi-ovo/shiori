@@ -55,6 +55,7 @@ import { separateCopiedAnnotations } from "./keptAnnotationLinks";
 import { isolatePageReferences } from "./pageIsolation";
 import { prepareStructureNavigation, recordCopiedStructureObjects, structureWasProjected } from "./structureCopy";
 import { observeAnnotationRemoval } from "./structureProjection";
+import { releaseStructureAnnotations } from "./annotationRelease";
 import { recordCopiedAnnotations } from "./catalogEntries";
 import { alignPageTreeWithPdfium } from "./sourcePageTree";
 import { overlaysForPdfPage, pagesMatchSource } from "./sourcePageLayout";
@@ -144,15 +145,17 @@ async function rebuildCandidate(
     documentFiles === "omit" &&
     (sourceHasDocumentFiles || hasPhysicalDocumentFiles(source));
   const structureEdges = mode !== "none" && hasStructure(source) ? readStructureEdges(source) : undefined;
-  const protectedObjects = structureEdges?.objects;
+  const release = mode === "none" || options.preserveSourceAnnotations ? undefined
+    : releaseStructureAnnotations(source, sourceIndices, exportedOverlays, mode, structureEdges?.objects);
+  const protectedObjects = release?.protectedObjects ?? structureEdges?.objects;
   const retainedRefs = (page: PageModel, copy?: PDFPage) => {
-    if (!protectedObjects?.size || isBlankPage(page)) return;
+    if (!protectedObjects || isBlankPage(page)) return;
     const original = sourcePages[page.sourceIndex];
     if (original) return retainedAnnotationRefs(original, copy ?? original, page.sourceIndex, protectedObjects);
   };
   const images = prepareRebuildImages(source, model, exportedOverlays, structureEdges);
   const semanticGate = createRebuildSemanticGate(source, model, writable, textAnchors);
-  const removedAnnotationKids = mode === "none" ? observeAnnotationRemoval(source) : undefined;
+  const removedAnnotationKids = mode === "none" ? observeAnnotationRemoval(source) : release?.removedKids;
   const removedPageDocumentFiles =
     documentFiles === "omit" ? stripPageDocumentFiles(source) : false;
   const removedSourceAnnotations =
@@ -185,11 +188,7 @@ async function rebuildCandidate(
       mode,
       overlays: exportedOverlays,
       pagesUnchanged,
-      changedAnnotations: removedSourceAnnotations || (mode === "flatten" && model.pages.some(page => {
-        const retained = retainedRefs(page);
-        return retained?.size && exportedOverlays.some(o =>
-          o.pageId === page.id && o.localActivityAt !== undefined && retained.has(o.id));
-      })),
+      changedAnnotations: removedSourceAnnotations,
       removedDocumentFiles:
         mustRemoveDocumentFiles ||
         removedPageDocumentFiles ||
@@ -263,19 +262,10 @@ async function rebuildCandidate(
   const pendingImages: Array<() => Promise<void>> = [];
   const writeOverlays = async (inserted: PDFPage, page: PageModel, pageOverlays: Overlay[], retained?: ReadonlyMap<string, PDFRef>) => {
     if (mode === "flatten") {
-      const loss = await drawOverlaysForPage(
-        inserted,
-        pageOverlays.filter(overlay => !retained?.has(overlay.id)),
-        fonts,
-        embeddedImages,
-      );
+      // Flatten releases every retained annotation (annotationRelease.ts).
+      const loss = await drawOverlaysForPage(inserted, pageOverlays, fonts, embeddedImages);
       totalLostChars += loss.lostChars;
       clippedChars += loss.clippedChars;
-      const revised = pageOverlays.filter(o => retained?.has(o.id) && o.localActivityAt !== undefined);
-      if (revised.length) {
-        totalLostChars += annotationTextLostChars(revised, fonts);
-        attachAnnotationsToPage(inserted, page, revised, annotationFonts(fonts), retained);
-      }
     } else if (mode === "annotations") {
       totalLostChars += annotationTextLostChars(pageOverlays, fonts);
       await drawImageOverlaysForPage(inserted, pageOverlays, embeddedImages);

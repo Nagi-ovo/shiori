@@ -3,6 +3,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from
 import { buildContentTextPreview } from '../../editor/components/contentTextPreview';
 import type { PageModel, SourceImageEditOverlay } from '../model/types';
 import { fixture, overlay as textOverlay } from './contentText/fixtures.test-support';
+import { importFileAnnotations } from '../import/annotations';
 import { exportPdf } from './exportPdf';
 import { inventorySemantics } from './semanticGate';
 import { listSourceImages, type SourceImageAddress } from './sourceImages';
@@ -188,7 +189,11 @@ test('retains an annotation OBJR when its appearance image refuses and an indepe
   const [ordinary] = await listSourceImages(bytes, 0);
   const [inAppearance] = await listSourceImages(bytes, 1);
   const overlays = [edit({ ...inAppearance!, pageIndex: 0 }, { delete: true }), edit(ordinary!, { id: 'plain', delete: true })];
-  const result = await exportPdf(bytes, { pages: [page, { ...page, id: 'other', sourceIndex: 1 }], overlays });
+  const pages = [page, { ...page, id: 'other', sourceIndex: 1 }];
+  // The imported highlight stays in the model, so its annotation stays live.
+  const imported = await importFileAnnotations(pages, bytes);
+  expect(imported).toHaveLength(1);
+  const result = await exportPdf(bytes, { pages, overlays: [...overlays, ...imported] });
   expect(result.sourceImageOutcomes).toMatchObject([
     { mode: 'unsupported', reason: 'unsupported-context' }, { mode: 'applied' },
   ]);

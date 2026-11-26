@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef } from 'pdf-lib';
 import type { DocumentModel } from '../model/types';
+import { importFileAnnotations } from '../import/annotations';
 import { exportPdf } from './exportPdf';
 
 const name = PDFName.of;
@@ -35,8 +36,11 @@ test.each([false, true])('keeps Form MCR, StmOwn and annotation OBJR after copyi
     pages: [{ id: 'page', sourceIndex: 0, rotation: 0, widthPt: 300, heightPt: 400 }],
     overlays: [],
   };
+  // The imported highlight stays in the model, so its annotation stays live.
+  const imported = await importFileAnnotations(model.pages, bytes);
+  expect(imported.length).toBe(subset ? 1 : 0);
   if (!subset) expect((await exportPdf(bytes, model)).bytes).toEqual(bytes);
-  const result = await exportPdf(bytes, { ...model, overlays: [{
+  const result = await exportPdf(bytes, { ...model, overlays: [...imported, {
     id: 'new', pageId: 'page', type: 'highlight', rects: [{ x: 110, y: 200, w: 30, h: 14 }],
     color: '#ff0', opacity: 0.4,
   }] });

@@ -348,7 +348,7 @@ function removeOrphanedPopups(
   }
 }
 
-function isReplaceableAnnotation(dict: PDFDict): boolean {
+export function isReplaceableAnnotation(dict: PDFDict): boolean {
   const name = decodePdfText(dict.lookupMaybe(PDFName.of("NM"), PDFString, PDFHexString));
   const subtype = dict.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText();
   if (!subtype) return false;

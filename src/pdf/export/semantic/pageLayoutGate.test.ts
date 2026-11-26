@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
+import { importFileAnnotations } from '../../import/annotations';
 import { buildFlow, linkedFlowStory } from '../contentText/flow/linkedFlow.test-support';
 import { planLinkedFlow } from '../contentText/flow/flowPlan';
 import { fixture, overlay } from '../contentText/fixtures.test-support';
@@ -191,7 +192,9 @@ test('projects a live OBJR and removes an OBJR whose navigation target was dropp
   }
   ctx.assign(root, ctx.obj({ K: owners, ParentTree: { Nums: [10, owners[0]!, 11, owners[1]!] } }));
   doc.catalog.set(name('StructTreeRoot'), root);
-  const out = await exportPdf(await doc.save(), { pages: [page], overlays: [] });
+  const bytes = await doc.save();
+  // The imported highlight is still in the model, so it stays live.
+  const out = await exportPdf(bytes, { pages: [page], overlays: await importFileAnnotations([page], bytes) });
   const saved = await PDFDocument.load(out.bytes);
   const { structure } = createSemanticInspector(saved);
   expect(structure.items).toHaveLength(1);

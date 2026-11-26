@@ -58,37 +58,40 @@ test('the default export and preview keep one live OBJR annotation while both te
 
   tagHighlight(page);
   const source = await doc.save();
-  const result = await exportPdf(source, requested);
+  // The tagged highlight is imported and kept; the untagged one was deleted.
+  const [first] = await importFileAnnotations(requested.pages, source);
+  expect(first?.type).toBe('highlight');
+  if (first?.type !== 'highlight') throw Error('missing imported highlight');
+  const kept = { ...requested, overlays: [...edits, first] };
+  const result = await exportPdf(source, kept);
   expect(result.contentTextOutcomes).toMatchObject([{ mode: 'in-place' }, { mode: 'in-place' }]);
   expect(result.acceptance.status).toBe('accepted');
   await liveHighlight(result.bytes);
-  expect((await exportPdf(result.bytes, model([]))).bytes).toEqual(result.bytes);
+  await liveHighlight((await exportPdf(result.bytes, {
+    ...requested, overlays: await importFileAnnotations(requested.pages, result.bytes),
+  })).bytes);
 
   const [target] = await listSourceImages(source, 0);
   const mixed = await exportPdf(source, {
-    ...requested,
-    overlays: [...edits, { id: 'remove-image', pageId: requested.pages[0]!.id, type: 'sourceImageEdit', target: target!, delete: true }],
+    ...kept,
+    overlays: [...kept.overlays, { id: 'remove-image', pageId: requested.pages[0]!.id, type: 'sourceImageEdit', target: target!, delete: true }],
   });
   expect(mixed.contentTextOutcomes).toMatchObject([{ mode: 'in-place' }, { mode: 'in-place' }]);
   expect(mixed.sourceImageOutcomes).toMatchObject([{ mode: 'applied' }]);
   await liveHighlight(mixed.bytes);
+  // The preview flattens; the editor draws the overlays over it.
   const preview = await buildContentTextPreview(source, requested.pages[0]!, edits);
   expect(preview.outcomes).toEqual(result.contentTextOutcomes);
-  await liveHighlight(preview.bytes!);
+  expect((await PDFDocument.load(preview.bytes!)).getPage(0).node.Annots()?.size() ?? 0).toBe(0);
 
-  const [first] = await importFileAnnotations(requested.pages, source);
-  expect(first?.type).toBe('highlight');
-  if (first?.type !== 'highlight') throw Error('missing imported highlight');
-  const restored = { ...requested, overlays: [...edits, first] };
-  await liveHighlight((await exportPdf(source, restored)).bytes);
-  expect((await exportPdf(source, restored, { mode: 'flatten' })).bytes)
-    .toEqual((await exportPdf(source, requested, { mode: 'flatten' })).bytes);
-  const edited = { ...restored, overlays: [...edits, { ...first, comment: 'Updated comment', localActivityAt: Date.now() }] };
-  for (const mode of ['annotations', 'flatten'] as const) {
-    const { bytes } = await exportPdf(source, edited, { mode });
-    await liveHighlight(bytes);
-    expect((await importFileAnnotations(requested.pages, bytes))[0]).toMatchObject({ comment: 'Updated comment' });
-  }
+  const edited = { ...kept, overlays: [...edits, { ...first, comment: 'Updated comment', localActivityAt: Date.now() }] };
+  const { bytes } = await exportPdf(source, edited);
+  await liveHighlight(bytes);
+  expect((await importFileAnnotations(requested.pages, bytes))[0]).toMatchObject({ comment: 'Updated comment' });
+  // Flatten draws the highlight and removes it as an annotation.
+  const flat = await exportPdf(source, edited, { mode: 'flatten' });
+  expect(flat.contentTextOutcomes).toMatchObject([{ mode: 'in-place' }, { mode: 'in-place' }]);
+  expect((await PDFDocument.load(flat.bytes)).getPage(0).node.Annots()?.size() ?? 0).toBe(0);
 
   const removed = await exportPdf(source, requested, { mode: 'none' });
   expect((await PDFDocument.load(removed.bytes)).getPage(0).node.Annots()).toBeUndefined();
@@ -102,7 +105,9 @@ test('linked dry run and export retain an unrelated annotation referenced by OBJ
   tagHighlight(doc.getPage(0));
   const source = await doc.save();
   expect(await planLinkedFlow(source, f.model, 'chain-1')).toMatchObject({ ok: true });
-  const out = await exportPdf(source, f.model);
+  const imported = await importFileAnnotations(f.model.pages, source);
+  expect(imported).toHaveLength(1);
+  const out = await exportPdf(source, { ...f.model, overlays: [...f.model.overlays, ...imported] });
   expect(out.contentTextOutcomes).toMatchObject([{ mode: 'retypeset' }]);
   expect(out.acceptance.status).toBe('accepted');
   await liveHighlight(out.bytes);

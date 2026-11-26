@@ -8,8 +8,11 @@ import type { CloneState } from './pdfObjectClone';
 
 const name = PDFName.of;
 
-/** Observe Original only's removals before any pass changes the source /Annots. */
-export function observeAnnotationRemoval(source: PDFDocument): ReadonlySet<PDFDict> | undefined {
+/**
+ * Observe the OBJRs of removed annotations (all of them for Original only, or
+ * just `only`) before any pass changes the source /Annots.
+ */
+export function observeAnnotationRemoval(source: PDFDocument, only?: ReadonlySet<PDFDict>): ReadonlySet<PDFDict> | undefined {
   if (!asDict(value(source.catalog, 'StructTreeRoot'))) return;
   const members = new Map<PDFDict, { raw: PDFObject; page: PDFPage; index: number } | undefined>();
   for (const [index, page] of source.getPages().entries()) {
@@ -17,7 +20,7 @@ export function observeAnnotationRemoval(source: PDFDocument): ReadonlySet<PDFDi
     if (!(annots instanceof PDFArray)) continue;
     for (const raw of annots.asArray()) {
       const object = asDict(source.context.lookup(raw));
-      if (object) members.set(object, members.has(object) ? undefined : { raw, page, index });
+      if (object && (!only || only.has(object))) members.set(object, members.has(object) ? undefined : { raw, page, index });
     }
   }
   if (!members.size) return;
