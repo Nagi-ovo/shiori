@@ -6,6 +6,8 @@ import type { ShowTextState, GlyphPlacement } from './textState';
 import { codes, encodeRun, hex, pdfNumber, same, pdfName } from './runEncoding';
 import { fallbackClusters } from './fallbackClusters';
 type Segment = { font: ResolvedRunFont; bytes: Uint8Array };
+/** Operators a word rejoin may cross: shows and state that never moves the pen. */
+export const PEN_NEUTRAL_OPS: ReadonlySet<string> = new Set(['Tj', 'TJ', 'Tf', 'Tc', 'Tw', 'g', 'G', 'rg', 'RG', 'k', 'K', 'cs', 'CS', 'sc', 'SC', 'scn', 'SCN']);
 function segments(text: string, font: ResolvedRunFont, original: Uint8Array, fallbacks: readonly ResolvedRunFont[], resources: RunEdit['fallbackResources'], allowPermutation=false): Segment[] {
   let encoded = encodeRun(text, font, original,allowPermutation);
   // Preserve an existing exact source encoding first. If unavailable, use the
@@ -40,6 +42,14 @@ function advance(bytes: Uint8Array, font: ResolvedRunFont, state: ShowTextState)
     return sum + width + 1000 * (state.charSpacing + (font.bytesPerCode === 1 && code === 32 ? state.wordSpacing : 0)) / state.fontSize;
   }, 0);
 }
+function replacementSegments(original: Uint8Array, font: ResolvedRunFont, edit: RunEdit, plan: RunPlan) {
+  return segments(edit.replacement, font, original.slice(edit.byteStart, edit.byteEnd), plan.fallbackFonts ?? [], edit.fallbackResources, plan.allowExistingCodePermutation);
+}
+/** New minus old advance of an edit, in thousandths of text space. */
+export function spanAdvanceChange(original: Uint8Array, font: ResolvedRunFont, state: ShowTextState, edit: RunEdit, plan: RunPlan): number {
+  return replacementSegments(original, font, edit, plan).reduce((n, s) => n + advance(s.bytes, s.font, state), 0) -
+    advance(original.slice(edit.byteStart, edit.byteEnd), font, state);
+}
 export function deletionGapAdjustment(edit: RunEdit, state: ShowTextState): number {
   const gapPt = edit.closeUpThrough?.gapPt ?? 0;
   if (!Number.isFinite(gapPt)) throw new RunCompileError('invalid deletion gap');
@@ -71,16 +81,21 @@ export function compileSpanItem(original: Uint8Array, font: ResolvedRunFont, sta
   for (const edit of edits) {
     if (edit.availablePt !== undefined && (!Number.isFinite(edit.availablePt) || edit.availablePt < 0)) throw new RunCompileError('invalid available space','unsupported-state');
     const span = original.slice(edit.byteStart, edit.byteEnd);
-    const replacement = segments(edit.replacement, font, span, plan.fallbackFonts ?? [], edit.fallbackResources, plan.allowExistingCodePermutation);
+    const replacement = replacementSegments(original, font, edit, plan);
     const oldAdvance = advance(span, font, state);
     const newAdvance = replacement.reduce((n,s) => n + advance(s.bytes, s.font, state), 0);
     const factor = state.fontSize * scale / 1000;
+    // A recipe that rewrites the edit as a whole-span deletion keeps no word.
+    const word = edit.replacement ? edit.wordBoundary : undefined;
+    // Growth overflows its fixed slot below; shrinking would open a gap.
+    if (word && 'unproved' in word && newAdvance < oldAdvance - 1e-7) throw new RunCompileError(`narrower replacement cannot close up: ${word.unproved}`);
     let availablePt = Math.max(0, oldAdvance * factor);
     // Paint order is unrelated to baseline order: a glyph drawn earlier or
     // after another line can still occupy the replacement's forward slot.
     const prefixAdvance = advance(original.slice(0,edit.byteStart), font, state) * state.fontSize / 1000;
     const start = { x: state.origin.x + prefixAdvance * state.advanceVector.x, y: state.origin.y + prefixAdvance * state.advanceVector.y };
-    for (const glyph of glyphs) {
+    // A word rejoin moves the retained suffix; the planner proved its room.
+    if (!edit.closeUpThrough || !edit.replacement) for (const glyph of glyphs) {
       const addressed = glyph.opIndex === edit.opIndex && glyph.arrayItemIndex === edit.itemIndex &&
         glyph.byteOffset >= edit.byteStart && glyph.byteOffset < edit.byteEnd;
       if (addressed) continue;
@@ -89,6 +104,7 @@ export function compileSpanItem(original: Uint8Array, font: ResolvedRunFont, sta
       const across = Math.abs(dx * state.advanceVector.y - dy * state.advanceVector.x) / scale;
       if (across <= .01 && along >= -1e-7) availablePt = Math.min(availablePt, Math.max(0,along));
     }
+    if (word && 'growthPt' in word) availablePt += Math.max(0, word.growthPt);
     availablePt = Math.min(availablePt, edit.availablePt ?? Infinity);
     const neededPt = Math.max(0, newAdvance * factor);
     if (neededPt > availablePt + 1e-7 && !overflow) {

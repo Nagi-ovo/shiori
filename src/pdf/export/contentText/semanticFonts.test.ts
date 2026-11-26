@@ -69,8 +69,10 @@ test.each([['inline', 'JP'], ['named', 'KR']] as const)(
       inPlaceFallback: { loadFont },
     };
     const result = await exportPdf(source, document, options);
+    // The wider glyph ends its line with nothing after it, so the word
+    // absorbs the growth in place with the regional fallback face.
     expect(result.contentTextOutcomes).toMatchObject([{
-      mode: 'retypeset', retypeset: { substituteFont: `NotoSans${region}-Regular.otf` },
+      mode: 'fallback-font', fidelity: 'exact', faces: [`NotoSans${region}-Regular.otf`],
     }]);
     await expectRegionalGlyph(result.bytes, region);
     expect(result.acceptance.status).toBe('accepted');

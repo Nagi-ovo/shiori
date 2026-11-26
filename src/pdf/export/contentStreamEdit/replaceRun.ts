@@ -8,7 +8,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { ContentStreamParseError, tokenizeContentStream } from './tokenizer';
 import { walkTextPlacements, type ShowTextState } from './textState';
 import { same, hex, pdfNumber } from './runEncoding';
-import { compileSpanItem, deletionGapAdjustment } from './runSpan';
+import { compileSpanItem, deletionGapAdjustment, spanAdvanceChange, PEN_NEUTRAL_OPS } from './runSpan';
 
 export type ResolvedRunFont = {
   resourceName: string;
@@ -40,8 +40,14 @@ export type RunEdit = {
   fallbackResources?: ReadonlyMap<string, string>;
   // Optional edit-box limit in PDF user-space points along the text baseline.
   availablePt?: number;
-  /** Pure deletion: restore its advance after the last retained owned glyph. */
+  /** Restore the edit's advance change after the last retained owned glyph
+   * of its word instead of right after the edit (deletion, or replacement
+   * with `wordBoundary.growthPt`). */
   closeUpThrough?: { opIndex: number; itemIndex: number; byteEnd: number; gapPt: number };
+  /** Ordinary replacement in running text: room proved after its word for
+   * growth, or why a width change cannot be absorbed (it then refuses).
+   * Absent means an explicit fixed-slot edit. */
+  wordBoundary?: { growthPt: number } | { unproved: string };
 };
 export type RunPlan = RunEnvironment & {
   allowExistingCodePermutation?:boolean;
@@ -182,19 +188,25 @@ export function replaceRuns(content: Uint8Array, fonts: readonly ResolvedRunFont
         edit.expected.slice(i*font.bytesPerCode,(i+1)*font.bytesPerCode)));
       const rejoin = edit.closeUpThrough;
       if (rejoin) {
+        const replaces = !!edit.replacement && !!edit.wordBoundary && 'growthPt' in edit.wordBoundary;
         const last = walk.glyphs.find(g => g.opIndex === rejoin.opIndex && g.arrayItemIndex === rejoin.itemIndex &&
-          g.byteOffset + g.byteLength === rejoin.byteEnd && g.fontName === edit.fontResource);
-        if (edit.replacement || edit.byteStart === edit.byteEnd || !last || unsafe.has(rejoin.opIndex) ||
+          g.byteOffset + g.byteLength === rejoin.byteEnd && (replaces || g.fontName === edit.fontResource));
+        const rejoinState = states.get(`${rejoin.opIndex}:${rejoin.itemIndex}`);
+        if ((edit.replacement && !replaces) || edit.byteStart === edit.byteEnd || !last || unsafe.has(rejoin.opIndex) ||
             rejoin.opIndex < edit.opIndex ||
             (rejoin.opIndex === edit.opIndex && rejoin.itemIndex < edit.itemIndex) ||
             (rejoin.opIndex === edit.opIndex && rejoin.itemIndex === edit.itemIndex && rejoin.byteEnd <= edit.byteEnd) ||
-            ops.slice(edit.opIndex, rejoin.opIndex + 1).some(op => op.operator !== 'Tj' && op.operator !== 'TJ')) {
+            !rejoinState || !(rejoinState.fontSize * rejoinState.advanceVector.x > 0) ||
+            ops.slice(edit.opIndex, rejoin.opIndex + 1).some(op => replaces ? !PEN_NEUTRAL_OPS.has(op.operator) : op.operator !== 'Tj' && op.operator !== 'TJ')) {
           return refuse('invalid deletion rejoin');
         }
-        const value = glyphs.filter(g => g.byteOffset >= edit.byteStart && g.byteOffset < edit.byteEnd)
-          .reduce((sum, g) => sum - g.tjCompensation, 0) - deletionGapAdjustment(edit, state);
+        // TJ units scale with the show's font size, which may change in the word.
+        const value = replaces ? spanAdvanceChange(item.bytes, font, state, edit, plan) * state.fontSize * state.advanceVector.x /
+            (rejoinState.fontSize * rejoinState.advanceVector.x) :
+          glyphs.filter(g => g.byteOffset >= edit.byteStart && g.byteOffset < edit.byteEnd)
+            .reduce((sum, g) => sum - g.tjCompensation, 0) - deletionGapAdjustment(edit, state);
         const { rejoins } = groupAt(rejoin.opIndex, rejoin.itemIndex);
-        rejoins.set(rejoin.byteEnd, (rejoins.get(rejoin.byteEnd) ?? 0) + value);
+        if (value || !replaces) rejoins.set(rejoin.byteEnd, (rejoins.get(rejoin.byteEnd) ?? 0) + value);
       }
     }
     for (const { opIndex, itemIndex, edits, rejoins } of grouped.values()) {

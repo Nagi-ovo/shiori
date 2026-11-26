@@ -9,6 +9,7 @@ import {RunCompileError} from '../contentStreamEdit/runRefusal';
 import {textObjectScopes,followsUnplaced} from '../contentStreamEdit/textSafety';
 import { lineChanges, multipleDeletions, singleDeletion } from './diff';
 import { deletionRejoin, type MappedGlyph } from './deletionRejoin';
+import { groupRejoin, replacementRejoin } from './replacementRejoin';
 import {planReflow} from './reflowPlan';
 import type {ContentTextEnvironment} from './reflowTypes';
 export type ContentTextPlan = {ok:true;plan:PageRunPlan} | {ok:false;code:ContentTextReason;reason:string;unsafeOperator?:RunUnsafeOperator;terminal?:boolean};
@@ -154,6 +155,10 @@ export function planContentText(content:Uint8Array,fonts:readonly ResolvedRunFon
           deletionRejoin(original,changes,index,mapped,walk.glyphs,ops,states.get(`${first.g.opIndex}:${first.g.arrayItemIndex}`)!):undefined;
         if(closeUpThrough===null)return refuse('unsupported-state','cannot prove a continuous source run for the deletion',true);
         if(crossItem && !deleteAll && !closeUpThrough && (hits.length!==Array.from(change.replacement).length || Array.from(original.slice(change.start,change.end)).length!==Array.from(change.replacement).length || hits.some(m=>Array.from(original.slice(m.start,m.end)).length!==1)))return refuse('cross-item');
+        // An ordinary replacement's width change is absorbed after its word;
+        // insertions keep their fixed slot and overflow to a later tier.
+        const word=!ordinaryEdit||ordinaryDeletion||!change.replacement||rawChange.start===rawChange.end?undefined:
+          replacementRejoin(original,change.end,hits,mapped,walk.glyphs,ops,x=>states.get(`${x.opIndex}:${x.arrayItemIndex}`),x=>byName.get(x.fontName)?.unicodeByCode.get(x.code));
         const groups:MappedGlyph[][]=[];
         for(const hit of hits){
           const previous=groups.at(-1), tail=previous?.at(-1)?.g;
@@ -174,7 +179,7 @@ export function planContentText(content:Uint8Array,fonts:readonly ResolvedRunFon
         const start=g.byteOffset,end=last.g.byteOffset+last.g.byteLength;
         const rejoin=closeUpThrough&&{...closeUpThrough,gapPt:groupIndex===0?closeUpThrough.gapPt:0};
         edits.push({fontResource:g.fontName,fontObject:font.objectId,opIndex:g.opIndex,itemIndex:g.arrayItemIndex,
-          byteStart:start,byteEnd:end,expected:item.bytes.slice(start,end),replacement:part,...(rejoin?{closeUpThrough:rejoin}:{})});
+          byteStart:start,byteEnd:end,expected:item.bytes.slice(start,end),replacement:part,...(rejoin?{closeUpThrough:rejoin}:{}),...(word&&groupRejoin(word,groups.length,groupIndex,hits.at(-1)!.g))});
         }
       }
     }

@@ -31,7 +31,8 @@ describe("original-text stream rewrites", () => {
         mode,inPlaceFallback:{loadFont},
       });
       expect(result.unexcisedEdits).toBe(0);
-      expect(result.contentTextOutcomes?.[0]).toMatchObject({mode:"retypeset",fidelity:"approximate"});await assertRetypeset(result.bytes);
+      // "Bye" ends its line with nothing after it: the growth is absorbed in place.
+      expect(result.contentTextOutcomes?.[0]).toMatchObject({mode:"in-place",fidelity:"exact"});await assertRetypeset(result.bytes);
     });
 
     test(`a grazing selection still rewrites the addressed word without a cover (${mode})`, async () => {
