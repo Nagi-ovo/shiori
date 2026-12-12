@@ -269,6 +269,7 @@ export function removalsByRect(
 function classifyGlyphCoverage(
   glyphs: GlyphPlacement[],
   coverRects: PdfRect[],
+  fullBoxFonts?: ReadonlySet<string>,
 ): {
   hits: GlyphPlacement[];
   cleanRects: boolean[];
@@ -284,7 +285,8 @@ function classifyGlyphCoverage(
   for (const glyph of glyphs) {
     let removeGlyph = false;
     for (let rectIndex = 0; rectIndex < coverRects.length; rectIndex += 1) {
-      if (removals[rectIndex]!.has(glyph)) {
+      if (removals[rectIndex]!.has(glyph) &&
+        (!fullBoxFonts?.has(glyph.fontName) || quadInsideRect(glyph.quad, coverRects[rectIndex]!))) {
         removeGlyph = true;
         const attribution = rectFonts[rectIndex]!;
         if (attribution.kind === "none") {
@@ -504,10 +506,12 @@ export function removeCoveredGlyphs(
   glyphs: GlyphPlacement[],
   coverRects: PdfRect[],
   renameProperties?: RenameProperties,
+  fullBoxFonts?: ReadonlySet<string>,
 ): GlyphRemovalResult {
   const { hits, cleanRects, rectFonts } = classifyGlyphCoverage(
     glyphs,
     coverRects,
+    fullBoxFonts,
   );
   const rewritten = removeIdentifiedGlyphs(source, ops, hits, renameProperties);
   return {...rewritten, cleanRects, rectFonts};

@@ -207,13 +207,14 @@ export function walkTextPlacements(
       );
       const vertical = font.vertical?.(code);
       const vx = (vertical?.vx ?? 0) / 1000, vy = (vertical?.vy ?? 0) / 1000;
+      const { ascentEm, descentEm } = font.stencilExtent?.(code) ?? font;
       const quad: [Point, Point, Point, Point] = [
-        apply(trm, { x: -vx, y: font.descentEm-vy }),
-        apply(trm, { x: w0Em-vx, y: font.descentEm-vy }),
-        apply(trm, { x: w0Em-vx, y: font.ascentEm-vy }),
-        apply(trm, { x: -vx, y: font.ascentEm-vy }),
+        apply(trm, { x: -vx, y: descentEm-vy }),
+        apply(trm, { x: w0Em-vx, y: descentEm-vy }),
+        apply(trm, { x: w0Em-vx, y: ascentEm-vy }),
+        apply(trm, { x: -vx, y: ascentEm-vy }),
       ];
-      const coreTopEm = Math.min(CORE_TOP_EM, font.ascentEm);
+      const coreTopEm = Math.min(CORE_TOP_EM, ascentEm);
       const coreQuad: [Point, Point, Point, Point] = vertical ? [
         apply(trm,{x:0,y:0}),
         apply(trm,{x:0,y:vertical.advance/1000}),
