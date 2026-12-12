@@ -59,10 +59,8 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     }, 0);
   }, [open]);
 
-  // The text index is a pure function of (doc, pages). It used to rebuild on
-  // every reopen, so any panel that force-closes Find (Settings, Export…)
-  // emptied the results until a long PDF finished re-extracting. Cache by
-  // identity — edits replace the pages array, which invalidates naturally.
+  // Keep a completed index across close/reopen. History shares the pages
+  // array, so text edits also need their own revision.
   const indexedForRef = useRef<{
     doc: PdfDocument;
     pages: PageModel[];
@@ -82,6 +80,9 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     (async () => {
       await Promise.resolve();
       if (cancelled) return;
+      // Clearing the results invalidates their key too. Otherwise undo during
+      // a pending read can hit the old revision and leave Find loading forever.
+      indexedForRef.current = null;
       setStatus("loading");
       setLoadedCount(0);
       setIndexedPages([]);

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import i18n from "../../i18n";
 import type { PdfDocument, PdfEngine } from "../../pdf/engine/types";
+import { overlay } from "../../pdf/export/contentText/fixtures.test-support";
 import { fakePdfDocument, withFakePdfEngine } from "../../test/fakePdfEngine";
 import type { PageModel } from "../../pdf/model/types";
 import { useEditorStore } from "../store/store";
@@ -134,6 +135,31 @@ describe("FindPanel navigation", () => {
       });
     });
     expect(pageTextCalls).toBe(callsAfterFirstIndex);
+  });
+
+  test("undo restores the matches when the text edit is still indexing", async () => {
+    useEditorStore.setState({ model: { pages, overlays: [] } });
+    const doc = fakeDoc(["alpha", "needle", "omega"]);
+    const view = render(<FindPanel doc={doc} pages={pages} open onClose={() => undefined} />);
+    const input = await view.findByPlaceholderText("Find in document");
+    await userEvent.setup().type(input, "needle");
+    await view.findByText("1 / 1 matches");
+
+    const pending = Promise.withResolvers<void>();
+    pageText = async () => {
+      pageText = readPageText;
+      await pending.promise;
+      return textOf(fakeDoc(["obsolete"]), 0);
+    };
+    act(() => useEditorStore.getState().addOverlay(overlay({ pageId: "p1" })));
+    await view.findByText("Indexing 0 / 3 pages");
+    act(() => useEditorStore.getState().undo());
+    await act(async () => pending.resolve());
+
+    await view.findByText("1 / 1 matches");
+    expect(useEditorStore.getState().searchMatchHighlight).toMatchObject({
+      pageId: "p2", charStart: 0, charEnd: 6,
+    });
   });
 
   test("does not jump when the active match page is already visible", async () => {
