@@ -90,6 +90,41 @@ describe("pageTextFromPdfiumGlyphs", () => {
     expect(items.map((item) => item.str)).toEqual(["x", "2"]);
   });
 
+  test("a lowered letter stays between the letters it separates in Find and copy", () => {
+    const text = pageTextFromPdfiumGlyphs([
+      ...word("CT", 72, 700),
+      ...word("E", 84, 697.2),
+      ...word("X", 90, 700),
+    ], null);
+    expect(semanticTextContentToString(text.content)).toBe("CTEX");
+    // The lowered E still needs its own geometry for selection.
+    const mapped = mapTextContentGlyphs(text.content, text.glyphs!);
+    expect(mapped.map((run) => run?.map((g) => g.text).join(""))).toEqual(["CT", "E", "X"]);
+  });
+
+  test("a raised digit stays after its base when the next letter resumes the baseline", () => {
+    const glyphs = [...word("m", 72, 700), ...word("2", 78, 704), ...word("s", 84, 700)];
+    expect(textItems(glyphs).map((item) => item.str).join("")).toBe("m2s");
+  });
+
+  test("text in a different column does not interrupt a split word", () => {
+    const glyphs = [
+      ...word("Tr", 72, 700),
+      ...word("Other column", 300, 703),
+      ...word("ee", 84, 700),
+    ];
+    expect(textItems(glyphs).map((item) => item.str)).toEqual(["Tree", "Other column"]);
+  });
+
+  test("a neighbouring OCR row crossing the join does not break a word", () => {
+    const glyphs = [
+      ...word("Tr", 72, 700),
+      ...word("Page", 72, 695),
+      ...word("ee", 84, 700),
+    ];
+    expect(textItems(glyphs).map((item) => item.str)).toEqual(["Tree", "Page"]);
+  });
+
   test("a change of font starts an item in that font's family", () => {
     const text = pageTextFromPdfiumGlyphs([...word("Say", 72, 700), ...word("ls", 90, 700, courier)], null);
     const items = text.content.items as PdfTextItem[];

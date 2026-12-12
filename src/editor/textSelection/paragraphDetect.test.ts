@@ -68,6 +68,47 @@ describe("paragraph detection", () => {
     expect(blocks[0]!.lines[0]!.fontSizePt).toBe(18);
   });
 
+  test("a heading keeps its lowered letter above smaller body text at any zoom", () => {
+    // CTEX's E is lowered 4.22 points at 18 pt. The surrounding body is 10 pt.
+    for (const scale of [0.5, 1, 2]) {
+      const runs = [
+        run("CT", 50, 60, 22, 18),
+        run("E", 72, 64.22, 9, 18),
+        run("X", 81, 60, 12, 18),
+        ...bodyParagraph(),
+      ].map((r) => ({
+        ...r, x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale,
+        baselineY: r.baselineY! * scale,
+      }));
+      const [title] = detectParagraphs(runs, scale);
+      expect(title!.confidence).toBe("high");
+      expect(title!.lines.map((line) => paragraphLineText(line, scale))).toEqual(["CTEX"]);
+    }
+  });
+
+  test("a heading does not absorb a small raised reference or a second line", () => {
+    const blocks = detectParagraphs([
+      run("Title", 50, 60, 60, 20),
+      run("1", 110, 56, 5, 8),
+      run("Subtitle", 50, 81, 80, 18),
+      ...bodyParagraph(50, 120),
+    ], 1);
+    const texts = blocks.flatMap((b) => b.lines.map((line) => paragraphLineText(line, 1)));
+    expect(texts.slice(0, 3)).toEqual(["1", "Title", "Subtitle"]);
+  });
+
+  test("a small subscript beside a larger run stays separate on a small-print page", () => {
+    const blocks = detectParagraphs([
+      run("G", 50, 60, 8, 10.9),
+      run("neg", 58, 61.64, 12, 8),
+      run("notes", 50, 90, 25, 6.2),
+      run("more", 50, 99, 21, 6.2),
+      run("notes", 50, 108, 25, 6.2),
+    ], 1);
+    const texts = blocks.flatMap((b) => b.lines.map((line) => paragraphLineText(line, 1)));
+    expect(texts.slice(0, 2)).toEqual(["G", "neg"]);
+  });
+
   test("side-by-side columns do not merge", () => {
     const left = bodyParagraph(50, 100, 200);
     const right = bodyParagraph(300, 106, 200); // offset baselines

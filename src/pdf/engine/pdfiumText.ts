@@ -99,8 +99,8 @@ export function pdfiumItemGlyphs(item: PdfTextItem): readonly PdfItemGlyph[] | u
 // line (a diagonal watermark) in the middle of it, splitting a word in two
 // with inferred line breaks. A glyph that picks up exactly where one of the
 // last few runs stopped continues that run instead, provided what came in
-// between lies off that run's baseline: text on the same baseline (a
-// semicolon in another font) sits in its reading order already.
+// between isn't part of the word. A font change or a shifted letter can
+// have its own run while already sitting in the right reading order.
 const RESUMABLE_RUNS = 4;
 
 /**
@@ -158,7 +158,7 @@ class PageTextBuilder {
       const resumed = this.#recent.find(
         (recent, i) =>
           continues(recent, style, size, glyph, origin, end) &&
-          this.#recent.slice(0, i).every((between) => !sameBaseline(recent, between)),
+          this.#recent.slice(0, i).every((between) => !interruptsWord(recent, between)),
       );
       if (resumed) {
         way = continues(resumed, style, size, glyph, origin, end);
@@ -306,9 +306,17 @@ function continues(
   return leftward ? "leftward" : null;
 }
 
-function sameBaseline(run: Run, other: Run): boolean {
+function interruptsWord(run: Run, other: Run): boolean {
+  if (Math.abs(run.angle - other.angle) > ANGLE_EPSILON) return false;
   const across = -(other.origin.x - run.origin.x) * run.dir.y + (other.origin.y - run.origin.y) * run.dir.x;
-  return Math.abs(run.angle - other.angle) <= ANGLE_EPSILON && Math.abs(across) <= BASELINE_EM * run.fontSize;
+  if (Math.abs(across) <= BASELINE_EM * run.fontSize) return true;
+  // A superscript or the lowered E in TeX must keep its own baseline,
+  // but resuming across it would move it to the end of the word. Require
+  // the entire run to fit near the join so a parallel OCR row stays separate.
+  if (Math.abs(across) > 0.5 * run.fontSize) return false;
+  const start = offsetAlong(run, other.origin) - (readsRtl(run) ? 0 : run.width);
+  const gap = MAX_GAP_EM * run.fontSize;
+  return start >= -gap && start + other.width <= gap;
 }
 
 function offsetAlong(run: Run, point: PdfPoint): number {
