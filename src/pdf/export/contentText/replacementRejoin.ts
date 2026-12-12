@@ -5,6 +5,7 @@ import { PEN_NEUTRAL_OPS } from '../contentStreamEdit/runSpan';
 import type { MappedGlyph } from './deletionRejoin';
 
 type WordRejoin = Pick<RunEdit, 'closeUpThrough' | 'wordBoundary'>;
+type ReplacementWord = { growthPt: number; suffix: GlyphPlacement[] } | { unproved: string };
 
 /** Where a replacement's width change is absorbed: after the rest of its
  * word, at a literal space or a positioning gap wider than local kerning (the
@@ -18,8 +19,8 @@ export function replacementRejoin(
   original: string, changeEnd: number, hits: readonly MappedGlyph[], mapped: readonly MappedGlyph[],
   glyphs: readonly GlyphPlacement[], ops: readonly ContentOp[], stateOf: (g: GlyphPlacement) => ShowTextState | undefined,
   decode: (g: GlyphPlacement) => string | undefined,
-): WordRejoin {
-  const unproved = (reason: string): WordRejoin => ({ wordBoundary: { unproved: reason } });
+): ReplacementWord {
+  const unproved = (reason: string) => ({ unproved: reason });
   const first = hits[0]!.g, last = hits.at(-1)!.g, state = stateOf(first)!;
   const em = Math.abs(state.fontSizePt ?? state.fontSize);
   let horizontal = true;
@@ -35,6 +36,7 @@ export function replacementRejoin(
   const blank = (g: GlyphPlacement) => { const text = decode(g); return text !== undefined && !text.trim(); };
   const maxKern = em * .2;
   const moving = new Set(hits.map(h => h.g));
+  const suffix: GlyphPlacement[] = [];
   let end = last, cursor = changeEnd;
   for (let i = glyphs.indexOf(last) + 1; i > 0 && i < glyphs.length; i++) {
     const g = glyphs[i]!;
@@ -48,6 +50,7 @@ export function replacementRejoin(
     const between = ops.slice(end.opIndex, g.opIndex + 1).find(op => !PEN_NEUTRAL_OPS.has(op.operator));
     if (between) return unproved(`word crosses ${between.operator}`);
     moving.add(g);
+    suffix.push(g);
     cursor = owned.end;
     end = g;
   }
@@ -62,21 +65,19 @@ export function replacementRejoin(
   }
   const gap = next - right;
   const growthPt = Number.isFinite(gap) ? Math.max(0, gap - Math.max(gap / 2, em * .15)) : em;
-  return {
-    wordBoundary: { growthPt },
-    ...(end === last ? {} : { closeUpThrough: {
-      opIndex: end.opIndex, itemIndex: end.arrayItemIndex, byteEnd: end.byteOffset + end.byteLength, gapPt: 0,
-    } }),
-  };
+  return { growthPt, suffix };
 }
 
 /** A change split across shows writes one edit per show. Every edit carries
  * its width change to the same word end (the last one restores in place
  * when the word ends with it) and gets an equal share of the growth room. */
-export function groupRejoin(word: WordRejoin, groups: number, index: number, lastHit: GlyphPlacement): WordRejoin {
-  const boundary = word.wordBoundary!;
-  if (groups === 1 || !('growthPt' in boundary)) return word;
-  const through = word.closeUpThrough ?? (index === groups - 1 ? undefined :
-    { opIndex: lastHit.opIndex, itemIndex: lastHit.arrayItemIndex, byteEnd: lastHit.byteOffset + lastHit.byteLength, gapPt: 0 });
-  return { wordBoundary: { growthPt: boundary.growthPt / groups }, ...(through ? { closeUpThrough: through } : {}) };
+export function groupRejoin(word: ReplacementWord, groups: number, index: number, lastHit: GlyphPlacement): WordRejoin {
+  if ('unproved' in word) return { wordBoundary: word };
+  const end = word.suffix.at(-1) ?? (index === groups - 1 ? undefined : lastHit);
+  return {
+    wordBoundary: { growthPt: word.growthPt / groups },
+    ...(end && { closeUpThrough: {
+      opIndex: end.opIndex, itemIndex: end.arrayItemIndex, byteEnd: end.byteOffset + end.byteLength, gapPt: 0,
+    } }),
+  };
 }

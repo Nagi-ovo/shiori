@@ -20,7 +20,7 @@ function whitespaceEnd(text: string, start: number): number {
   return start;
 }
 
-function mapSelectionGlyphs(
+export function mapSelectionGlyphs(
   glyphs: readonly GlyphPlacement[], decoded: readonly string[], original: string, mapLiteralSpaces: boolean,
 ): MappedGlyph[] | null {
   const mapped: MappedGlyph[] = [];

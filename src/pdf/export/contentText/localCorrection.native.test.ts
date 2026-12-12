@@ -31,7 +31,11 @@ async function fixture(show: string, font: 'embedded' | 'standard', extra = {}, 
     Encoding: 'WinAnsiEncoding', ...(data ? { FirstChar: 32, LastChar: 126, Widths: widths, FontDescriptor: descriptor } : {}),
     ...extra,
   }));
-  page.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: fontRef } }));
+  const fonts = ctx.obj({ F1: fontRef });
+  if (show.includes('/F2')) fonts.set(PDFName.of('F2'), ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding',
+  })));
+  page.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts }));
   page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(
     `${clip ? 'q 40 93 90 22 re W n ' : ''}BT /F1 10 Tf 50 100 Td ${show} ET${clip ? ' Q' : ''}`,
   )));
@@ -108,6 +112,57 @@ nativeTest('a proportional correction moves the kerned suffix and anchors the ne
   for (const i of [1, 2, 3]) expect(changed.ink[i]!.origin[0] - before.ink[i]!.origin[0]).toBeCloseTo(0.56, 2);
   expect(changed.ink.slice(4).map(g => g.origin)).toEqual(before.ink.slice(4).map(g => g.origin));
 });
+
+for (const [label, font, show, text, target, shift] of [
+  ['a colour change', 'embedded', '(wi) Tj 0.6 0 0 rg (th keep) Tj', 'iith keep', 0, -5],
+  ['a standard font and colour change', 'standard', '(w) Tj 0.6 0 0 rg (ith keep) Tj', 'iith keep', 0, -5],
+  ['another font size', 'embedded', '(wi) Tj /F2 12 Tf (th keep) Tj', 'iith keep', 0, -5],
+  ['growth before a literal space', 'embedded', '(wi) Tj 0.6 0 0 rg (th keep) Tj', 'wfth keep', 1, .56],
+  ['standard font growth', 'standard', '(with keep) Tj', 'wfth keep', 1, .56],
+] as const) {
+  nativeTest(`an observed correction carries its advance through the word with ${label}`, async () => {
+    const source = await fixture(show, font);
+    const before = await inspect(source);
+    expect(before.text).toBe('with keep');
+    const output = await editField(source, 'with keep', text, 52);
+    const after = await inspect(output.bytes);
+    expect(after.text).toBe(text);
+    expect(output.contentTextOutcomes?.[0]?.mode).toBe('in-place');
+    expect(after.ink.map(g => [g.fontHash, g.fontSize])).toEqual(before.ink.map(g => [g.fontHash, g.fontSize]));
+    // The 10 pt advances of w, i, f are 7.22, 2.22, 2.78 pt. Only
+    // retained letters in "with" move, even when the last show uses 12 pt.
+    after.ink.forEach((g, i) => {
+      const dx = i > target && i < 4 ? shift : 0;
+      expect(g.origin[0]).toBeCloseTo(before.ink[i]!.origin[0] + dx, 2);
+      expect(g.origin[1]).toBeCloseTo(before.ink[i]!.origin[1], 2);
+    });
+  });
+}
+
+nativeTest('an observed correction cannot consume the gap between words', async () => {
+  const source = await fixture('[(with) -250 (keep)] TJ', 'embedded');
+  expect((await inspect(source)).text).toBe('with keep');
+  const output = await editField(source, 'with keep', 'With keep', 52);
+  // An uppercase W is 2.22 pt wider. Squeezing it into the 2.5 pt
+  // inferred word space leaves just .28 pt, merging the searchable words.
+  expect((await inspect(output.bytes)).text).toBe('With keep');
+  expect(output.contentTextOutcomes?.[0]?.mode).not.toBe('in-place');
+});
+
+for (const [limit, show, width] of [
+  ['selection edge', '[(with) -250 (keep)] TJ', 42.2],
+  ['printed rule', '[(with) -250 (keep)] TJ ET 92.5 96 1 15 re f BT', 52],
+  ['source clip', 'ET q 45 60 47.5 70 re W n BT /F1 10 Tf 50 100 Td [(with) -250 (keep)] TJ ET Q BT', 52],
+] as const) {
+  nativeTest(`a wider word cannot grow through the ${limit} when retypeset`, async () => {
+    const source = await fixture(show, 'embedded');
+    expect((await inspect(source)).text).toBe('with keep');
+    const output = await editField(source, 'with keep', 'With keep', width);
+    const after = await inspect(output.bytes);
+    expect(after.text).toMatch(/^With\s+keep$/u);
+    for (const g of after.ink) expect(g.box[2]).toBeLessThanOrEqual(92.5);
+  });
+}
 
 nativeTest('unembedded Helvetica with a published encoding keeps all eight authored origins', async () => {
   const source = await fixture('(7,600.00) Tj', 'standard');

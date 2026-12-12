@@ -11,7 +11,9 @@ import { lineChanges } from './diff';
 import { localOutlineProof } from './localGlyphProof';
 import { localStandardFonts } from './localStandardFont';
 import type { ContentTextOutcome } from './outcomes';
+import { mapSelectionGlyphs } from './planner';
 import { contains } from './regionProof/geometry';
+import { replacementRejoin } from './replacementRejoin';
 import { retypesetScopes } from './retypesetScopes';
 
 const isShow = (op: ContentOp) => op.operator === 'Tj' || op.operator === 'TJ';
@@ -109,14 +111,11 @@ export function compileLocalCorrection(
   if (addressable.map(label).join('') !== compact(originalText)) return;
   const observed = (g: GlyphPlacement) => sourceGlyphs.some(o => o.text === label(g) &&
     close(o.x, point(g).x) && close(o.y, point(g).y) && close(o.advance, g.coreQuad[1].x - point(g).x));
-  const prefix = clear ? '' : compact(originalText.slice(0, change!.start));
-  let offset = 0;
-  const target = addressable.find(g => {
-    const startsAt = offset === prefix.length;
-    offset += label(g).length;
-    return startsAt;
-  });
-  if (!target) return;
+  const mapped = mapSelectionGlyphs(addressable, addressable.map(label), originalText, false);
+  if (!mapped) return;
+  const hit = clear ? mapped[0] : mapped.find(m => m.start === change!.start && m.end === change!.end);
+  if (!hit) return;
+  const target = hit.g;
   const standard = standards.get(target.fontName);
   const standardMode = !!standard?.font;
   if (standardMode && addressable.some(g => g.fontName !== target.fontName || !observed(g))) {
@@ -166,27 +165,28 @@ export function compileLocalCorrection(
   const delta = font.widthOf(code) - font.widthOf(target.code);
   const factor = state.fontSize * state.advanceVector.x / 1000;
   const shift = delta * factor;
-  const advanceEnd = (g: GlyphPlacement) => point(g).x + g.tjCompensation * factor;
-  const suffix: GlyphPlacement[] = [];
-  const startIndex = before.glyphs.indexOf(target);
+  const stateOf = (g: GlyphPlacement) => states.get(stateKey(g))!;
+  let suffix: GlyphPlacement[] = [];
   if (delta) {
-    let previous = target;
-    for (const g of before.glyphs.slice(startIndex + 1)) {
-      if (g.fontName !== target.fontName || !close(point(g).y, point(target).y) || !compact(label(g)) ||
-          Math.abs(point(g).x - advanceEnd(previous)) > (state.fontSizePt ?? state.fontSize) * .2 ||
-          ops.slice(previous.opIndex, g.opIndex + 1).some(o => !isShow(o)) || safety.unsafe.has(g.opIndex)) break;
-      if (!observed(g) || g.coreQuad[1].x - point(g).x <= 0 || otherCovers.some(r =>
+    // A colour or font change need not end the word. Use the same ownership
+    // and inter-word spacing proof as ordinary replacements.
+    const word = replacementRejoin(originalText, hit.end, [hit], mapped, before.glyphs, ops, stateOf, label);
+    if ('unproved' in word || shift > word.growthPt + .01) return;
+    suffix = word.suffix;
+    for (const g of suffix) {
+      const s = stateOf(g);
+      if (safety.unsafe.has(g.opIndex) || s.renderMode !== 0 || !observed(g) || g.coreQuad[1].x <= point(g).x) return;
+      // The clip proof below uses the target's font program and scale.
+      if (clip && (g.fontName !== target.fontName || s.fontSize !== state.fontSize)) return;
+      if (otherCovers.some(r =>
         quadIntersectsRect(g.coreQuad, r) || quadIntersectsRect(g.coreQuad.map(p => ({ x: p.x + shift, y: p.y })) as GlyphPlacement['coreQuad'], r))) return;
-      suffix.push(g);
-      previous = g;
     }
   }
   const end = suffix.at(-1) ?? target;
-  const right = advanceEnd(end);
-  const stationary = before.glyphs.filter(g => g !== target && !suffix.includes(g));
-  const next = stationary.filter(g => close(point(g).y, point(target).y) && point(g).x >= right - .01)
-    .reduce((left, g) => Math.min(left, point(g).x), Infinity);
-  if (shift > 0 && right + shift > Math.min(next, page.getCropBox().x + page.getCropBox().width) + .01) return;
+  const endState = stateOf(end);
+  const endFactor = endState.fontSize * endState.advanceVector.x / 1000;
+  const right = point(end).x + end.tjCompensation * endFactor;
+  if (shift > 0 && right + shift > page.getCropBox().x + page.getCropBox().width + .01) return;
 
   if (clip) {
     if (standardMode) return;
@@ -200,7 +200,8 @@ export function compileLocalCorrection(
       if (!contains(clip, bounds)) return;
     }
   }
-  const output = rewriteShows(bytes, ops, target, code, end, delta);
+  // TJ adjustments are expressed in thousandths of the final show's em.
+  const output = rewriteShows(bytes, ops, target, code, end, shift / endFactor);
   const beforeStates = new Map(states);
   const after = walkTextPlacements(tokenizeContentStream(output), callbacks);
   if (!after.ok || after.glyphs.length !== before.glyphs.length || after.unplacedText !== before.unplacedText) return;
