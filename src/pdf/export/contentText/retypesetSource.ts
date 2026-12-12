@@ -22,13 +22,18 @@ export function retypesetAdvance(g:RetypesetGlyph,local:(x:number,y:number)=>{x:
 }
 /** Extra placement-only fonts never grant exact-tier encoding permission. */
 export function readRetypesetSource(page:PDFPage,ops:ContentOp[],options:Type1Options={},initialState?:TextGraphicsState,sourceOptions:{flippedType3?:boolean}={}){
- const fonts=resolveRunFonts(page,options),extra=substituteSourceFonts(page,sourceOptions);
- for(const f of extra)if(!fonts.some(a=>a.resourceName===f.resourceName))fonts.push(f);
+ const fontDict=page.node.Resources()?.lookupMaybe(PDFName.of('Font'),PDFDict);
+ const fonts=resolveRunFonts(page,options);
+ // Resolution returns at most one entry per resource. Only unresolved
+ // resources (e.g. Type3) can add placement information in the second pass.
+ if(fontDict&&fonts.length<fontDict.keys().length){
+  const known=new Set(fonts.map(f=>f.resourceName));
+  for(const f of substituteSourceFonts(page,sourceOptions))if(!known.has(f.resourceName))fonts.push(f);
+ }
  const verticalSources=verticalPageFonts(page),verticalFailures=verticalSources.failures;
  const programVertical=verticalRetypesetFonts(page),verticalFonts=new Set<string>(),verticalShows:string[]=[];
  const states=new Map<string,ShowTextState>(),ends=new Map<number,{textMatrix:readonly number[];lineMatrix:readonly number[]}>(),environment=runPageEnvironment(page);
  const invocations=new Map<number,TextGraphicsState>();
- const fontDict=page.node.Resources()?.lookupMaybe(PDFName.of('Font'),PDFDict);
  const callbacks={includeStroked:true,initialState,resolveFont:(name:string)=>{
   const dict=fontDict?.lookupMaybe(PDFName.of(name),PDFDict);
   const vertical=verticalFailures.get(name)||(verticalSources.fonts.has(name)?'vertical-writing: selected ink or Form occurrence is outside the proved page-level vertical compiler':undefined)||(dict&&verticalWritingReason(dict))||(programVertical.has(name)?'vertical-writing: Type1 WMode 1 has no CID vertical metrics proof':undefined);
