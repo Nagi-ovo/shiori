@@ -19,10 +19,14 @@ export const NATIVE_PDFIUM_LIBRARY = process.env.SHIORI_PDFIUM_DIR
   ? resolve(process.env.SHIORI_PDFIUM_DIR, PDFIUM_FILE.split('/')[1]!)
   : resolve('vendor/pdfium', PDFIUM_PLATFORM, PDFIUM_FILE);
 
-export function openPdfium(library: string) {
-  const { symbols: f } = dlopen(library, {
+// The CLI addon can bind the same library in this process. It initializes
+// PDFium once (shiori-core/src/open.rs), so per-oracle FPDF_DestroyLibrary
+// would invalidate every other reader, including the next addon open.
+const bindings = new Map<string, ReturnType<typeof bindPdfium>>();
+
+function bindPdfium(library: string) {
+  const handle = dlopen(library, {
     FPDF_InitLibrary: { args: [], returns: 'void' },
-    FPDF_DestroyLibrary: { args: [], returns: 'void' },
     FPDF_LoadMemDocument64: { args: ['ptr', 'u64', 'ptr'], returns: 'ptr' },
     FPDF_CloseDocument: { args: ['ptr'], returns: 'void' },
     FPDF_GetPageCount: { args: ['ptr'], returns: 'i32' },
@@ -56,8 +60,16 @@ export function openPdfium(library: string) {
     FPDF_GetPageWidthF: { args: ['ptr'], returns: 'f32' },
     FPDF_GetPageHeightF: { args: ['ptr'], returns: 'f32' },
   });
-  f.FPDF_InitLibrary();
+  handle.symbols.FPDF_InitLibrary();
+  bindings.set(library, handle);
+  return handle;
+}
+
+export function openPdfium(library: string) {
+  const { symbols: f } = bindings.get(library) ?? bindPdfium(library);
+  let closed = false;
   function withPage<T>(path: string | Uint8Array, index: number, visit: (page: NativeHandle, pages: number) => T): T {
+    assert(!closed, 'PDFium oracle is closed');
     const data = typeof path === 'string' ? readFileSync(path) : path;
     const doc = f.FPDF_LoadMemDocument64(ptr(data), data.length, null);
     assert(doc, `PDFium open failed: ${path}`);
@@ -222,5 +234,5 @@ export function openPdfium(library: string) {
       } finally { f.FPDFText_ClosePage(text); }
     });
   }
-  return { textAt, inspectPage, measure, close: () => f.FPDF_DestroyLibrary() };
+  return { textAt, inspectPage, measure, close: () => { closed = true; } };
 }
