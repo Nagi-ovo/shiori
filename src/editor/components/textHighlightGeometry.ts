@@ -20,8 +20,6 @@ import {
   type SemanticTextLayerModel,
   type SemanticTextUnit,
   semanticClipboardTextForUnits,
-  semanticRangeToUnitOffsets,
-  semanticUnitsToSearchIndex,
 } from "../textSelection/semanticText";
 import type { AnnotationDefaults, Store } from "../store/store";
 
@@ -281,38 +279,6 @@ function monotonicOffsetXs(offsets: number[]): number[] {
     out[i] = Math.max(out[i]!, out[i - 1]!);
   }
   return out;
-}
-
-function searchHighlightDisplayRects(
-  charStart: number,
-  charEnd: number,
-  semanticLayer: SemanticCopyLayerModel,
-  rootRect: DOMRect,
-  pageWidthPx: number,
-  pageHeightPx: number,
-): DisplayRect[] {
-  const ranges = searchHighlightRanges(charStart, charEnd, semanticLayer);
-  const clientRects = ranges.flatMap((range) => Array.from(range.getClientRects()));
-  return clientRectsToDisplayRects(clientRects, rootRect, pageWidthPx, pageHeightPx);
-}
-
-function searchHighlightRanges(
-  charStart: number,
-  charEnd: number,
-  semanticLayer: SemanticCopyLayerModel,
-): Range[] {
-  const searchIndex = semanticUnitsToSearchIndex(semanticLayer.units);
-  const byUnit = semanticRangeToUnitOffsets(searchIndex, {
-    start: charStart,
-    end: charEnd,
-  });
-
-  return Array.from(byUnit.entries()).flatMap(([unitIndex, offsets]) => {
-    const unit = semanticLayer.units[unitIndex];
-    if (!unit) return [];
-    const range = rangeForSemanticUnit(unit, offsets, semanticLayer.textDivs);
-    return range ? [range] : [];
-  });
 }
 
 function rangeForSemanticUnit(
@@ -1643,7 +1609,7 @@ export {
   displayRectsFromSelectedRunTexts,
   isBlankTextClick,
   isPdfTextTarget,
-  searchHighlightDisplayRects,
+  rangeForSemanticUnit,
   buildSemanticClipboardText,
   isPurePdfTextSelection,
 };

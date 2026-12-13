@@ -20,7 +20,8 @@ import {
 import type { PdfDocument as PDFDocumentProxy } from "../../pdf/engine/types";
 import type { PdfPageTextContent } from "../../pdf/engine/text";
 import { ShioriTextLayer } from "../../pdf/render/textLayer";
-import { pdfRectToDisplay, rotatedSize } from "../../pdf/geometry/coords";
+import { searchHighlightDisplayRects } from "./searchHighlightGeometry";
+import { rotatedSize } from "../../pdf/geometry/coords";
 import { T } from "../../design/tokens";
 import { selectionMarkupPopupEnabled } from "./selectionMarkupGate";
 import {
@@ -98,7 +99,6 @@ import {
   roundDebug,
   safeCompare,
   samplePageColors,
-  searchHighlightDisplayRects,
   selectedRunRectsWithEdges,
   selectedTextFromRunTexts,
   selectedTextFromSelection,
@@ -483,19 +483,9 @@ function TextHighlightLayerImpl({
 
       const rootRect = root.getBoundingClientRect();
       const displayRects = searchHighlightDisplayRects(
-        searchMatchHighlight.charStart,
-        searchMatchHighlight.charEnd,
-        semanticLayer,
-        rootRect,
-        pageWidthPx,
-        pageHeightPx,
+        searchMatchHighlight, semanticLayer, markupGeometryRef.current, page, scale, rootRect,
       );
-      const pdfRects = displayRectsToPdfRects(displayRects, page, scale);
-      setSearchMatchRects(
-        pdfRects.map((rect) =>
-          pdfRectToDisplay(rect, page.widthPt, page.heightPt, page.rotation, scale),
-        ),
-      );
+      setSearchMatchRects(displayRects);
       const offsetY = searchOffsetFromDisplayRects(displayRects);
       const needsScroll = shouldScrollToSearchRects({
         displayRects,
@@ -509,9 +499,8 @@ function TextHighlightLayerImpl({
     goToPage,
     hasTextRuns,
     page,
-    pageHeightPx,
+    layerScale,
     pageIndex,
-    pageWidthPx,
     scale,
     searchMatchHighlight,
   ]);
@@ -1344,7 +1333,7 @@ function TextHighlightLayerImpl({
               ? CALLOUT_TARGET_OPACITY
               : textMarkupDefaults(textMarkupType ?? "highlight", annotDefaults).opacity,
           )}
-      {renderSearchMatchRects(searchMatchRects, pageWidthPx, pageHeightPx)}
+      {renderSearchMatchRects(searchMatchRects, size.width * scale, size.height * scale)}
       {renderDebugParagraphs(debugParagraphs, pageWidthPx, pageHeightPx)}
       {selectionPopup ? (
         <SelectionMarkupPopup
