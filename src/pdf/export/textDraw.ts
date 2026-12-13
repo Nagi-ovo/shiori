@@ -29,6 +29,7 @@ import {
   wrapText,
   type PathFontUse,
 } from "./textWrap";
+import { drawSearchableOutlines } from "./searchableOutlines";
 import { drawPathText, pathTextLostChars } from "./vectorText";
 
 export function annotationTextLostChars(
@@ -148,7 +149,11 @@ export function drawText(
       clippedChars += charsOutsideClip(line, x, y, textWidth, clipRect, widthOf);
     }
     if (asPath && pathFont) {
-      lostChars += pathTextLostChars(pathFont, line);
+      const lost = pathTextLostChars(pathFont, line);
+      lostChars += lost;
+      if (isContentEdit && !lost && drawSearchableOutlines(
+        out, pathFont, line, x, y, o.fontSize, color, Boolean(o.italic),
+      )) continue;
       out.pushOperators(
         ...drawPathText(
           pathFont,
