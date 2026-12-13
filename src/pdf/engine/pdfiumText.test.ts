@@ -253,5 +253,34 @@ describe("pageTextFromPdfiumGlyphs", () => {
     expect((text.content.items as PdfTextItem[]).map((item) => item.str)).toEqual(["site", ";", "go"]);
     expect(semanticTextContentToString(text.content)).toBe("site;go");
   });
+
+  test("maps physically overlapping words to their own painted characters", () => {
+    const text = pageTextFromPdfiumGlyphs([
+      ...word("AB", 50, 120),
+      ...word("CD", 50, 120),
+      generated("\n", 62, 120),
+      ...word("AB", 50, 75),
+      ...word("CD", 50.6, 75),
+    ], null);
+    const mapped = mapTextContentGlyphs(text.content, text.glyphs!);
+    expect(mapped.map(run => run?.map(g => g.text).join(""))).toEqual(["AB", "CD", "AB", "CD"]);
+    expect(mapped[2]![1]!.origin).toEqual({ x: 56, y: 75 });
+    expect(mapped[3]![1]!.origin).toEqual({ x: 56.6, y: 75 });
+  });
+
+  test("an incomplete page or a moved item cannot reuse a previous hit", () => {
+    const text = pageTextFromPdfiumGlyphs(word("AB", 50, 120), null);
+    expect(mapTextContentGlyphs(text.content, text.glyphs!.slice(1))).toEqual([null]);
+    const item = text.content.items[0] as PdfTextItem;
+    item.transform = [12, 0, 0, 12, 150, 120];
+    expect(mapTextContentGlyphs(text.content, text.glyphs!)).toEqual([null]);
+  });
+
+  test("a changed run cannot borrow matching cells for just its prefix", () => {
+    const text = pageTextFromPdfiumGlyphs(word("AB", 50, 120), null);
+    const item = text.content.items[0] as PdfTextItem;
+    item.str = "ABC";
+    expect(mapTextContentGlyphs(text.content, text.glyphs!)).toEqual([null]);
+  });
 });
 

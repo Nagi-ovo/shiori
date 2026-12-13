@@ -1,3 +1,4 @@
+import { pdfiumItemGlyphs } from "../../pdf/engine/pdfiumText";
 import type { PdfPoint } from "../../pdf/model/types";
 import type {
   PdfPageTextContent as TextContent,
@@ -23,10 +24,6 @@ export function mapTextContentGlyphs(
   glyphs: PdfTextGlyph[],
 ): Array<MappedTextGlyph[] | null> {
   const byFont = new Map<string, PdfTextGlyph[]>();
-  for (const glyph of glyphs) {
-    const list = byFont.get(glyph.fontName) ?? [];
-    list.push(glyph); byFont.set(glyph.fontName, list);
-  }
   return content.items.filter((item): item is TextItem => "str" in item).map(item => {
     if (!item.str.trim() || content.styles[item.fontName]?.vertical) return null;
     const [a, b, c, d, e, f] = item.transform as number[];
@@ -43,6 +40,19 @@ export function mapTextContentGlyphs(
       return Math.abs(start.y) < 0.05 && Math.abs(end.y) < 0.05 &&
         start.x >= -0.01 && center <= runWidth + 0.01;
     };
+    // Overprinted runs can have different text at the very same coordinates.
+    // Keep PDFium's ownership when these are still the original page cells.
+    const owned = matchPageCells(item, glyphs, inRun);
+    if (owned) return owned;
+
+    // Copied or independently supplied geometry needs a spatial match.
+    if (!byFont.size) {
+      for (const glyph of glyphs) {
+        const list = byFont.get(glyph.fontName) ?? [];
+        list.push(glyph);
+        byFont.set(glyph.fontName, list);
+      }
+    }
     const match = (source: PdfTextGlyph[]) => {
       const candidates = source.filter(inRun).sort((g, h) => local(g.origin).x - local(h.origin).x);
       return matchGlyphText(item.str, candidates) ??
@@ -55,6 +65,27 @@ export function mapTextContentGlyphs(
     const matched = match(byFont.get(item.fontName) ?? []) ?? match(glyphs);
     return matched?.map(glyph => ({ ...glyph, nativeCaret: item.dir === "rtl" })) ?? null;
   });
+}
+
+function matchPageCells(
+  item: TextItem,
+  glyphs: PdfTextGlyph[],
+  inRun: (glyph: PdfTextGlyph) => boolean,
+): MappedTextGlyph[] | null {
+  const positions = pdfiumItemGlyphs(item);
+  if (!positions?.length) return null;
+  const out: MappedTextGlyph[] = [];
+  let offset = 0;
+  for (const position of positions) {
+    const { start, endOffset, origin, end } = position;
+    const cell = glyphs[position.cellIndex];
+    if (!cell || cell.origin !== origin || cell.end !== end || cell.fontName !== item.fontName ||
+        !inRun(cell) || item.str.slice(start, endOffset) !== cell.text ||
+        item.str.slice(offset, start).trim()) return null;
+    if (cell.text.trim()) out.push({ ...cell, start, endOffset, nativeCaret: item.dir === "rtl" });
+    offset = endOffset;
+  }
+  return out.length && !item.str.slice(offset).trim() ? out : null;
 }
 
 function matchGlyphText(text: string, glyphs: PdfTextGlyph[]): MappedTextGlyph[] | null {

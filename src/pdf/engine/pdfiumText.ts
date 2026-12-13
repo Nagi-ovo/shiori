@@ -84,7 +84,14 @@ type Run = {
 
 /** A drawn glyph of a text item: its UTF-16 range in `str`, and its advance
  * from origin to end in PDF user space. */
-export type PdfItemGlyph = { start: number; endOffset: number; origin: PdfPoint; end: PdfPoint };
+export type PdfItemGlyph = {
+  start: number;
+  endOffset: number;
+  origin: PdfPoint;
+  end: PdfPoint;
+  /** Its position in the drawn cells returned with this page text. */
+  cellIndex: number;
+};
 
 // Keyed by the item object, so it reaches every reader of this page text
 // (anchors, CLI search, Live API) without widening the pdf.js item shape.
@@ -196,7 +203,10 @@ class PageTextBuilder {
     }
     if (run.pendingSpace && !/\s$/u.test(run.str)) run.str += " ";
     run.pendingSpace = false;
-    run.glyphs.push({ start: run.str.length, endOffset: run.str.length + glyph.text.length, origin, end });
+    run.glyphs.push({
+      start: run.str.length, endOffset: run.str.length + glyph.text.length,
+      origin, end, cellIndex: this.#cells.length,
+    });
     run.str += glyph.text;
     run.width = Math.max(run.width, offsetAlong(run, origin), offsetAlong(run, end));
     this.#cells.push(cellOf(glyph, style, origin, end, run.dir, size));
