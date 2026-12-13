@@ -21,18 +21,17 @@ use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
 use std::os::raw::{c_double, c_uint};
 
-use pdfium_render::prelude::{FPDF_DOCUMENT, FPDF_FONT, FPDF_PAGEOBJECT, FS_RECTF};
+use pdfium_render::prelude::{FPDF_DOCUMENT, FPDF_FONT, FS_RECTF};
 
 use super::id::{answer, Fnv, PROBE, UNMAPPED};
+use super::probe;
 use crate::open::with_blank_document;
 use crate::{Lib, TextPage};
 
 /// Every one- and two-byte code.
 const ALL_CODES: Range<c_uint> = 0..0x10000;
 
-/// Codes set in one text object. pdfium-render's wasm bridge copies the
-/// codes through a view of the core's memory that an allocation on the way
-/// can detach, which a 256 KB copy of all 65,536 at once did.
+/// Keep the layout stable: each group of 256 codes occupies its own line.
 const BLOCK: c_uint = 256;
 
 /// The size the codes are set at: a box rounded to 1/100 pt is then one in
@@ -71,13 +70,11 @@ pub(super) struct Reach {
     pub(super) established: bool,
 }
 
-/// One character a code read back as, and its box (its advance by the
-/// font's ascent and descent) from the origin in 1/100 pt (1/1000 em at
-/// `SIZE`).
+/// A mapped character and, only when its Unicode cannot identify its
+/// glyph, the box from its origin in 1/100 pt (1/1000 em at `SIZE`).
 struct Read {
     unicode: u32,
-    mapped: bool,
-    extent: [i32; 4],
+    extent: Option<[i32; 4]>,
 }
 
 /// Reads every code `font`'s dictionary can set (see the module docs).
@@ -117,7 +114,7 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
             .step_by(BLOCK as usize)
             .map(|first| first..first + BLOCK)
             .collect();
-        let all = read_codes(lib, blank, document, font, &blocks, LINE_GAP)?;
+        let all = read_codes(lib, blank, document, font, &blocks, |_| false)?;
         Some(all.into_iter().flatten().collect::<Vec<Read>>())
     })
     .flatten();
@@ -144,14 +141,16 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
     let rtl = !decomposed.is_empty()
         || line
             .iter()
-            .any(|read| read.mapped && right_to_left(read.unicode) && maps(read.unicode));
+            .any(|read| right_to_left(read.unicode) && maps(read.unicode));
     // None when a font with right-to-left letters could not be read again.
     let alone = if rtl {
         let each: Vec<Range<c_uint>> = ALL_CODES.map(|code| code..code + 1).collect();
         with_blank_document(lib, |blank| {
             let mut alone = Vec::new();
             for page in each.chunks(LINES_PER_PAGE) {
-                let lines = read_codes(lib, blank, document, font, page, LINE_GAP)?;
+                let lines = read_codes(lib, blank, document, font, page, |unicode| {
+                    !right_to_left(unicode) && !maps(unicode)
+                })?;
                 alone.extend(lines.into_iter().flatten());
             }
             Some(alone)
@@ -166,7 +165,7 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
     let mut beyond: Vec<u32> = line
         .iter()
         .chain(&alone)
-        .filter(|read| read.mapped && character(read.unicode) && !in_probe(read.unicode))
+        .filter(|read| !surrogate(read.unicode) && !in_probe(read.unicode))
         .map(|read| read.unicode)
         .chain(decomposed)
         .collect();
@@ -175,15 +174,12 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
     // The line is read as it is set unless the font has right-to-left
     // letters; then only each code alone is.
     let as_set = if rtl { &alone } else { &line };
-    for read in as_set.iter().filter(|read| read.mapped) {
-        let half = (0xd800..0xe000).contains(&read.unicode);
-        let unmapped =
-            rtl && !right_to_left(read.unicode) && character(read.unicode) && !maps(read.unicode);
-        unmapped_any |= unmapped;
-        if half || unmapped {
+    for read in as_set {
+        if let Some(extent) = read.extent {
+            unmapped_any |= !surrogate(read.unicode);
             let hash = unverified.get_or_insert_with(Fnv::new);
             hash.int(read.unicode as i32);
-            read.extent.iter().for_each(|&edge| hash.int(edge));
+            extent.iter().for_each(|&edge| hash.int(edge));
         }
     }
     beyond.sort_unstable();
@@ -195,45 +191,36 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
     }
 }
 
-/// Sets each block of codes in a text object of its own, `leading` apart,
-/// and reads each back through a text page, in its order: None when PDFium
-/// would not. Text-page housekeeping is left out (characters PDFium
-/// inserts); a code it found no Unicode for reads back unmapped.
+/// Read the mapped characters of each block in source order. Only a
+/// surrogate or a failed round trip on the individual reading needs a box.
+/// Measure those here, while their text page is still open.
 unsafe fn read_codes(
     lib: &Lib,
     blank: FPDF_DOCUMENT,
     document: FPDF_DOCUMENT,
     font: FPDF_FONT,
     blocks: &[Range<c_uint>],
-    leading: c_double,
+    mut unmapped: impl FnMut(u32) -> bool,
 ) -> Option<Vec<Vec<Read>>> {
     let page = lib.FPDFPage_New(blank, 0, 612.0, 792.0);
     if page.is_null() {
         return None;
     }
-    let mut objects: HashMap<FPDF_PAGEOBJECT, usize> = HashMap::new();
+    let mut objects = HashMap::with_capacity(blocks.len());
+    let mut codes = Vec::new();
     for (line, block) in blocks.iter().enumerate() {
-        let object = lib.FPDFPageObj_CreateTextObj(document, font, SIZE);
-        let codes: Vec<c_uint> = block.clone().collect();
-        // Inserted, the object is the page's and closes with it; an insert
-        // that fails frees it.
-        let set = !object.is_null()
-            && if lib.FPDFText_SetCharcodes(object, codes.as_ptr(), codes.len() as _) != 0 {
-                lib.FPDFPageObj_Transform(
-                    object,
-                    1.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    TOP - leading * line as c_double,
-                );
-                lib.FPDFPage_InsertObject(page, object) != 0
-            } else {
-                lib.FPDFPageObj_Destroy(object);
-                false
-            };
-        if !set {
+        codes.clear();
+        codes.extend(block.clone());
+        let object = probe::insert_codes(
+            lib,
+            document,
+            page,
+            font,
+            SIZE,
+            TOP - LINE_GAP * line as c_double,
+            &codes,
+        );
+        if object.is_null() {
             lib.FPDF_ClosePage(page);
             return None;
         }
@@ -247,36 +234,18 @@ unsafe fn read_codes(
     if !text.handle.is_null() {
         let mut lines: Vec<Vec<Read>> = blocks.iter().map(|_| Vec::new()).collect();
         for i in 0..lib.FPDFText_CountChars(text.handle).max(0) {
-            if lib.FPDFText_IsGenerated(text.handle, i) == 1 {
+            let Some((unicode, object)) = probe::mapped_character(lib, &text, i) else {
+                continue;
+            };
+            if !printable_unit(unicode) {
                 continue;
             }
-            let object = lib.FPDFText_GetTextObject(text.handle, i);
             let Some(&line) = objects.get(&object) else {
                 continue;
             };
-            let (mut x, mut y) = (0.0, 0.0);
-            lib.FPDFText_GetCharOrigin(text.handle, i, &mut x, &mut y);
-            // Not FPDFText_GetCharBox: pdfium-render 0.9.4's wasm bridge
-            // hands it its four out-pointers in the wrong order.
-            let mut r = FS_RECTF {
-                left: 0.0,
-                top: 0.0,
-                right: 0.0,
-                bottom: 0.0,
-            };
-            lib.FPDFText_GetLooseCharBox(text.handle, i, &mut r);
-            let from =
-                |edge: f32, origin: c_double| ((f64::from(edge) - origin) * 100.0).round() as i32;
-            lines[line].push(Read {
-                unicode: lib.FPDFText_GetUnicode(text.handle, i),
-                mapped: lib.FPDFText_HasUnicodeMapError(text.handle, i) != 1,
-                extent: [
-                    from(r.left, x),
-                    from(r.bottom, y),
-                    from(r.right, x),
-                    from(r.top, y),
-                ],
-            });
+            let extent =
+                (surrogate(unicode) || unmapped(unicode)).then(|| read_extent(lib, &text, i));
+            lines[line].push(Read { unicode, extent });
         }
         reads = Some(lines);
     }
@@ -285,14 +254,35 @@ unsafe fn read_codes(
     reads
 }
 
-/// A character a face can map: not a control, half a UTF-16 pair (wchar_t
-/// is 16-bit on Windows) or a noncharacter. Nothing above the Basic
-/// Multilingual Plane reads back whole through a 16-bit wchar_t.
-fn character(unicode: u32) -> bool {
-    unicode >= 0x20
-        && !(0x7f..0xa0).contains(&unicode)
-        && !(0xd800..0xe000).contains(&unicode)
-        && unicode < 0xfffe
+unsafe fn read_extent(lib: &Lib, text: &TextPage, i: i32) -> [i32; 4] {
+    let (mut x, mut y) = (0.0, 0.0);
+    lib.FPDFText_GetCharOrigin(text.handle, i, &mut x, &mut y);
+    // Not FPDFText_GetCharBox: pdfium-render 0.9.4's wasm bridge
+    // hands it its four out-pointers in the wrong order.
+    let mut r = FS_RECTF {
+        left: 0.0,
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+    };
+    lib.FPDFText_GetLooseCharBox(text.handle, i, &mut r);
+    let from = |edge: f32, origin: c_double| ((f64::from(edge) - origin) * 100.0).round() as i32;
+    [
+        from(r.left, x),
+        from(r.bottom, y),
+        from(r.right, x),
+        from(r.top, y),
+    ]
+}
+
+fn surrogate(unicode: u32) -> bool {
+    (0xd800..0xe000).contains(&unicode)
+}
+
+/// Ignore controls and the two noncharacters. Keep UTF-16 halves here:
+/// they have no glyph of their own but contribute to the unverified hash.
+fn printable_unit(unicode: u32) -> bool {
+    unicode >= 0x20 && !(0x7f..0xa0).contains(&unicode) && unicode < 0xfffe
 }
 
 /// Hebrew, Arabic, Syriac, Thaana, NKo and their neighbours to U+08FF, and

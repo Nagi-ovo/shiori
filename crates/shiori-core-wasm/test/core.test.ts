@@ -263,6 +263,22 @@ describe("shiori-core in wasm", () => {
     // take longer than bun's 5 s.
   }, 30_000);
 
+  test("keeps distinct fonts when two presentation forms both read back as alef", () => {
+    const bytes = readFileSync(join(ROOT, "crates/shiori-core/tests/fixtures/shared-program-presentation.pdf"));
+    const doc = wasm.CoreDocument.open(bytes, undefined);
+    const native = openCoreDocument(bytes);
+    try {
+      const glyphs = native.glyphs(0).map(({ text, fontId }) => ({ text, fontId }));
+      const alefs = glyphs.filter((g) => g.text === "ا");
+      expect(new Set(alefs.map((g) => g.fontId)).size).toBe(2);
+      const result: unknown = JSON.parse(doc.pageText(0));
+      expect(result).toMatchObject({ glyphs });
+    } finally {
+      doc.free();
+      native.close();
+    }
+  }, 15_000);
+
   // The same two dictionaries giving U+1F600, read back as a UTF-16 pair:
   // their ids part, and both still load as they are, as unicode-math and
   // emoji fonts must (a rebuilt face has no glyph past U+FFFF).

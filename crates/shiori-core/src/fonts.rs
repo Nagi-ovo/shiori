@@ -10,6 +10,7 @@ use crate::{CoreError, Document, Lib, TextPage, MAX_FORM_DEPTH, PDF_FONT_FLAGS};
 
 mod id;
 mod own_cmap;
+mod probe;
 mod reach;
 mod seen;
 use id::font_identity;
@@ -185,10 +186,27 @@ fn json_string(text: &str) -> String {
     out
 }
 
-/// Transfers that must stay in PDFium's heap on wasm. The host uses the
-/// same Emscripten module as pdfium-render, for the lifetime of the worker.
+/// Font transfers and frequently repeated probe operations on the worker's
+/// PDFium module. Handles are addresses in PDFium's heap. Borrowed slices
+/// point into the core's heap and cannot be retained by the host.
 #[cfg(target_arch = "wasm32")]
 pub trait WasmFontHost {
+    /// The advance, path and number of segments (-1 for no path).
+    fn glyph(&self, font: usize, unicode: u32, size: f32) -> (f32, usize, i32);
+    /// Groups of segment type, x, y and closure. A missing point has NaN type.
+    fn glyph_segments(&self, glyph: usize, first: i32, out: &mut [[f32; 4]]);
+    /// The character and its text object, excluding generated and unassigned text.
+    fn mapped_character(&self, text: usize, index: i32) -> Option<(u32, usize)>;
+    /// Insert a row of the font's character codes into a scratch page.
+    fn insert_codes(
+        &self,
+        document: usize,
+        page: usize,
+        font: usize,
+        size: f32,
+        y: f64,
+        codes: &[u32],
+    ) -> usize;
     fn font_data_size(&self, font: usize) -> usize;
     fn load_font(&self, document: usize, program: &[u8], font_type: i32, cid: i32) -> usize;
 }
@@ -199,8 +217,14 @@ thread_local! {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn with_font_host<T>(f: impl FnOnce(&dyn WasmFontHost) -> T) -> T {
+    // A probe always starts with font_program, which requires this binding.
+    FONT_HOST.with(|slot| f(slot.get().expect("font host already bound").as_ref()))
+}
+
+#[cfg(target_arch = "wasm32")]
 impl crate::Core {
-    /// Install the worker's font transfers when binding PDFium.
+    /// Install the worker's font operations when binding PDFium.
     pub fn bind_font_host(&self, host: impl WasmFontHost + 'static) {
         FONT_HOST.with(|slot| {
             slot.get_or_init(|| Box::new(host));
