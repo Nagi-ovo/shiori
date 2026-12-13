@@ -67,6 +67,35 @@ describe("FindPanel navigation", () => {
     useEditorStore.setState(initialSnapshot, true);
   });
 
+  test("adding and undoing a highlight preserve Find progress on a corrected PDF", async () => {
+    useEditorStore.setState({ model: { pages, overlays: [overlay({ pageId: "p3" })] } });
+    const doc = fakeDoc(["alpha", "needle", "omega"]);
+    const pending = Promise.withResolvers<void>();
+    pageText = async (doc, sourceIndex) => {
+      if (pageTextCalls++ > 0) await pending.promise;
+      return textOf(doc, sourceIndex);
+    };
+    const view = render(<FindPanel doc={doc} pages={pages} open onClose={() => undefined} />);
+    const input = await view.findByPlaceholderText("Find in document");
+    await userEvent.setup().type(input, "needle");
+    await view.findByText("Indexing 1 / 3 pages");
+    try {
+      await act(async () => {
+        useEditorStore.getState().addOverlay({
+          type: "highlight", id: "note", pageId: "p1", color: "#ffff00", opacity: 0.4,
+          rects: [{ x: 10, y: 35, w: 20, h: 10 }],
+        });
+      });
+      expect(view.queryByText("Indexing 1 / 3 pages")).not.toBeNull();
+      await act(async () => useEditorStore.getState().undo());
+      expect(view.queryByText("Indexing 1 / 3 pages")).not.toBeNull();
+    } finally {
+      await act(async () => pending.resolve());
+    }
+    await view.findByText("1 / 1 matches");
+    expect(useEditorStore.getState().searchMatchHighlight?.pageId).toBe("p2");
+  });
+
   test("requests Canvas page jumps as the active match changes", async () => {
     const view = render(
       <FindPanel

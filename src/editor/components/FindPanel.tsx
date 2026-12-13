@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
 import type { ContentTextOverlay, PageModel } from "../../pdf/model/types";
 import { isBlankPage } from "../../pdf/model/types";
-import {readEditedPageText} from "../textSelection/editedPageText";
+import { readEditedPageText } from "../textSelection/editedPageText";
 import type { PdfDocument } from "../../pdf/engine/types";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
@@ -34,11 +35,20 @@ const MAX_FIND_INDEXED_TEXT_CHARACTERS = 10_000_000;
 
 export function FindPanel({ doc, pages, open, onClose }: Props) {
   const { t } = useTranslation();
-  const sourceBytes=useEditorStore(s=>s.opened?.bytes);
-  const allOverlays=useEditorStore(s=>s.model.overlays);
-  const contentEdits=useMemo(()=>allOverlays.filter((o):o is ContentTextOverlay=>o.type==="contentText"),[allOverlays]);
-  const flowChains=useEditorStore(s=>s.model.flowChains);
-  const textRevision=JSON.stringify([contentEdits,flowChains]);
+  const sourceBytes = useEditorStore((s) => s.opened?.bytes);
+  // Adding markup replaces the overlay array but leaves text edits alone.
+  const contentEdits = useEditorStore(useShallow((s) => open
+    ? s.model.overlays.filter((o): o is ContentTextOverlay => o.type === "contentText")
+    : [],
+  ));
+  const flowChains = useEditorStore((s) => open ? s.model.flowChains : undefined);
+  // Undo can copy every edit even when only markup changed. Restart on the
+  // contents of the revision, and snapshot its inputs once for the whole read.
+  const textRevision = useMemo(
+    () => JSON.stringify([contentEdits, flowChains]),
+    [contentEdits, flowChains],
+  );
+  const readEdits = useEffectEvent(() => ({ contentEdits, flowChains }));
   const inputRef = useRef<HTMLInputElement | null>(null);
   const goToPage = useEditorStore((s) => s.goToPage);
   const setSearchMatchHighlight = useEditorStore((s) => s.setSearchMatchHighlight);
@@ -64,17 +74,23 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const indexedForRef = useRef<{
     doc: PdfDocument;
     pages: PageModel[];
-    textRevision:string;
+    sourceBytes: Uint8Array | undefined;
+    textRevision: string;
   } | null>(null);
 
   useEffect(() => {
+    // The panel can stay mounted across document changes. Do not retain
+    // the previous file's bytes while Find is closed.
+    if (indexedForRef.current?.sourceBytes !== sourceBytes) indexedForRef.current = null;
     if (!open) return;
     if (
       indexedForRef.current?.doc === doc &&
-      indexedForRef.current?.pages === pages && indexedForRef.current?.textRevision===textRevision
+      indexedForRef.current.pages === pages &&
+      indexedForRef.current.textRevision === textRevision
     ) {
       return;
     }
+    const { contentEdits, flowChains } = readEdits();
     let cancelled = false;
 
     (async () => {
@@ -87,6 +103,12 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
       setLoadedCount(0);
       setIndexedPages([]);
 
+      const editsByPage = new Map<string, ContentTextOverlay[]>();
+      for (const edit of contentEdits) {
+        const edits = editsByPage.get(edit.pageId) ?? [];
+        edits.push(edit);
+        editsByPage.set(edit.pageId, edits);
+      }
       const next: LayoutSearchPageText[] = [];
       let indexedCharacters = 0;
       for (let i = 0; i < pages.length; i += 1) {
@@ -101,7 +123,8 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           setLoadedCount(i + 1);
           continue;
         }
-        const { content } = await readEditedPageText(doc,page,sourceBytes,contentEdits.filter(o=>o.pageId===page.id),flowChains,{
+        const edits = editsByPage.get(page.id) ?? [];
+        const { content } = await readEditedPageText(doc, page, sourceBytes, edits, flowChains, {
           textOnly: true,
           checkAbort: () => {
             if (cancelled) throw new Error("Find indexing was cancelled");
@@ -129,7 +152,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
       }
       setIndexedPages(next);
       setStatus("ready");
-      indexedForRef.current = { doc, pages,textRevision };
+      indexedForRef.current = { doc, pages, sourceBytes, textRevision };
     })().catch((err) => {
       if (cancelled) return;
       console.error("find index failed", err);
@@ -139,7 +162,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [doc, open, pages,contentEdits,flowChains,sourceBytes,textRevision]);
+  }, [doc, open, pages, sourceBytes, textRevision]);
 
   const searchIndexResult = useMemo(() => {
     try {
