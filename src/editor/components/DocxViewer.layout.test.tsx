@@ -1,10 +1,24 @@
 import "../../test/setupDom";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { fakeClock } from "../../test/fakeClock";
+import { systemClock } from "../viewport/clock";
 import i18n from "../../i18n";
 import { DocxViewer } from "./DocxViewer";
 import { fitDocxZoomForWidth, measureDocxFitGeometry } from "./docxFit";
 import { getLiveZoomIndicator } from "./liveZoomIndicator";
+
+// A delayed compositor frame must not also expire the gesture's settle
+// timer. Control only the gesture clock and keep real animation frames.
+const realClock = { ...systemClock };
+function gestureClock() {
+  const clock = fakeClock();
+  const { now, setTimeout, clearTimeout } = clock;
+  Object.assign(systemClock, { now, setTimeout, clearTimeout });
+  return clock;
+}
+const nextFrame = () =>
+  new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
 describe("DocxViewer viewport layout", () => {
   beforeAll(async () => {
@@ -13,6 +27,7 @@ describe("DocxViewer viewport layout", () => {
 
   afterEach(() => {
     cleanup();
+    Object.assign(systemClock, realClock);
     document.body.replaceChildren();
   });
 
@@ -126,6 +141,7 @@ describe("DocxViewer viewport layout", () => {
   });
 
   test("previews a pinch in the compositor and commits one DOCX layout", async () => {
+    const clock = gestureClock();
     const changes: number[] = [];
     let layoutZoom = 1;
     let deferLayout = true;
@@ -192,9 +208,7 @@ describe("DocxViewer viewport layout", () => {
       });
       await act(async () => {
         fireEvent(scroller, gestureChange);
-        await new Promise<void>((resolve) =>
-          window.requestAnimationFrame(() => resolve()),
-        );
+        await nextFrame();
       });
     }
 
@@ -207,9 +221,7 @@ describe("DocxViewer viewport layout", () => {
     });
     fireEvent(scroller, gestureEnd);
     // Release commits after a short settle that folds in any momentum tail.
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 200));
-    });
+    act(() => clock.advance(200));
     expect(changes).toEqual([1.2]);
     // The Word engine applies its relayout after the prop commit. Tearing down
     // the compositor preview here exposed one stale-layout frame, followed by
@@ -217,11 +229,7 @@ describe("DocxViewer viewport layout", () => {
     expect(pages.style.transform).not.toBe("");
 
     layoutZoom = 1.2;
-    await act(async () => {
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => resolve()),
-      );
-    });
+    await act(nextFrame);
     expect(pages.style.transform).toBe("");
     deferLayout = false;
 
@@ -237,16 +245,13 @@ describe("DocxViewer viewport layout", () => {
     });
     await act(async () => {
       fireEvent(scroller, zoomWheel);
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => resolve()),
-      );
+      await nextFrame();
     });
     expect(changes).toHaveLength(1);
     expect(pages.style.transform).not.toBe("");
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 300));
-    });
+    act(() => clock.advance(300));
+    await act(nextFrame);
     expect(changes).toHaveLength(2);
     expect(changes[1]).toBeGreaterThan(changes[0]!);
     expect(pages.style.transform).toBe("");
@@ -279,17 +284,13 @@ describe("DocxViewer viewport layout", () => {
     });
     await act(async () => {
       fireEvent(scroller, overlapChange);
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => resolve()),
-      );
+      await nextFrame();
     });
     fireEvent(
       scroller,
       new window.Event("gestureend", { bubbles: true, cancelable: true }),
     );
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 200));
-    });
+    act(() => clock.advance(200));
     expect(changes).toHaveLength(3);
     expect(pages.style.transform).not.toBe("");
 
@@ -314,9 +315,7 @@ describe("DocxViewer viewport layout", () => {
     });
     await act(async () => {
       fireEvent(scroller, secondChange);
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => resolve()),
-      );
+      await nextFrame();
     });
     // Fresh base zoom: the preview ratio is the new gesture's own scale, not
     // a value computed against the previous pinch's baseZoom.
@@ -325,9 +324,7 @@ describe("DocxViewer viewport layout", () => {
       scroller,
       new window.Event("gestureend", { bubbles: true, cancelable: true }),
     );
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 200));
-    });
+    act(() => clock.advance(200));
     expect(changes).toHaveLength(4);
 
     // macOS WKWebView topology: gesturestart/gestureend arrive only as a
@@ -362,9 +359,7 @@ describe("DocxViewer viewport layout", () => {
       scroller,
       new window.Event("gestureend", { bubbles: true, cancelable: true }),
     );
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 200));
-    });
+    act(() => clock.advance(200));
     expect(changes).toHaveLength(5);
   });
 
@@ -372,6 +367,7 @@ describe("DocxViewer viewport layout", () => {
   // window mid-pinch, the webview drops it), the preview must still land as
   // a zoom instead of sitting transformed until the next gesture.
   test("a trackpad pinch whose gesture end never arrives still commits", async () => {
+    const clock = gestureClock();
     const changes: number[] = [];
     const view = render(
       <DocxViewer
@@ -413,9 +409,7 @@ describe("DocxViewer viewport layout", () => {
     expect(pages.style.transform).toContain("scale(1.2)");
     expect(changes).toEqual([]);
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 1_200));
-    });
+    act(() => clock.advance(1_200));
     expect(changes).toEqual([1.2]);
   });
 
