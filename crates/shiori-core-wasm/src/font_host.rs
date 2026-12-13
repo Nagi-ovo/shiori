@@ -6,6 +6,11 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(typescript_type = "{
+        measureCharacter(
+            text: number, index: number, origin: Float32Array, box: Float32Array,
+            matrix: Float32Array, info: Uint32Array
+        ): number;
+        characterWidth(object: number, font: number, unicode: number, out: Float32Array): boolean;
         glyphInfo(font: number, unicode: number, size: number, out: Float64Array): number;
         glyphSegments(glyph: number, first: number, out: Float32Array): void;
         mappedUnicode(text: number, index: number): number;
@@ -15,6 +20,20 @@ extern "C" {
         loadFont(document: number, program: Uint8Array, fontType: number, cid: number): number;
     }")]
     pub type FontHost;
+
+    #[wasm_bindgen(method, js_name = measureCharacter)]
+    fn measure(
+        this: &FontHost,
+        text: usize,
+        index: i32,
+        origin: &mut [f32],
+        bounds: &mut [f32],
+        matrix: &mut [f32],
+        info: &mut [u32],
+    ) -> f32;
+
+    #[wasm_bindgen(method, js_name = characterWidth)]
+    fn width(this: &FontHost, object: usize, font: usize, unicode: u32, out: &mut [f32]) -> bool;
 
     #[wasm_bindgen(method, js_name = glyphInfo)]
     fn glyph_info(this: &FontHost, font: usize, unicode: u32, size: f32, out: &mut [f64]) -> usize;
@@ -53,6 +72,24 @@ extern "C" {
 }
 
 impl shiori_core::WasmFontHost for FontHost {
+    fn measure_character(
+        &self,
+        text: usize,
+        index: i32,
+        origin: &mut [f32; 2],
+        bounds: &mut [f32; 4],
+        matrix: &mut [f32; 6],
+        info: &mut [u32; 6],
+    ) -> f32 {
+        self.measure(text, index, origin, bounds, matrix, info)
+    }
+
+    fn character_width(&self, object: usize, font: usize, unicode: u32) -> Option<f32> {
+        let mut width = [0.0];
+        self.width(object, font, unicode, &mut width)
+            .then_some(width[0])
+    }
+
     fn glyph(&self, font: usize, unicode: u32, size: f32) -> (f32, usize, i32) {
         // A double holds both the float advance and any signed segment count.
         let mut info = [0.0; 2];

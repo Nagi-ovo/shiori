@@ -4,8 +4,16 @@ import type { bindPdfium } from "./generated/shiori_core_wasm.js";
 export type PdfiumFontApi = {
   HEAPU8: Uint8Array;
   HEAPU32: Uint32Array;
+  HEAPF32: Float32Array;
+  _FPDFText_IsHyphen(text: number, index: number): number;
+  _FPDFText_GetFontSize(text: number, index: number): number;
+  _FPDFTextObj_GetFont(object: number): number;
+  _FPDFText_GetCharOrigin(text: number, index: number, x: number, y: number): number;
+  _FPDFText_GetLooseCharBox(text: number, index: number, rect: number): number;
+  _FPDFText_GetMatrix(text: number, index: number, matrix: number): number;
   _malloc(size: number): number;
   _free(ptr: number): void;
+  _FPDFTextObj_GetFontSize(object: number, size: number): number;
   _FPDFFont_GetGlyphWidth(font: number, unicode: number, size: number, width: number): number;
   _FPDFFont_GetGlyphPath(font: number, unicode: number, size: number): number;
   _FPDFGlyphPath_CountGlyphSegments(glyph: number): number;
@@ -28,7 +36,8 @@ export type PdfiumFontApi = {
   _FPDFText_LoadFont(doc: number, buffer: number, size: number, fontType: number, cid: number): number;
 };
 
-const SCRATCH_BYTES = 8;
+// The largest output is an FS_MATRIX, six single-precision components.
+const SCRATCH_BYTES = 6 * Float32Array.BYTES_PER_ELEMENT;
 
 /**
  * The core checks every one- and two-byte code in each embedded font.
@@ -36,10 +45,11 @@ const SCRATCH_BYTES = 8;
  * only until the call returns. No document or font handle is retained.
  */
 export function createFontHost(pdfium: PdfiumFontApi): Parameters<typeof bindPdfium>[0] {
-  // Calls are synchronous on a single worker. Two words suffice for all
-  // out-pointers and live as long as the worker's PDFium module.
+  // Synchronous calls on a single worker share one output buffer for the
+  // lifetime of its PDFium module.
   const scratch = pdfium._malloc(SCRATCH_BYTES);
   if (!scratch) throw new Error("PDFium could not allocate font scratch space");
+  const word = scratch / Float32Array.BYTES_PER_ELEMENT;
   let view = new DataView(pdfium.HEAPU8.buffer, scratch, SCRATCH_BYTES);
   function scratchView(): DataView {
     // Loading a large font can grow PDFium's heap and detach the old view.
@@ -98,6 +108,40 @@ export function createFontHost(pdfium: PdfiumFontApi): Parameters<typeof bindPdf
       return pdfium._FPDFText_GetUnicode(text, index);
     },
 
+    // CharOrigin uses two doubles. FS_RECTF and FS_MATRIX are contiguous
+    // floats. Leave the core's defaults intact for a missing measurement.
+    measureCharacter(text, index, origin, box, matrix, info) {
+      if (pdfium._FPDFText_GetCharOrigin(text, index, scratch, scratch + 8)) {
+        const point = scratchView();
+        origin[0] = point.getFloat64(0, true);
+        origin[1] = point.getFloat64(8, true);
+      }
+      if (pdfium._FPDFText_GetLooseCharBox(text, index, scratch)) {
+        box.set(pdfium.HEAPF32.subarray(word, word + box.length));
+      }
+      if (pdfium._FPDFText_GetMatrix(text, index, scratch)) {
+        matrix.set(pdfium.HEAPF32.subarray(word, word + matrix.length));
+      }
+      // Keep PDFium's raw flags. The core decides how to handle unmapped
+      // codes, hyphens and generated whitespace on both platforms.
+      const object = pdfium._FPDFText_GetTextObject(text, index);
+      info[0] = pdfium._FPDFText_GetUnicode(text, index);
+      info[1] = pdfium._FPDFText_IsHyphen(text, index);
+      info[2] = pdfium._FPDFText_HasUnicodeMapError(text, index);
+      info[3] = pdfium._FPDFText_IsGenerated(text, index);
+      info[4] = object;
+      info[5] = object ? pdfium._FPDFTextObj_GetFont(object) : 0;
+      return pdfium._FPDFText_GetFontSize(text, index);
+    },
+
+    characterWidth(object, font, unicode, out) {
+      if (!pdfium._FPDFTextObj_GetFontSize(object, scratch)) return false;
+      const size = scratchView().getFloat32(0, true);
+      if (!pdfium._FPDFFont_GetGlyphWidth(font, unicode, size, scratch)) return false;
+      out[0] = scratchView().getFloat32(0, true);
+      return true;
+    },
+
     glyphInfo(font, unicode, size, out) {
       out[0] = pdfium._FPDFFont_GetGlyphWidth(font, unicode, size, scratch)
         ? scratchView().getFloat32(0, true)
@@ -118,9 +162,9 @@ export function createFontHost(pdfium: PdfiumFontApi): Parameters<typeof bindPdf
           continue;
         }
         const point = scratchView();
-        out[i] = pdfium._FPDFPathSegment_GetType(segment);
         out[i + 1] = point.getFloat32(0, true);
         out[i + 2] = point.getFloat32(4, true);
+        out[i] = pdfium._FPDFPathSegment_GetType(segment);
         out[i + 3] = pdfium._FPDFPathSegment_GetClose(segment);
       }
     },

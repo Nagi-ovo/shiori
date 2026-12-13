@@ -191,6 +191,20 @@ fn json_string(text: &str) -> String {
 /// point into the core's heap and cannot be retained by the host.
 #[cfg(target_arch = "wasm32")]
 pub trait WasmFontHost {
+    /// Fill the origin, loose box, matrix and raw character information
+    /// (Unicode, hyphen, map error, generated, text object, font). Return
+    /// the point size. Failed geometry calls preserve the supplied defaults.
+    fn measure_character(
+        &self,
+        text: usize,
+        index: i32,
+        origin: &mut [f32; 2],
+        bounds: &mut [f32; 4],
+        matrix: &mut [f32; 6],
+        info: &mut [u32; 6],
+    ) -> f32;
+    /// The nominal text-space advance, or None if either measurement failed.
+    fn character_width(&self, object: usize, font: usize, unicode: u32) -> Option<f32>;
     /// The advance, path and number of segments (-1 for no path).
     fn glyph(&self, font: usize, unicode: u32, size: f32) -> (f32, usize, i32);
     /// Groups of segment type, x, y and closure. A missing point has NaN type.
@@ -217,9 +231,14 @@ thread_local! {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn with_font_host<T>(f: impl FnOnce(&dyn WasmFontHost) -> T) -> T {
-    // A probe always starts with font_program, which requires this binding.
-    FONT_HOST.with(|slot| f(slot.get().expect("font host already bound").as_ref()))
+pub(super) fn with_font_host<T>(f: impl FnOnce(&dyn WasmFontHost) -> T) -> T {
+    // bindPdfium installs this once before opening the first document.
+    FONT_HOST.with(|slot| {
+        f(slot
+            .get()
+            .expect("worker must bind the font host before reading")
+            .as_ref())
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
