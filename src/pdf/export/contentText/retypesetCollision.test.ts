@@ -6,6 +6,8 @@ import {PDFDocument,PDFName} from 'pdf-lib';
 import {openPdfium,NATIVE_PDFIUM_LIBRARY} from '../../../../scripts/pdf-inplace/nativePdfium';
 import {exportPdf} from '../exportPdf';
 import {overlay} from './fixtures.test-support';
+import {applyRetypesets} from './retypeset';
+import type {ContentTextOutcome} from './outcomes';
 
 // Failure list (GSA Section 508 reports, 2026-11 corpus):
 // 1. A heading set with tightening TJ kerning (Word/PowerPoint output) is
@@ -43,7 +45,7 @@ async function fixture(scene:'table'|'panel'){
  return doc.save();
 }
 
-async function exportEdit(text:string,scene:'table'|'panel'='table'){
+async function exportEdit(text:string,scene:'table'|'panel'='table',route:'export'|'retypeset'='export'){
  const source=await fixture(scene);
  const native=existsSync(NATIVE_PDFIUM_LIBRARY)?openPdfium(NATIVE_PDFIUM_LIBRARY):undefined;
  // Kerned extent: 15 gaps tightened by kern/1000 em each.
@@ -52,6 +54,15 @@ async function exportEdit(text:string,scene:'table'|'panel'='table'){
  const edit=overlay({fontFamily:'sans',fontSize:size,originalText:heading,text,rect,coverRects:[rect],sourceBaselinesPt:[y0]});
  const model={pages:[{id:'p',sourceIndex:0,widthPt:400,heightPt:300,rotation:0 as const}],overlays:[edit]};
  try{
+  // A width-neutral swap can stay in place. Exercise the paragraph
+  // writer explicitly as well, with the identical kerned source and edit.
+  if(route==='retypeset'){
+   const doc=await PDFDocument.load(source);
+   const outcomes=new Map<string,ContentTextOutcome>();
+   await applyRetypesets(doc.getPage(0),[edit],outcomes,new Set(),{loadFont});
+   const glyphs=native?.inspectPage(await doc.save(),0,true).glyphs;
+   return {outcome:outcomes.get(edit.id),glyphs};
+  }
   const saved=await exportPdf(source,model,{mode:'flatten',inPlaceFallback:{loadFont}});
   const glyphs=native?.inspectPage(saved.bytes,0,true).glyphs;
   return {outcome:saved.contentTextOutcomes?.[0],glyphs};
@@ -60,16 +71,23 @@ async function exportEdit(text:string,scene:'table'|'panel'='table'){
 type Glyph=NonNullable<Awaited<ReturnType<typeof exportEdit>>['glyphs']>[number];
 const meets=(a:Glyph,b:Glyph)=>a.inkBox[0]<b.inkBox[2]&&b.inkBox[0]<a.inkBox[2]&&a.inkBox[1]<b.inkBox[3]&&b.inkBox[1]<a.inkBox[3];
 
-test('a same-width edit to a kerned heading stays on its line',async()=>{
- const {outcome}=await exportEdit('rPogram Maturity');
+test('a same-width edit to a kerned heading stays on its line when retypeset',async()=>{
+ const {outcome}=await exportEdit('rPogram Maturity','table','retypeset');
  expect(outcome?.mode).toBe('retypeset');
  expect(outcome?.retypeset).toMatchObject({lineCount:1,overflowInkOverlap:false});
 });
 
-nativeTest('the same-width heading edit paints nothing over the subtitle',async()=>{
- const {glyphs}=await exportEdit('rPogram Maturity');
+test('a width-neutral heading swap preserves the original kerned line in place',async()=>{
+ const {outcome}=await exportEdit('rPogram Maturity');
+ expect(outcome).toMatchObject({mode:'in-place',fidelity:'exact'});
+});
+
+for(const route of ['export','retypeset'] as const)
+nativeTest(`the same-width heading edit paints nothing over the subtitle (${route})`,async()=>{
+ const {glyphs}=await exportEdit('rPogram Maturity','table',route);
  const title=glyphs!.filter(g=>Math.abs(g.fontSize-size)<.1&&g.text.trim()),below=glyphs!.filter(g=>Math.abs(g.fontSize-18)<.1&&g.text.trim());
  expect(title.map(g=>g.text).join('')).toBe('rPogramMaturity');
+ expect(below.map(g=>g.text).join('')).toBe(subtitle.replaceAll(' ',''));
  expect(new Set(title.map(g=>Math.round(g.origin[1]*100)/100))).toEqual(new Set([y0]));
  expect(title.filter(t=>below.some(b=>meets(t,b))).map(g=>g.text)).toEqual([]);
 });
