@@ -24,11 +24,13 @@ pub(super) unsafe fn insert_codes(
     if object.is_null() {
         return object;
     }
+    // Position the empty object. Transforming a filled row makes PDFium
+    // calculate the positions of all its characters a second time.
+    lib.FPDFPageObj_Transform(object, 1.0, 0.0, 0.0, 1.0, 0.0, y);
     if lib.FPDFText_SetCharcodes(object, codes.as_ptr(), codes.len() as _) == 0 {
         lib.FPDFPageObj_Destroy(object);
         return std::ptr::null_mut();
     }
-    lib.FPDFPageObj_Transform(object, 1.0, 0.0, 0.0, 1.0, 0.0, y);
     // Inserted, the object is the page's and closes with it; an insert
     // that fails frees it.
     if lib.FPDFPage_InsertObject(page, object) == 0 {

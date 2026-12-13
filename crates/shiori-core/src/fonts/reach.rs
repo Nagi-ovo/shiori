@@ -68,6 +68,10 @@ pub(super) struct Reach {
     /// one asked about directly: only then is `beyond` all it maps past the
     /// probe.
     pub(super) established: bool,
+    /// Advances in 1/1000 em and outline hashes measured while checking this
+    /// dictionary. Keep just the values until its id is complete, never
+    /// PDFium glyph handles or measurements from another dictionary.
+    pub(super) answers: HashMap<u32, (i32, u64)>,
 }
 
 /// A mapped character and, only when its Unicode cannot identify its
@@ -123,14 +127,16 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
             beyond: Vec::new(),
             unverified: None,
             established: false,
+            answers: HashMap::new(),
         };
     };
     let none = answer(lib, font, UNMAPPED);
-    let mut maps_back = HashMap::new();
+    let mut answers = HashMap::new();
     let mut maps = |unicode: u32| {
-        *maps_back
+        let drawn = answers
             .entry(unicode)
-            .or_insert_with(|| answer(lib, font, unicode) != none)
+            .or_insert_with(|| answer(lib, font, unicode));
+        *drawn != none
     };
     let decomposed: Vec<u32> = DECOMPOSED
         .iter()
@@ -186,6 +192,7 @@ pub(super) unsafe fn reach(lib: &Lib, document: FPDF_DOCUMENT, font: FPDF_FONT) 
     beyond.dedup();
     Reach {
         beyond,
+        answers,
         established: read_alone && !unmapped_any,
         unverified: unverified.map(|hash| hash.0),
     }

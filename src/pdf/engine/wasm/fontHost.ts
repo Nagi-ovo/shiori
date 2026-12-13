@@ -88,11 +88,12 @@ export function createFontHost(pdfium: PdfiumFontApi): Parameters<typeof bindPdf
         pdfium.HEAPU32.set(codes, ptr / 4);
         const object = pdfium._FPDFPageObj_CreateTextObj(document, font, size);
         if (!object) return 0;
+        // Place the empty row so PDFium only measures the characters once.
+        pdfium._FPDFPageObj_Transform(object, 1, 0, 0, 1, 0, y);
         if (!pdfium._FPDFText_SetCharcodes(object, ptr, codes.length)) {
           pdfium._FPDFPageObj_Destroy(object);
           return 0;
         }
-        pdfium._FPDFPageObj_Transform(object, 1, 0, 0, 1, 0, y);
         // InsertObject takes ownership even on failure (fpdf_edit.h).
         return pdfium._FPDFPage_InsertObject(page, object) ? object : 0;
       } finally {

@@ -20,7 +20,6 @@
 use pdfium_render::prelude::FPDF_FONT;
 
 use super::probe;
-
 use super::reach::Reach;
 use super::GLYPH_PATH_SCALE;
 use crate::Lib;
@@ -118,7 +117,11 @@ pub(crate) unsafe fn font_identity(
     }
     let none = answer(lib, font, UNMAPPED);
     for &unicode in &reach.beyond {
-        let (advance, shape) = answer(lib, font, unicode);
+        let (advance, shape) = reach
+            .answers
+            .get(&unicode)
+            .copied()
+            .unwrap_or_else(|| answer(lib, font, unicode));
         if (advance, shape) != none {
             hash.int(unicode as i32);
             hash.int(advance);
