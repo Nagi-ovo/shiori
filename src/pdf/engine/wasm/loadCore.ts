@@ -46,6 +46,8 @@ type PdfiumModule = Record<string, unknown> & {
   removeFunction(index: number): void;
   _free(ptr: number): void;
   _FPDF_SaveAsCopy(doc: number, writer: number, flags: number): number;
+  _FPDFFont_GetFontData(font: number, buffer: number, length: number, outLength: number): number;
+  _FPDFText_LoadFont(doc: number, buffer: number, size: number, fontType: number, cid: number): number;
   _FPDF_GetSecurityHandlerRevision(doc: number): number;
   _FPDF_GetDocPermissions(doc: number): number;
   _FPDF_GetDocUserPermissions(doc: number): number;
@@ -92,7 +94,33 @@ export async function loadWasmCore(assets: WasmCoreAssets): Promise<WasmCore> {
   if (!core.initialize_pdfium_render(pdfium, coreExports, false)) {
     throw new Error("PDFium's module is missing what pdfium-render needs");
   }
-  core.bindPdfium();
+  core.bindPdfium({
+    // For a size query pdfium-render 0.9.4 would copy the entire font
+    // to address zero in the core. Only the length should cross heaps.
+    fontDataSize(font) {
+      const ptr = pdfium._malloc(4);
+      if (!ptr) return 0;
+      try {
+        if (!pdfium._FPDFFont_GetFontData(font, 0, 0, ptr)) return 0;
+        return new DataView(pdfium.HEAPU8.buffer).getUint32(ptr, true);
+      } finally {
+        pdfium._free(ptr);
+      }
+    },
+    // pdfium-render's LoadFont takes a view of the core's bytes before
+    // allocating a second copy there. Growing that heap detaches the view.
+    // Allocate only in PDFium, which copies the data into the loaded font.
+    loadFont(doc, program, fontType, cid) {
+      const ptr = pdfium._malloc(program.byteLength);
+      if (!ptr) return 0;
+      try {
+        pdfium.HEAPU8.set(program, ptr);
+        return pdfium._FPDFText_LoadFont(doc, ptr, program.byteLength, fontType, cid);
+      } finally {
+        pdfium._free(ptr);
+      }
+    },
+  });
   return {
     ...core,
     decryptedCopy: (doc) => decryptedCopy(pdfium, doc.pdfiumHandle()),

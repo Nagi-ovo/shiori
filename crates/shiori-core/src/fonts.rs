@@ -185,14 +185,44 @@ fn json_string(text: &str) -> String {
     out
 }
 
+/// Transfers that must stay in PDFium's heap on wasm. The host uses the
+/// same Emscripten module as pdfium-render, for the lifetime of the worker.
+#[cfg(target_arch = "wasm32")]
+pub trait WasmFontHost {
+    fn font_data_size(&self, font: usize) -> usize;
+    fn load_font(&self, document: usize, program: &[u8], font_type: i32, cid: i32) -> usize;
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static FONT_HOST: std::cell::OnceCell<Box<dyn WasmFontHost>> = const { std::cell::OnceCell::new() };
+}
+
+#[cfg(target_arch = "wasm32")]
+impl crate::Core {
+    /// Install the worker's font transfers when binding PDFium.
+    pub fn bind_font_host(&self, host: impl WasmFontHost + 'static) {
+        FONT_HOST.with(|slot| {
+            slot.get_or_init(|| Box::new(host));
+        });
+    }
+}
+
 /// The program a font embeds, as the file stores it (decoded), or None for
 /// a font the file does not embed.
 pub(crate) unsafe fn font_program(lib: &Lib, font: FPDF_FONT) -> Option<Vec<u8>> {
     if lib.FPDFFont_GetIsEmbedded(font) != 1 {
         return None;
     }
-    let mut size = 0;
-    lib.FPDFFont_GetFontData(font, std::ptr::null_mut(), 0, &mut size);
+    #[cfg(target_arch = "wasm32")]
+    let mut size =
+        FONT_HOST.with(|slot| slot.get().map(|host| host.font_data_size(font as usize)))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut size = {
+        let mut size = 0;
+        lib.FPDFFont_GetFontData(font, std::ptr::null_mut(), 0, &mut size);
+        size
+    };
     if size == 0 {
         return None;
     }

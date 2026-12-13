@@ -44,12 +44,20 @@ pub(crate) unsafe fn draws_alike(
     program: &[u8],
     beyond: &[u32],
 ) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
     let Ok(size) = u32::try_from(program.len()) else {
         return false;
     };
     // A blank document loaded, not created: `with_blank_document` says why.
     with_blank_document(lib, |doc| {
+        #[cfg(not(target_arch = "wasm32"))]
         let own = lib.FPDFText_LoadFont(doc, program.as_ptr(), size, FPDF_FONT_TRUETYPE, 1);
+        #[cfg(target_arch = "wasm32")]
+        let own = super::FONT_HOST.with(|slot| {
+            slot.get().map_or(std::ptr::null_mut(), |host| {
+                host.load_font(doc as usize, program, FPDF_FONT_TRUETYPE, 1) as FPDF_FONT
+            })
+        });
         let alike = !own.is_null() && same_glyphs(lib, font, own, beyond);
         if !own.is_null() {
             lib.FPDFFont_Close(own);

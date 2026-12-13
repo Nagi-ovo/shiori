@@ -40,6 +40,41 @@ beforeAll(async () => {
 });
 
 describe("shiori-core in wasm", () => {
+  test("reads text and the full embedded CJK font before opening another document", async () => {
+    // A complete cmap exercises loading the program for comparison while
+    // the document and its mapping still occupy the worker's heap.
+    const program = readFileSync(join(ROOT, "src/assets/fonts/NotoSansSC-Regular.otf"));
+    const pdf = await PDFDocument.create();
+    pdf.registerFontkit(fontkit);
+    const font = await pdf.embedFont(program);
+    pdf.addPage([300, 200]).drawText("大海", { x: 50, y: 100, size: 20, font });
+    const bytes = await pdf.save();
+
+    const doc = wasm.CoreDocument.open(bytes, undefined);
+    try {
+      const first: unknown = JSON.parse(doc.pageText(0));
+      const [embedded] = decodeEmbeddedFonts(doc.embeddedFonts(0));
+      if (!embedded?.id) throw new Error("Missing embedded font");
+      expect(program.equals(embedded.data)).toBe(true);
+      expect(first).toMatchObject({
+        glyphs: [{ text: "大", fontId: embedded.id }, { text: "海", fontId: embedded.id }],
+      });
+      const again: unknown = JSON.parse(doc.pageText(0));
+      expect(again).toEqual(first);
+      expect(doc.render(0, 0, 1, 0, 0, 300, 200, false).some((value) => value < 128)).toBe(true);
+    } finally {
+      doc.free();
+    }
+
+    const next = wasm.CoreDocument.open(FIXTURE, undefined);
+    try {
+      const text: unknown = JSON.parse(next.pageText(0));
+      expect(text).toMatchObject({ glyphs: Array.from("Shiori", (letter) => ({ text: letter })) });
+    } finally {
+      next.free();
+    }
+  }, 120_000);
+
   test("reads every page as the native core does", () => {
     const fromWasm = wasm.CoreDocument.open(FIXTURE, undefined);
     const native = openCoreDocument(FIXTURE);

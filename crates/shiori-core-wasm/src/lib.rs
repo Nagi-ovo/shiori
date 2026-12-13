@@ -120,10 +120,42 @@ fn outline(items: Vec<OutlineItem>) -> Vec<Outline> {
         .collect()
 }
 
-/// Checks that PDFium was handed over and initialises it; open calls it too.
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "{
+        fontDataSize(font: number): number;
+        loadFont(document: number, program: Uint8Array, fontType: number, cid: number): number;
+    }")]
+    pub type FontHost;
+
+    #[wasm_bindgen(method, js_name = fontDataSize)]
+    fn data_size(this: &FontHost, font: usize) -> usize;
+
+    #[wasm_bindgen(method, js_name = loadFont)]
+    fn load_program(
+        this: &FontHost,
+        document: usize,
+        program: &[u8],
+        font_type: i32,
+        cid: i32,
+    ) -> usize;
+}
+
+impl shiori_core::WasmFontHost for FontHost {
+    fn font_data_size(&self, font: usize) -> usize {
+        self.data_size(font)
+    }
+
+    fn load_font(&self, document: usize, program: &[u8], font_type: i32, cid: i32) -> usize {
+        self.load_program(document, program, font_type, cid)
+    }
+}
+
+/// Initialise PDFium and bind the worker's font transfers.
 #[wasm_bindgen(js_name = bindPdfium)]
-pub fn bind_pdfium() -> Result<(), JsValue> {
-    core().map(|_| ())
+pub fn bind_pdfium(host: FontHost) -> Result<(), JsValue> {
+    core()?.bind_font_host(host);
+    Ok(())
 }
 
 #[wasm_bindgen]
