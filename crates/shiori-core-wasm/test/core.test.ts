@@ -21,12 +21,22 @@ let pdfiumMemory: WebAssembly.Memory | undefined;
 
 beforeAll(async () => {
   const instantiate = WebAssembly.instantiate;
-  WebAssembly.instantiate = (async (...args: Parameters<typeof instantiate>) => {
-    const result = await instantiate(...args);
-    const { exports } = result instanceof WebAssembly.Instance ? result : result.instance;
-    if ("FPDF_LoadMemDocument64" in exports && exports.memory instanceof WebAssembly.Memory) pdfiumMemory = exports.memory;
-    return result;
-  }) as typeof instantiate;
+  // Preserve both overloads. Bytes return an instance and module together,
+  // while an already compiled module returns the instance directly.
+  WebAssembly.instantiate = new Proxy(instantiate, {
+    async apply(target, receiver: unknown, args: unknown[]) {
+      const result: unknown = await Reflect.apply(target, receiver, args);
+      const instance = result && typeof result === "object" && "instance" in result
+        ? result.instance : result;
+      if (instance instanceof WebAssembly.Instance) {
+        const { exports } = instance;
+        if ("FPDF_LoadMemDocument64" in exports && exports.memory instanceof WebAssembly.Memory) {
+          pdfiumMemory = exports.memory;
+        }
+      }
+      return result;
+    },
+  });
   try {
     wasm = await loadWasmCore({
       pdfium: readFileSync(join(GENERATED, "pdfium.wasm")),
@@ -132,7 +142,9 @@ describe("shiori-core in wasm", () => {
     const native = openCoreDocument(bytes);
     try {
       for (const scale of [1, 2.5]) {
-        const args = [0, 0, scale, 0, 0, Math.floor(240 * scale), Math.floor(160 * scale)] as const;
+        const args: Parameters<typeof fromWasm.render> = [
+          0, 0, scale, 0, 0, Math.floor(240 * scale), Math.floor(160 * scale), false,
+        ];
         expect(Buffer.from(fromWasm.render(...args)).equals(Buffer.from(native.render(...args)))).toBe(true);
       }
     } finally {
@@ -156,7 +168,7 @@ describe("shiori-core in wasm", () => {
     page.node.set(PDFName.of("Contents"), ctx.register(ctx.stream(`BT /F1 40 Tf 20 40 Td <${hex}> Tj ET`)));
     const doc = wasm.CoreDocument.open(await pdf.save(), undefined);
     try {
-      const rgba = doc.render(0, 0, 1, 0, 0, 300, 120);
+      const rgba = doc.render(0, 0, 1, 0, 0, 300, 120, false);
       let ink = 0;
       for (let i = 0; i < rgba.length; i += 4) if (rgba[i]! < 128) ink += 1;
       // Four 40 pt characters; without the font folder PDFium draws none.
