@@ -87,7 +87,8 @@ export function drawText(
 ): TextDrawLoss {
   if (!o.text) return NO_TEXT_LOSS;
   const font = pickFont(o.text, o.bold, Boolean(o.italic), fonts, o.fontFamily);
-  const pathFont = pickPathFont(o.text, fonts, o.fontFamily);
+  const pathFont = (o.type === "contentText" ? fonts.editPathFonts?.get(o) : null)
+    ?? pickPathFont(o.text, fonts, o.fontFamily);
   const color = hexToRgb(o.color);
   const isContentEdit = o.type === "contentText";
   const textRect = o.type === "callout"

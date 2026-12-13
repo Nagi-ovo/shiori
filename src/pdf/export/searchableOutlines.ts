@@ -20,6 +20,9 @@ function glyphLabel(face: Font, glyph: Glyph, chars: string[], start: number) {
   const first = chars[start];
   if (!first || !glyph.id) return null;
   if (glyph.id === face.glyphForCodePoint(first.codePointAt(0)!).id) return first;
+  // Noto KR substitutes a wider blank between Hangul words. Keep its
+  // shaped advance without labeling any visible alternate as a space.
+  if (first === " " && !glyphPathOperators(glyph.path, 0, 0, 1, 0).length) return first;
   for (let length = 2; length <= 4 && start + length <= chars.length; length++) {
     const label = chars.slice(start, start + length).join("");
     if (!/^[a-z]+$/i.test(label)) return null;
