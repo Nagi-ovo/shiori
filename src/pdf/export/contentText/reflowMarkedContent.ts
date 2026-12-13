@@ -3,6 +3,7 @@ import {codes} from '../contentStreamEdit/runEncoding';
 import type {ResolvedRunFont} from '../contentStreamEdit/replaceRun';
 import type {ReflowRecipe} from './reflowTypes';
 import {ReflowTraceError,type traceReflowSource} from './reflowTrace';
+import {reflowShowOwners} from './reflowShows';
 import {homeOp} from './reflowEmit';
 
 type Trace=ReturnType<typeof traceReflowSource>;
@@ -22,7 +23,16 @@ export function expectedMarkedCodes(glyphs:readonly GlyphPlacement[],trace:Trace
  const base=state(trace,first),membership=JSON.stringify(base.mcids??[]);
  if(removed.some((g,i)=>JSON.stringify(state(trace,g).mcids??[])!==membership||state(trace,g).scopeKey!==base.scopeKey||
   i>0&&owned.indexOf(g)!==owned.indexOf(removed[i-1]!)+1))throw new ReflowTraceError('replacement crosses marked-content boundary');
- if(replacement.some(t=>homeOp(t)!==first.opIndex))throw new ReflowTraceError('replacement home differs from its source MCID slot');
+ // Even within one MCID the fill can change. Reconstruct ownership from
+ // the original code labels, independently of the recipe's home operators.
+ const labels=removed.map(g=>{
+  const text=fonts.find(f=>f.resourceName===g.fontName)?.unicodeByCode.get(g.code);
+  if(!text)throw new ReflowTraceError('missing source label for replacement');
+  return text;
+ });
+ const owners=reflowShowOwners(labels,replacement.map(t=>t.unicode));
+ if(replacement.some((t,i)=>homeOp(t)!==removed[owners[i]!]!.opIndex))
+  throw new ReflowTraceError('replacement home differs from its source paint slot');
  const out:Codes=new Map(),deleted=new Set(removed.map(glyphKey));
  for(const g of glyphs){
   if(g===first)for(const t of replacement){

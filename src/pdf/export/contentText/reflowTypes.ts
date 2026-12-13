@@ -27,7 +27,7 @@ export type ContentTextEnvironment=RunEnvironment&ReflowOptions;
 export type ReflowCodeCluster=MeasuredCluster&{
  code:Uint8Array;fontResource:string;fontObject:string;
  source?:SourceAddress;glyph?:GlyphIdentity;
- /** Replacement clusters inherit the first replaced glyph's operator slot. */
+ /** The original text show whose graphics state paints this replacement. */
  homeOp?:number;
  /** Original per-show metrics; replacements inherit their addressed show. */
  metrics?:Pick<TextTrace,'size'|'tc'|'tw'>;
