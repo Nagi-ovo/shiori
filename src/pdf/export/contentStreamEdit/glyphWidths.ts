@@ -32,8 +32,10 @@ export type ContentFontInfo = {
   // glyph hit-box. Defaults are the project's usual 0.8/-0.2 estimate.
   ascentEm: number;
   descentEm: number;
-  // Proved Type3 stencils can have a much shorter span than the whole face.
-  stencilExtent?: (code: number) => { ascentEm: number; descentEm: number } | undefined;
+  // A proved stencil's ink can extend past its horizontal advance.
+  stencilExtent?: (code: number) => {
+    leftEm: number; rightEm: number; ascentEm: number; descentEm: number;
+  } | undefined;
   // Word spacing (Tw) applies only to single-byte code 32 (PDF 32000
   // §9.3.3) — never to 2-byte codes.
   appliesWordSpacing: boolean;

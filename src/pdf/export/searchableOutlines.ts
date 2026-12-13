@@ -11,7 +11,7 @@ import {
 import { allowsSubsetEmbedding, fontOs2 } from "./fonts/fontPermissions";
 import { glyphPathOperators, pathTextRuns, SYNTHETIC_ITALIC_SHEAR, type PathTextFont } from "./vectorText";
 
-type Cell = { char: string; glyph: Glyph; width: number; box: number[] };
+type Cell = { char: string; glyph: Glyph; bold: boolean; width: number; box: number[] };
 
 // Fontkit caches glyphs by id. Its codePoints can describe a previous use
 // (e.g. ﬁ instead of fi), so match against the actual input. Only group
@@ -34,11 +34,13 @@ function glyphLabel(face: Font, glyph: Glyph, chars: string[], start: number) {
 
 // Prove every label and position before adding anything to the page.
 // Marks and complex shaping keep their original positioned path rendering.
-function outlineCells(font: PathTextFont, text: string): Cell[] | null {
+function outlineCells(font: PathTextFont, text: string, shear: number): Cell[] | null {
   const cells: Cell[] = [];
   for (const run of pathTextRuns(font, text)) {
     const face = run.font;
-    if (face.unitsPerEm !== 1000 || !allowsSubsetEmbedding(fontOs2(face))) return null;
+    const style = fontOs2(face);
+    if (face.unitsPerEm !== 1000 || !allowsSubsetEmbedding(style)) return null;
+    const bold = (style?.usWeightClass ?? 0) >= 600 || !!style?.fsSelection?.bold;
     const chars = Array.from(run.text);
     const { glyphs, positions, direction } = face.layout(run.text);
     if (direction === "rtl") return null;
@@ -50,12 +52,15 @@ function outlineCells(font: PathTextFont, text: string): Cell[] | null {
       const { xAdvance: width, xOffset, yOffset, yAdvance } = positions[i]!;
       if (xOffset || yOffset || yAdvance || !Number.isInteger(width) || width <= 0) return null;
       const { minX, minY, maxX, maxY } = glyph.path.cbox;
-      let box = [Math.floor(minX), Math.floor(minY), Math.ceil(maxX), Math.ceil(maxY)];
+      let box = [
+        Math.floor(minX + minY * shear), Math.floor(minY),
+        Math.ceil(maxX + maxY * shear), Math.ceil(maxY),
+      ];
       if (!box.every(Number.isFinite)) {
         if (!/^\s$/u.test(char)) return null;
         box = [0, 0, 0, 0];
       }
-      cells.push({ char, glyph, width, box });
+      cells.push({ char, glyph, width, box, bold });
     }
     if (start !== chars.length) return null;
   }
@@ -64,7 +69,7 @@ function outlineCells(font: PathTextFont, text: string): Cell[] | null {
 
 const hex = (n: number) => n.toString(16).padStart(2, "0");
 
-function stencilRun(page: PDFPage, cells: Cell[]) {
+function stencilRun(page: PDFPage, cells: Cell[], shear: number) {
   const ctx = page.doc.context;
   const stream = (program: string) => ctx.register(ctx.flateStream(program));
   const procs: Record<string, PDFRef> = {};
@@ -81,7 +86,7 @@ function stencilRun(page: PDFPage, cells: Cell[]) {
       code = hex(33 + codes.size);
       codes.set(key, code);
       widths.push(width);
-      const path = glyphPathOperators(glyph.path, 0, 0, 1, 0);
+      const path = glyphPathOperators(glyph.path, 0, 0, 1, shear);
       const body = path.length ? [...path, fill()].join("\n") : "";
       procs["g" + code] = stream(`${width} 0 ${box.join(" ")} d1\n${body}\n`);
       for (let j = 0; j < 4; j++) {
@@ -109,7 +114,9 @@ endcmap
 CMapName currentdict /CMap defineresource pop
 end
 end`);
+  const style = (cells[0]!.bold ? "Bold" : "") + (shear ? "Italic" : "");
   const font = ctx.register(ctx.obj({
+    BaseFont: "ShioriOutline-" + (style || "Regular"),
     Type: "Font", Subtype: "Type3", FontBBox: bounds, FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
     Encoding: { Type: "Encoding", Differences: [33, ...Object.keys(procs)] },
     FirstChar: 33, LastChar: 32 + codes.size, Widths: widths,
@@ -122,18 +129,29 @@ export function drawSearchableOutlines(
   page: PDFPage, font: PathTextFont, line: string, x: number, y: number,
   size: number, color: RGB, italic: boolean,
 ): boolean {
-  const cells = outlineCells(font, line);
+  // Slant the outline itself. A sheared text matrix makes a reader
+  // interpreting its vertical axis as the font size enlarge each re-edit.
+  const shear = italic ? SYNTHETIC_ITALIC_SHEAR : 0;
+  const cells = outlineCells(font, line, shear);
   if (!cells?.length) return false;
+  // Let the next selection cover the final slant. The earlier advances
+  // position the following glyphs, including word spaces, so keep them.
+  const last = cells.at(-1)!;
+  if (shear) last.width = Math.max(last.width, last.box[2]!);
   const operators = [
     pushGraphicsState(), beginText(), setFillingColor(color),
     setCharacterSpacing(0), setWordSpacing(0), setCharacterSqueeze(100), setTextRise(0),
     setTextRenderingMode(TextRenderingMode.Fill),
-    setTextMatrix(1, 0, italic ? SYNTHETIC_ITALIC_SHEAR : 0, 1, x, y),
+    setTextMatrix(1, 0, 0, 1, x, y),
   ];
-  // Each bfchar block permits 100 mappings. Switching fonts preserves the pen.
-  for (let i = 0; i < cells.length; i += 100) {
-    const run = stencilRun(page, cells.slice(i, i + 100));
+  // Each bfchar block permits 100 mappings. Keep each actual face weight
+  // distinct if a fallback supplied only a regular face for a bold edit.
+  for (let i = 0; i < cells.length;) {
+    let end = i + 1;
+    while (end < cells.length && end - i < 100 && cells[end]!.bold === cells[i]!.bold) end++;
+    const run = stencilRun(page, cells.slice(i, end), shear);
     operators.push(setFontAndSize(run.name, size), showText(PDFHexString.of(run.encoded)));
+    i = end;
   }
   page.pushOperators(...operators, endText(), popGraphicsState());
   return true;

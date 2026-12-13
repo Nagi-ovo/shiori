@@ -5,9 +5,9 @@ import type { ContentFontInfo } from "./glyphWidths";
 import { runToUnicode } from "./runToUnicode";
 import { verticalWritingReason } from "./verticalWriting";
 
-// A Type3 glyph can paint arbitrary page content. Permit removal only when
-// its entire advance box is covered and the procedure is a proved stencil
-// inside that box. This does not grant permission to encode replacements.
+// A Type3 glyph can paint arbitrary page content. Require a proved stencil
+// and a cover of both its advance and all of its ink. This does not grant
+// permission to encode replacements.
 export function type3RemovalInfo(font: PDFDict): ContentFontInfo | null {
   if (font.lookup(PDFName.of("Subtype")) !== PDFName.of("Type3") || verticalWritingReason(font)) return null;
   // The path proof works in glyph coordinates. A stream matrix changes them.
@@ -26,7 +26,9 @@ export function type3RemovalInfo(font: PDFDict): ContentFontInfo | null {
   if (!labels) return null;
   const descentEm = Math.min(0, box[1]! / 1000);
   const ascentEm = Math.max(0, box[3]! / 1000);
-  type Metrics = { width: number; ascentEm: number; descentEm: number };
+  type Metrics = {
+    width: number; leftEm: number; rightEm: number; ascentEm: number; descentEm: number;
+  };
   const metrics = new Map<number, Metrics | undefined>();
   const measure = (code: number): Metrics | undefined => {
     if (!labels.has(code)) return;
@@ -34,10 +36,14 @@ export function type3RemovalInfo(font: PDFDict): ContentFontInfo | null {
     if (!result.ok) return;
     const { widthGlyph: width, inkBounds } = result.proof;
     if (!Number.isInteger(width) || width <= 0) return;
-    if (!inkBounds) return { width, ascentEm, descentEm };
+    if (!inkBounds) return { width, leftEm: 0, rightEm: width / 1000, ascentEm, descentEm };
     const { x, y, w, h } = inkBounds;
-    if (x < 0 || x + w > width / 1000 + 1e-9 || y < descentEm - 1e-9 || y + h > ascentEm + 1e-9) return;
-    return { width, ascentEm: Math.max(0, y + h), descentEm: Math.min(0, y) };
+    if (x < box[0]! / 1000 - 1e-9 || x + w > box[2]! / 1000 + 1e-9 ||
+        y < box[1]! / 1000 - 1e-9 || y + h > box[3]! / 1000 + 1e-9) return;
+    return {
+      width, leftEm: Math.min(0, x), rightEm: Math.max(width / 1000, x + w),
+      ascentEm: Math.max(0, y + h), descentEm: Math.min(0, y),
+    };
   };
   const stencilExtent = (code: number) => {
     if (!metrics.has(code)) metrics.set(code, measure(code));

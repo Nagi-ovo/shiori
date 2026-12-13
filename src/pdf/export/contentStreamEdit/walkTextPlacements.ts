@@ -207,12 +207,16 @@ export function walkTextPlacements(
       );
       const vertical = font.vertical?.(code);
       const vx = (vertical?.vx ?? 0) / 1000, vy = (vertical?.vy ?? 0) / 1000;
-      const { ascentEm, descentEm } = font.stencilExtent?.(code) ?? font;
+      // Check coverage against all the paint, including an italic overhang.
+      // Only the advance moves the pen or contributes to TJ compensation.
+      const stencil = font.stencilExtent?.(code);
+      const { ascentEm, descentEm } = stencil ?? font;
+      const left = (stencil?.leftEm ?? 0) - vx, right = (stencil?.rightEm ?? w0Em) - vx;
       const quad: [Point, Point, Point, Point] = [
-        apply(trm, { x: -vx, y: descentEm-vy }),
-        apply(trm, { x: w0Em-vx, y: descentEm-vy }),
-        apply(trm, { x: w0Em-vx, y: ascentEm-vy }),
-        apply(trm, { x: -vx, y: ascentEm-vy }),
+        apply(trm, { x: left, y: descentEm-vy }),
+        apply(trm, { x: right, y: descentEm-vy }),
+        apply(trm, { x: right, y: ascentEm-vy }),
+        apply(trm, { x: left, y: ascentEm-vy }),
       ];
       const coreTopEm = Math.min(CORE_TOP_EM, ascentEm);
       const coreQuad: [Point, Point, Point, Point] = vertical ? [
