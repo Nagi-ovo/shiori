@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { WINDOW_LAYERS } from "../../design/tokens";
 import { safeUnlisten } from "../../platform/ipc";
 import {
   WINDOW_CAPTION_HEIGHT,
@@ -11,7 +12,7 @@ import {
  * Minimize / maximize / close for the undecorated Windows window. Pinned to
  * the top-right corner over every screen, the way macOS floats its traffic
  * lights top-left; each screen keeps WINDOW_CAPTION_WIDTH clear. Sits above
- * modal backdrops (z 40) so the window can still be closed with a dialog
+ * modal backdrops so the window can still be closed with a dialog
  * open, as on macOS. Out of the tab order like native caption buttons;
  * keyboard users have Alt+F4 and Win+arrows.
  */
@@ -62,7 +63,7 @@ export function WindowCaption({
         position: "fixed",
         top: 0,
         right: 0,
-        zIndex: 45,
+        zIndex: WINDOW_LAYERS.caption,
         display: "flex",
         height: WINDOW_CAPTION_HEIGHT,
       }}

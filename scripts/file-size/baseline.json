@@ -35,7 +35,7 @@
   "src/editor/components/overlays/OverlayDom.render.test.tsx": 28028,
   "src/editor/components/overlays/OverlayDom.tsx": 61395,
   "src/editor/components/textHighlightGeometry.ts": 51726,
-  "src/editor/components/ui.tsx": 43652,
+  "src/editor/components/ui.tsx": 43575,
   "src/editor/quotes.ts": 21089,
   "src/editor/store/store.test.ts": 57704,
   "src/editor/store/store.ts": 65119,

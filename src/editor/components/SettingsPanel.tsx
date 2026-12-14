@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { T } from "../../design/tokens";
+import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { COLOR_MODE_OPTIONS, THEME_OPTIONS } from "../../design/theme";
 import { PDF_PAPER_TONE_OPTIONS } from "../../design/pdfPaperTone";
 import { Ic } from "./icons";
@@ -162,7 +162,7 @@ function SettingsPanelView({
         background: "rgba(26,24,21,0.32)",
         backdropFilter: "blur(3px)",
         WebkitBackdropFilter: "blur(3px)",
-        zIndex: 30,
+        zIndex: WINDOW_LAYERS.settings,
         display: "flex",
         justifyContent: "flex-end",
       }}

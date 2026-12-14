@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { T } from "../../design/tokens";
+import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useEscapeClose } from "./useEscapeClose";
@@ -1240,9 +1240,7 @@ export function Modal({
   const backdropRef = useRef<HTMLDivElement | null>(null);
   useEscapeClose(!closeDisabled, onClose);
   useFocusTrap(panelRef, true);
-  // The focus trap only intercepts Tab. Everything outside the backdrop is
-  // marked inert so the browse cursor, touch swipe and find-in-page cannot
-  // wander behind the dialog either.
+  // Also keep screen readers, touch swipes and find-in-page inside the dialog.
   useInertBackground(backdropRef, true);
   useEffect(() => {
     const restoreFocus = restoreFocusRef.current;
@@ -1285,7 +1283,7 @@ export function Modal({
         background: "rgba(26,24,21,0.42)",
         backdropFilter: "blur(4px)",
         WebkitBackdropFilter: "blur(4px)",
-        zIndex: 40,
+        zIndex: WINDOW_LAYERS.dialog,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

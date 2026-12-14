@@ -19,6 +19,16 @@ export const SHIORI_BRAND = {
   onAccent: "#eef3f8",
 } as const;
 
+// Inert document tools can still paint over a dialog. Keep window surfaces
+// above the document and its popovers, including the recent-file tooltip
+// at 100. Settings can itself open a dialog. Captions and toasts stay live.
+export const WINDOW_LAYERS = Object.freeze({
+  settings: 110,
+  dialog: 120,
+  caption: 130,
+  toast: 140,
+});
+
 export const T = {
   paper: "var(--opx-paper)",
   cream: "var(--opx-cream)",
