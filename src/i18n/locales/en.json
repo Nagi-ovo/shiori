@@ -511,6 +511,7 @@
       "rect": "Drag to draw · release to commit",
       "note": "Select to place · double-click or double-tap to edit",
       "callout": "Select text or drag an area · then write the comment",
+      "fillForm": "Fill the highlighted fields · Tab moves to the next field · Other fields are read-only",
       "select": "Click an annotation or page image to edit · Shift-click to select annotations · ⌘+drag an annotation to duplicate it"
     },
     "align": {

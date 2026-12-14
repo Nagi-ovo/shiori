@@ -1,22 +1,31 @@
 import {
-  PDFArray, PDFDict, PDFHexString, PDFName, StandardFonts,
-  drawObject, popGraphicsState, pushGraphicsState, translate,
+  PDFArray, PDFDict, PDFHexString, PDFName, PDFStream, StandardFonts,
+  concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, translate,
   type PDFDocument, type PDFRef,
 } from "pdf-lib";
 import { lookup } from "../import/pdfjsValues";
 import type { FontSet } from "../export/exportFonts";
 import { observeAnnotationRemoval } from "../export/structureProjection";
+import { identity, transformedBox } from "../export/semantic/geometry";
+import { numberArray } from "../export/semantic/pdfValues";
 import { FormExportError, isFormEdits, type FormEdit } from "./model";
-import { readFormFields, type FieldWidget } from "./readFields";
+import { readFormFields, type FieldWidget, type TextWidget } from "./readFields";
+import type { ButtonWidget } from "./buttonFields";
 import { textAppearance } from "./textAppearance";
 
 const key = PDFName.of;
 
-type Change = {
-  field: PDFDict;
-  widgets: FieldWidget[];
-  edit: FormEdit;
-};
+type Change =
+  | { kind: "text"; field: PDFDict; widgets: TextWidget[]; value: string }
+  | { kind: "button"; field: PDFDict; widgets: ButtonWidget[]; value: PDFName };
+
+function buttonValue(edit: Exclude<FormEdit, { kind: "text" }>, widgets: ButtonWidget[]): PDFName {
+  if (widgets.some(widget => widget.control.kind !== edit.kind)) throw new FormExportError("invalid");
+  if (edit.kind === "checkbox" && !edit.value) return key("Off");
+  const selected = edit.kind === "checkbox" ? widgets[0] : widgets.find(w => w.marks.state === edit.value);
+  if (!selected) throw new FormExportError("invalid");
+  return selected.marks.onName;
+}
 
 function changes(input: {
   source: PDFDocument;
@@ -33,11 +42,19 @@ function changes(input: {
     if (!record) throw new FormExportError("invalid");
     const widgets = record.widgets.filter(widget => selected.has(widget.sourceIndex));
     if (!widgets.length) continue;
+    if (edit.kind !== "text") {
+      if (!widgets.every(widget => "marks" in widget)) throw new FormExportError("invalid");
+      result.push({ kind: "button", field: record.field, widgets, value: buttonValue(edit, widgets) });
+      continue;
+    }
+    if (!widgets.every((widget): widget is TextWidget => widget.control.kind === "text")) {
+      throw new FormExportError("invalid");
+    }
     for (const { control } of widgets) {
       if (edit.value.length > control.maxLength || edit.value.includes("\r") ||
           (!control.multiline && edit.value.includes("\n"))) throw new FormExportError("invalid");
     }
-    result.push({ edit, widgets, field: record.field });
+    result.push({ kind: "text", widgets, field: record.field, value: edit.value });
   }
   return result;
 }
@@ -54,17 +71,38 @@ function detachWidget(form: PDFDict, node: PDFDict) {
   if (parent && !children.size()) detachWidget(form, parent);
 }
 
+// A widget appearance paints its own Matrix first. Fit the transformed
+// bounding box, including a non-zero origin, to the widget's PDF rectangle.
+function buttonPlacement(widget: ButtonWidget, appearance: PDFRef) {
+  const { dict } = widget.dict.context.lookup(appearance, PDFStream);
+  const bbox = numberArray(dict.lookup(key("BBox")), 4);
+  const matrix = dict.has(key("Matrix")) ? numberArray(dict.lookup(key("Matrix")), 6) : identity;
+  const box = bbox && matrix && transformedBox(matrix, bbox);
+  if (!box?.w || !box.h) throw new FormExportError("invalid");
+  const { x, y, w, h } = widget.rect;
+  const sx = w / box.w;
+  const sy = h / box.h;
+  const tx = x - box.x * sx;
+  const ty = y - box.y * sy;
+  if (![sx, sy, tx, ty].every(Number.isFinite)) throw new FormExportError("invalid");
+  return concatTransformationMatrix(sx, 0, 0, sy, tx, ty);
+}
+
 function flattenWidget(input: {
   source: PDFDocument;
   form: PDFDict;
   widget: FieldWidget;
-  appearance: PDFRef;
+  appearance: PDFRef | null;
 }) {
   const { source, form, widget, appearance } = input;
   const page = source.getPage(widget.sourceIndex);
-  const { x, y } = widget.control.rect;
-  const name = page.node.newXObject("Field", appearance);
-  page.pushOperators(pushGraphicsState(), translate(x, y), drawObject(name), popGraphicsState());
+  if (appearance) {
+    const matrix = "marks" in widget
+      ? buttonPlacement(widget, appearance)
+      : translate(widget.rect.x, widget.rect.y);
+    const name = page.node.newXObject("Field", appearance);
+    page.pushOperators(pushGraphicsState(), matrix, drawObject(name), popGraphicsState());
+  }
   page.node.removeAnnot(widget.ref);
   detachWidget(form, widget.dict);
 }
@@ -97,11 +135,24 @@ export async function writeFields(input: {
   // streams and their references here must belong to the private source.
   const regular = await source.embedFont(StandardFonts.Helvetica);
   const bold = await source.embedFont(StandardFonts.HelveticaBold);
-  for (const { field, edit, widgets } of pending) {
-    field.set(key("V"), PDFHexString.fromText(edit.value.replace(/\n/g, "\r")));
+  for (const { kind, field, value, widgets } of pending) {
+    if (kind === "button") {
+      field.set(key("V"), value);
+      for (const widget of widgets) {
+        const selected = widget.marks.onName === value;
+        if (remove.has(widget.dict)) {
+          const appearance = selected ? widget.marks.on : widget.marks.off;
+          flattenWidget({ source, form, widget, appearance });
+        } else {
+          widget.dict.set(key("AS"), selected ? value : key("Off"));
+        }
+      }
+      continue;
+    }
+    field.set(key("V"), PDFHexString.fromText(value.replace(/\n/g, "\r")));
     for (const widget of widgets) {
       const font = widget.control.bold ? bold : regular;
-      const appearance = textAppearance({ widget, fonts, font, value: edit.value });
+      const appearance = textAppearance({ widget, fonts, font, value });
       if (remove.has(widget.dict)) {
         flattenWidget({ source, form, widget, appearance });
       } else {

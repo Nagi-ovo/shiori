@@ -79,7 +79,7 @@ type CurrentExport = {
 };
 
 function hasNonAsciiText(model: DocumentModel): boolean {
-  if (model.formEdits?.some(edit => hasNonAscii(edit.value))) return true;
+  if (model.formEdits?.some(edit => edit.kind === "text" && hasNonAscii(edit.value))) return true;
   return model.overlays.some(
     (overlay) =>
       (overlay.type === "text" ||

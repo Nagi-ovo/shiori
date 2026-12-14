@@ -54,6 +54,45 @@
   visibility: hidden;
 }
 
+.shioriFormField:is([type="checkbox"], [type="radio"]) {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  border: 1px solid #4b7098;
+  background: #edf4ff;
+  box-shadow: none;
+}
+
+.shioriFormField[type="checkbox"] {
+  border-radius: 12%;
+}
+
+.shioriFormField[type="radio"] {
+  border-radius: 50%;
+}
+
+.shioriFormField[type="checkbox"]:checked {
+  background: #195ab4;
+  border-color: #195ab4;
+}
+
+.shioriFormField[type="checkbox"]:checked::after {
+  content: "";
+  width: 75%;
+  height: 75%;
+  background: white;
+  clip-path: polygon(0 52%, 13% 39%, 37% 63%, 87% 13%, 100% 26%, 37% 89%);
+}
+
+.shioriFormField[type="radio"]:checked::after {
+  content: "";
+  width: 60%;
+  height: 60%;
+  background: #195ab4;
+  border-radius: 50%;
+}
+
 @media (forced-colors: active) {
   .shioriFormField {
     background: Field;
@@ -63,5 +102,14 @@
 
   .shioriFormField:enabled:focus {
     outline-color: Highlight;
+  }
+
+  .shioriFormField:is([type="checkbox"], [type="radio"]) {
+    display: block;
+    appearance: auto;
+  }
+
+  .shioriFormField:is([type="checkbox"], [type="radio"]):checked::after {
+    content: none;
   }
 }

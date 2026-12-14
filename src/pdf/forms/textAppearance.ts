@@ -8,8 +8,8 @@ import { lookup, rgbColor } from "../import/pdfjsValues";
 import { pickPathFont, type FontSet } from "../export/exportFonts";
 import { encodesText, measureTextWidth, usesPathFont, wrapText } from "../export/textWrap";
 import { drawPathText, pathTextLostChars, type PathTextFont } from "../export/vectorText";
-import { FormExportError, type PdfFormWidget } from "./model";
-import type { FieldWidget } from "./readFields";
+import { FormExportError, type PdfTextWidget } from "./model";
+import type { TextWidget } from "./readFields";
 
 const key = PDFName.of;
 
@@ -22,7 +22,7 @@ function color(characteristics: PDFDict | undefined, name: string) {
 
 // A new appearance replaces the entire old one. Keep transparent boxes
 // transparent so that rules and shading drawn on the page remain visible.
-function drawBox({ dict, control }: FieldWidget, ops: PDFOperator[]): number {
+function drawBox({ dict, control }: TextWidget, ops: PDFOperator[]): number {
   const { w, h } = control.rect;
   const mk = lookup(dict, "MK", PDFDict);
   const background = color(mk, "BG");
@@ -43,7 +43,7 @@ function drawBox({ dict, control }: FieldWidget, ops: PDFOperator[]): number {
 }
 
 type Layout = {
-  control: PdfFormWidget;
+  control: PdfTextWidget;
   font: PDFFont;
   path: PathTextFont | null;
   value: string;
@@ -71,7 +71,7 @@ function fit({ control, value, font, path, inset }: Layout) {
 }
 
 export function textAppearance(input: {
-  widget: FieldWidget;
+  widget: TextWidget;
   font: PDFFont;
   fonts: FontSet;
   value: string;

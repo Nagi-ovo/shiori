@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { appPdfEngine } from "../../pdf/engine/appEngine";
 import {
   getLiveZoomIndicator,
   subscribeLiveZoomIndicator,
@@ -1132,23 +1133,18 @@ function FloatingInspector({
   );
 }
 
-// Select mode has no properties, only a hint — and the hint is dropped on
-// compact layouts. The row used to collapse to nothing there, so switching
-// select ↔ any markup tool (or tapping an annotation) grew the toolbar by a
-// full inspector row plus its border and pushed the document down 47 CSS px
-// under the reader's eyes. The row therefore stays, label only, so the
-// document keeps its screen position across every tool.
-//
-// Phones no longer reach this at all: their inspector floats over the
-// document, so nothing in the flow has to be held open and select mode
-// renders nothing. This placeholder is what keeps the same promise on
-// tablets and narrow desktop windows, which still carry the row.
+// Keep the label in compact layouts even when the hint is hidden. Removing
+// this row moves the page 47px on every tool switch. Phones float it instead.
 export function SelectInspector() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
+  const fillable = useEditorStore(({ opened, activePageId, model }) => {
+    const page = model.pages.find(p => p.id === activePageId);
+    return opened && page && appPdfEngine.pageFormWidgets?.(opened.doc, page.sourceIndex)?.length;
+  });
   return (
     <InspectorRow label={t("inspector.labels.select")}>
-      {isMobile ? null : <Hint>{k(t("inspector.hints.select"))}</Hint>}
+      {isMobile ? null : <Hint>{fillable ? t("inspector.hints.fillForm") : k(t("inspector.hints.select"))}</Hint>}
     </InspectorRow>
   );
 }

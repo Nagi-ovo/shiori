@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, type ChangeEvent, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { appPdfEngine } from "../../pdf/engine/appEngine";
 import { isFieldText, type FormEdit, type PdfFormWidget } from "../../pdf/forms/model";
 import { pdfRectToDisplay } from "../../pdf/geometry/coords";
@@ -16,9 +16,13 @@ function placement({ field, page, scale }: ControlProps): CSSProperties {
   const box = pdfRectToDisplay(rect, page.widthPt, page.heightPt, page.rotation, scale);
   const width = rect.w * scale;
   const height = rect.h * scale;
-  return {
+  const bounds = {
     left: box.x + (box.w - width) / 2, top: box.y + (box.h - height) / 2,
     width, height, transform: `rotate(${page.rotation}deg)`,
+  };
+  if (field.kind !== "text") return bounds;
+  return {
+    ...bounds,
     fontSize: field.fontSize * scale, fontWeight: field.bold ? 700 : 400,
     paddingInline: Math.min(width / 5, scale * 1.5),
     paddingBlock: field.multiline ? Math.min(height / 8, scale * 1.5) : 0,
@@ -32,12 +36,11 @@ function useFormChange(field: PdfFormWidget) {
   const store = useEditorStoreApi();
   const last = useRef<DocumentModel | null>(null);
   const endEdit = () => { last.current = null; };
-  const change = (value: string) => {
-    if (!isFieldText(value) || value.length > field.maxLength) return;
+  const change = (next: FormEdit) => {
     const { model, commit } = store.getState();
     const formEdits: FormEdit[] = (model.formEdits ?? []).filter(edit => edit.name !== field.name);
-    if (value !== field.value) formEdits.push({ kind: "text", name: field.name, value });
-    if (model === last.current) {
+    if (next.value !== field.value) formEdits.push(next);
+    if (next.kind === "text" && model === last.current) {
       store.setState({ model: mergeModel(model, { formEdits }) });
     } else {
       commit({ formEdits });
@@ -60,7 +63,8 @@ function FieldControl(props: ControlProps) {
   const { page, field } = props;
   const store = useEditorStoreApi();
   const active = useEditorStore(state => state.tool === "select");
-  const edit = useEditorStore(state => state.model.formEdits?.find(item => item.name === field.name));
+  const edit = useEditorStore(state => state.model.formEdits?.find(item =>
+    item.name === field.name && item.kind === field.kind));
   const { change, endEdit } = useFormChange(field);
   const control = {
     className: "shioriFormField",
@@ -68,11 +72,8 @@ function FieldControl(props: ControlProps) {
     "data-changed": edit !== undefined,
     "aria-label": field.label,
     title: field.label,
-    maxLength: field.maxLength,
     autoComplete: "off",
-    spellCheck: false,
     disabled: !active,
-    value: edit?.value ?? field.value,
     onFocus: () => {
       const state = store.getState();
       state.setActivePage(page.id);
@@ -81,9 +82,38 @@ function FieldControl(props: ControlProps) {
     onBlur: endEdit,
     onKeyDown: exitField,
   };
+  const { name } = field;
+  if (field.kind === "checkbox") {
+    return <input
+      {...control}
+      type="checkbox"
+      checked={edit?.kind === "checkbox" ? edit.value : field.value}
+      onChange={event => change({ name, kind: "checkbox", value: event.currentTarget.checked })}
+    />;
+  }
+  if (field.kind === "radio") {
+    const selected = edit?.kind === "radio" ? edit.value : field.value;
+    return <input
+      {...control}
+      type="radio"
+      name={page.id + ":" + name}
+      checked={selected === field.option}
+      onChange={() => change({ name, kind: "radio", value: field.option })}
+    />;
+  }
+  const text = {
+    ...control,
+    spellCheck: false,
+    maxLength: field.maxLength,
+    value: edit?.kind === "text" ? edit.value : field.value,
+    onChange: (event: ChangeEvent<TextInput>) => {
+      const { value } = event.currentTarget;
+      if (isFieldText(value) && value.length <= field.maxLength) change({ name, kind: "text", value });
+    },
+  };
   return field.multiline
-    ? <textarea {...control} onChange={event => change(event.currentTarget.value)} />
-    : <input {...control} type="text" onChange={event => change(event.currentTarget.value)} />;
+    ? <textarea {...text} />
+    : <input {...text} type="text" />;
 }
 
 function keepFieldGesture(event: PointerEvent<HTMLDivElement>) {

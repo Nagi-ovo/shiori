@@ -63,7 +63,7 @@ export async function loadExportFonts(
   const courierBoldOblique = await out.embedFont(StandardFonts.CourierBoldOblique);
   const zapf = await out.embedFont(StandardFonts.ZapfDingbats);
 
-  const fieldText = fields.map(({ value }) => value.replace(/\n/g, ""))
+  const fieldText = fields.filter(field => field.kind === "text").map(({ value }) => value.replace(/\n/g, ""))
     .filter(text => !encodesText(helv, text));
   const {
     unicodeFont, unicodeBoldFont, unicodePathFont, unicodeJpFont, unicodeJpBoldFont, unicodeJpPathFont,

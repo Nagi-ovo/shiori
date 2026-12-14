@@ -6,22 +6,37 @@ export type FormFieldName = string & { readonly __brand: "FormFieldName" };
 export const MAX_FIELD_TEXT = 32_768;
 export const MAX_FORM_WIDGETS = 10_000;
 
-export type FormEdit = {
-  readonly kind: "text";
+/** An encoded PDF appearance name, including the leading slash. /Opt
+ * strings are labels and are not valid substitutes for these identifiers. */
+export type ButtonState = string & { readonly __brand: "ButtonState" };
+
+type FieldValue<K extends string, V> = {
+  readonly kind: K;
   readonly name: FormFieldName;
-  readonly value: string;
+  readonly value: V;
 };
 
-export type PdfFormWidget = FormEdit & {
+type TextEdit = FieldValue<"text", string>;
+type CheckEdit = FieldValue<"checkbox", boolean>;
+export type FormEdit = TextEdit | CheckEdit | FieldValue<"radio", ButtonState>;
+
+type Widget = {
   readonly label: string;
   /** Original PDF user space, before subtracting the page's crop origin. */
   readonly rect: PdfRect;
+};
+
+export type PdfTextWidget = Widget & TextEdit & {
   readonly multiline: boolean;
   readonly maxLength: number;
   readonly fontSize: number;
   readonly bold: boolean;
   readonly align: "left" | "center" | "right";
 };
+
+export type PdfButtonWidget = Widget & (CheckEdit |
+  (FieldValue<"radio", ButtonState | null> & { readonly option: ButtonState }));
+export type PdfFormWidget = PdfTextWidget | PdfButtonWidget;
 
 export type FormWidgetsByPage = ReadonlyMap<number, readonly PdfFormWidget[]>;
 
@@ -42,11 +57,20 @@ export function isFormFieldName(value: unknown): value is FormFieldName {
   return isFieldText(value) && value.length <= 4096 && value.trim().length > 0;
 }
 
-function isEdit(value: unknown): value is FormEdit {
-  return typeof value === "object" && value !== null &&
-    "kind" in value && value.kind === "text" &&
-    "name" in value && isFormFieldName(value.name) &&
-    "value" in value && isFieldText(value.value);
+export function isButtonState(value: unknown): value is ButtonState {
+  if (typeof value !== "string" || value === "/Off" || !/^\/[!-~]{1,1024}$/.test(value)) return false;
+  return !/[/()[\]<>%{}]|#(?![0-9A-F]{2})/.test(value.slice(1));
+}
+
+function isEdit(entry: unknown): entry is FormEdit {
+  if (!entry || typeof entry !== "object" || !("name" in entry) || !isFormFieldName(entry.name) ||
+    !("value" in entry) || !("kind" in entry)) return false;
+  switch (entry.kind) {
+    case "text": return isFieldText(entry.value);
+    case "checkbox": return typeof entry.value === "boolean";
+    case "radio": return isButtonState(entry.value);
+    default: return false;
+  }
 }
 
 export function isFormEdits(value: unknown): value is readonly FormEdit[] {

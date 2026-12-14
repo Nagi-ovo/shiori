@@ -6,24 +6,27 @@ import { sourcePageDicts } from "../import/sourcePages";
 import { lookup } from "../import/pdfjsValues";
 import { pdfSignatureIssue } from "../signatures";
 import type { PdfRect } from "../model/types";
+import { readButtons, type ButtonWidget } from "./buttonFields";
 import {
   MAX_FIELD_TEXT, MAX_FORM_WIDGETS, isFieldText, isFormFieldName,
-  type FormFieldName, type FormWidgetsByPage, type PdfFormWidget,
+  type FormFieldName, type FormWidgetsByPage, type PdfFormWidget, type PdfTextWidget,
 } from "./model";
 
 const key = PDFName.of;
-const SKIP_FIELD = AcroFieldFlags.ReadOnly | AcroFieldFlags.NoExport |
-  AcroTextFlags.Password | AcroTextFlags.FileSelect | AcroTextFlags.RichText | AcroTextFlags.Comb;
+const SKIP_FIELD = AcroFieldFlags.ReadOnly | AcroFieldFlags.NoExport;
+const SKIP_TEXT = AcroTextFlags.Password | AcroTextFlags.FileSelect | AcroTextFlags.RichText | AcroTextFlags.Comb;
 const SKIP_WIDGET = AnnotationFlags.Invisible | AnnotationFlags.Hidden | AnnotationFlags.NoView |
   AnnotationFlags.Locked | AnnotationFlags.ReadOnly | AnnotationFlags.LockedContents |
   AnnotationFlags.NoRotate | AnnotationFlags.NoZoom | AnnotationFlags.ToggleNoView;
 
 type Position = { sourceIndex: number; order: number; ref: PDFRef };
-export type FieldWidget = Position & {
+export type WidgetPlacement = Position & {
   dict: PDFDict;
-  control: PdfFormWidget;
+  rect: PdfRect;
   printable: boolean;
 };
+export type TextWidget = WidgetPlacement & { control: PdfTextWidget };
+export type FieldWidget = TextWidget | ButtonWidget;
 type SourceField = { field: PDFDict; widgets: FieldWidget[] };
 
 function text(value: PDFObject | undefined): string | undefined {
@@ -84,41 +87,51 @@ type FieldInput = {
   locations: ReadonlyMap<PDFDict, Position | null>;
 };
 
-function readTextField({ name, field, ancestors, kids, locations }: FieldInput): SourceField | undefined {
+function readField({ name, field, ancestors, kids, locations }: FieldInput): SourceField | undefined {
   const inherited = (attribute: string) => {
     const entry = key(attribute);
     return ancestors.find((node) => node.has(entry))?.lookup(entry);
   };
-  if (inherited("FT") !== key("Tx") || field.has(key("RV"))) return;
+  const type = inherited("FT");
+  if (type !== key("Tx") && type !== key("Btn")) return;
   const bits = flags(inherited("Ff"));
   if (bits & SKIP_FIELD) return;
-  const max = number(inherited("MaxLen"), MAX_FIELD_TEXT);
-  if (!Number.isSafeInteger(max) || max <= 0) return;
-  const maxLength = Math.min(max, MAX_FIELD_TEXT);
+  const label = text(field.lookup(key("TU")))?.trim() || name;
   const stored = inherited("V");
-  const value = stored === undefined ? "" : text(stored)?.replace(/\r\n?/g, "\n");
-  const multiline = Boolean(bits & AcroTextFlags.Multiline);
-  if (!isFieldText(value) || value.length > maxLength || (!multiline && value.includes("\n"))) return;
-  const title = text(field.lookup(key("TU")))?.trim();
-  const label = title || name;
-  const widgets: FieldWidget[] = [];
+  const placements: WidgetPlacement[] = [];
   for (const dict of kids) {
     const location = locations.get(dict);
     const rect = bounds(dict);
     const widgetFlags = flags(dict.lookup(key("F")));
     const rotation = lookup(dict, "MK", PDFDict)?.lookup(key("R"));
     if (!location || !rect || hasActions(dict) || number(rotation, 0) !== 0 || (widgetFlags & SKIP_WIDGET)) return;
+    placements.push({ ...location, dict, rect, printable: Boolean(widgetFlags & AnnotationFlags.Print) });
+  }
+  if (type === key("Btn")) {
+    const widgets = readButtons({ name, label, placements, bits, stored, options: inherited("Opt") });
+    return widgets && { field, widgets };
+  }
+  if (bits & SKIP_TEXT || field.has(key("RV"))) return;
+  const max = number(inherited("MaxLen"), MAX_FIELD_TEXT);
+  if (!Number.isSafeInteger(max) || max <= 0) return;
+  const maxLength = Math.min(max, MAX_FIELD_TEXT);
+  const value = stored === undefined ? "" : text(stored)?.replace(/\r\n?/g, "\n");
+  const multiline = Boolean(bits & AcroTextFlags.Multiline);
+  if (!isFieldText(value) || value.length > maxLength || (!multiline && value.includes("\n"))) return;
+  const widgets: TextWidget[] = [];
+  for (const placement of placements) {
+    const { rect, dict } = placement;
     const appearance = text(dict.lookup(key("DA")) ?? inherited("DA")) ?? "";
     const match = /\/(\S+)\s+(\d+(?:\.\d+)?)\s+Tf/.exec(appearance);
     const size = Number(match?.[2]);
     const fontSize = size > 0 && size <= rect.h ? size : Math.min(12, rect.h * 0.68);
     const alignment = number(dict.lookup(key("Q")) ?? inherited("Q"), 0);
-    const control: PdfFormWidget = {
+    const control: PdfTextWidget = {
       name, label, value, rect, kind: "text", multiline, maxLength, fontSize,
       bold: /(?:bold|^HeBo$)/i.test(match?.[1] ?? ""),
       align: alignment === 1 ? "center" : alignment === 2 ? "right" : "left",
     };
-    widgets.push({ ...location, dict, control, printable: Boolean(widgetFlags & AnnotationFlags.Print) });
+    widgets.push({ ...placement, control });
   }
   return { field, widgets };
 }
@@ -172,7 +185,7 @@ export function readFormFields(pdf: PDFDocument): ReadonlyMap<FormFieldName, Sou
       return;
     }
     seen.add(name);
-    const record = readTextField({ field, name, kids, ancestors, locations });
+    const record = readField({ field, name, kids, ancestors, locations });
     if (record) fields.set(name, record);
   };
   for (let i = 0; i < roots.size(); i++) {
