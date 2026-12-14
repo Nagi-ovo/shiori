@@ -52,22 +52,56 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const goToPage = useEditorStore((s) => s.goToPage);
   const setSearchMatchHighlight = useEditorStore((s) => s.setSearchMatchHighlight);
+  const revealSearchMatch = useEditorStore((s) => s.revealSearchMatch);
+  const cancelSearchReveal = useEditorStore((s) => s.cancelSearchReveal);
   const [query, setQuery] = useState("");
   const [indexedPages, setIndexedPages] = useState<LayoutSearchPageText[]>([]);
   const [loadedCount, setLoadedCount] = useState(0);
   const [status, setStatus] = useState<IndexStatus>("idle");
-  const [requestedMatchIndex, setRequestedMatchIndex] = useState(0);
+  // A repeated step is a new request even when there's just one result.
+  const [cursor, setCursor] = useState({ index: 0 });
+  const revealRequested = useRef(false);
 
   useEffect(() => {
     if (!open) return;
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const el = inputRef.current;
       el?.focus();
       // The query survives close/reopen; select it so typing replaces the
       // old search while Enter still steps through the kept matches.
       el?.select();
     }, 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    // A wheel or drag can happen while indexing, or between a jump to a
+    // virtual page and the arrival of its text. Give the reader priority.
+    const cancel = () => {
+      revealRequested.current = false;
+      cancelSearchReveal();
+    };
+    const onInput = (event: Event) => {
+      if (event.target instanceof window.Element && event.target.closest("[data-shiori-pdf-scroller]")) {
+        cancel();
+      }
+    };
+    // Scrollbars, keys and assistive tools can scroll without a wheel.
+    // Once a jump starts its own scroll events must not cancel refinement.
+    const onScroll = (event: Event) => {
+      if (revealRequested.current) onInput(event);
+    };
+    window.addEventListener("wheel", onInput, { capture: true, passive: true });
+    window.addEventListener("pointerdown", onInput, true);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("wheel", onInput, true);
+      window.removeEventListener("pointerdown", onInput, true);
+      window.removeEventListener("scroll", onScroll, true);
+      cancel();
+    };
+  }, [open, doc, cancelSearchReveal]);
 
   // Keep a completed index across close/reopen. History shares the pages
   // array, so text edits also need their own revision.
@@ -196,36 +230,50 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const effectiveStatus: IndexStatus = matchResult.failed ? "error" : status;
   const activeMatchIndex =
     query.trim() && matches.length > 0
-      ? Math.min(requestedMatchIndex, matches.length - 1)
+      ? Math.min(cursor.index, matches.length - 1)
       : -1;
 
   useEffect(() => {
-    if (!open || !query.trim() || activeMatchIndex < 0) {
+    const index = indexedForRef.current;
+    if (
+      !open || effectiveStatus !== "ready" || index?.doc !== doc ||
+      index.pages !== pages || index.sourceBytes !== sourceBytes || index.textRevision !== textRevision
+    ) {
       setSearchMatchHighlight(null);
       return;
     }
+    const reveal = revealRequested.current;
+    revealRequested.current = false;
     const match = matches[activeMatchIndex];
     if (!match) {
       setSearchMatchHighlight(null);
       return;
     }
-    const pageJump = pageJumpForOffscreenSearchMatch(match, pages);
-    if (pageJump) {
-      goToPage(pageJump.pageId, pageJump.index);
-    }
-    setSearchMatchHighlight({
+    const highlight = {
       pageId: match.pageId,
       charStart: match.index,
       charEnd: match.end,
-    });
+    };
+    if (!reveal) {
+      setSearchMatchHighlight(highlight);
+      return;
+    }
+    const jump = pageJumpForOffscreenSearchMatch(match, pages);
+    if (jump) goToPage(jump.pageId, jump.index);
+    revealSearchMatch(highlight);
   }, [
     activeMatchIndex,
+    cursor,
+    doc,
+    effectiveStatus,
     goToPage,
     matches,
     open,
     pages,
-    query,
+    revealSearchMatch,
     setSearchMatchHighlight,
+    sourceBytes,
+    textRevision,
   ]);
 
   useEffect(
@@ -238,9 +286,10 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const go = useCallback(
     (delta: -1 | 1) => {
       if (matches.length === 0) return;
-      setRequestedMatchIndex((current) => {
-        const base = current < 0 ? 0 : current;
-        return (base + delta + matches.length) % matches.length;
+      revealRequested.current = true;
+      setCursor((current) => {
+        const base = Math.min(current.index, matches.length - 1);
+        return { index: (base + delta + matches.length) % matches.length };
       });
     },
     [matches.length],
@@ -349,8 +398,10 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           ref={inputRef}
           value={query}
           onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            setRequestedMatchIndex(0);
+            const value = e.currentTarget.value;
+            revealRequested.current = value.trim().length > 0;
+            setQuery(value);
+            setCursor({ index: 0 });
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();

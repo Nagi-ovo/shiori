@@ -158,6 +158,7 @@ export function restoreSuspendedPdfSnapshot(
     searchMatchHighlight: snapshot.searchMatchHighlight
       ? { ...snapshot.searchMatchHighlight }
       : null,
+    pendingSearchReveal: null,
     editingOverlayId: snapshot.editingOverlayId,
     collapsedNoteIds: [...snapshot.collapsedNoteIds],
     collapsedCalloutIds: [...snapshot.collapsedCalloutIds],

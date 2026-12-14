@@ -20,7 +20,7 @@ import {
 import type { PdfDocument as PDFDocumentProxy } from "../../pdf/engine/types";
 import type { PdfPageTextContent } from "../../pdf/engine/text";
 import { ShioriTextLayer } from "../../pdf/render/textLayer";
-import { searchHighlightDisplayRects } from "./searchHighlightGeometry";
+import { revealSearchLine, searchHighlightDisplayRects } from "./searchHighlightGeometry";
 import { rotatedSize } from "../../pdf/geometry/coords";
 import { T } from "../../design/tokens";
 import { selectionMarkupPopupEnabled } from "./selectionMarkupGate";
@@ -62,11 +62,6 @@ import { applyHighlightGesture } from "../highlights/merge";
 import { mapTextContentGlyphs } from "../textSelection/glyphGeometry";
 import { glyphCaretAtPoint, markupRectsForRange, type GlyphCaret, type MarkupTextGeometry } from "../textSelection/markupSelection";
 import { toast } from "../toast";
-import {
-  searchOffsetFromDisplayRects,
-  searchViewportForElement,
-  shouldScrollToSearchRects,
-} from "../search/navigation";
 import {
   SelectionMarkupPopup,
   type SelectionMarkupType,
@@ -210,7 +205,6 @@ function TextHighlightLayerImpl({
   const selectOnly = useEditorStore((s) => s.selectOnly);
   const setEditingOverlayId = useEditorStore((s) => s.setEditingOverlayId);
   const setActivePage = useEditorStore((s) => s.setActivePage);
-  const goToPage = useEditorStore((s) => s.goToPage);
   const annotDefaults = useAppStore((s) => s.annotDefaults);
   const textDefaults = useEditorStore((s) => s.textDefaults);
   const searchMatchHighlight = useEditorStore((s) => s.searchMatchHighlight);
@@ -487,17 +481,13 @@ function TextHighlightLayerImpl({
         searchMatchHighlight, semanticLayer, markupGeometryRef.current, page, scale, rootRect,
       );
       setSearchMatchRects(displayRects);
-      const offsetY = searchOffsetFromDisplayRects(displayRects);
-      const needsScroll = shouldScrollToSearchRects({
-        displayRects,
-        pageRect: rootRect,
-        viewportRect: searchViewportForElement(root),
+      revealSearchLine({
+        editorStore, match: searchMatchHighlight, pageIndex, displayRects, root, rootRect,
       });
-      if (offsetY != null && needsScroll) goToPage(page.id, pageIndex, offsetY);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [
-    goToPage,
+    editorStore,
     hasTextRuns,
     page,
     layerScale,

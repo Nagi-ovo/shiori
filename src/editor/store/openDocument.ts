@@ -70,6 +70,7 @@ export function openDocumentActions(
         pageJump: null,
         outlineSelection: null,
         searchMatchHighlight: null,
+        pendingSearchReveal: null,
         ...(options?.showThumbs === undefined
           ? {}
           : { showThumbs: options.showThumbs }),
