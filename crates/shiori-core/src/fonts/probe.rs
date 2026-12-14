@@ -1,7 +1,7 @@
 //! PDFium operations used for every code and every outline in a font.
-//! The worker calls the numeric PDFium exports directly and reads points
-//! in batches. This avoids building JS argument lists and allocating and
-//! copying separate out-parameters for every point through pdfium-render.
+//! The worker calls the numeric PDFium exports directly and reads text
+//! units and points in batches. This avoids building JS argument lists
+//! and copying separate out-parameters for every point through pdfium-render.
 //! Deciding what counts and how to hash it stays in reach and id.
 
 use crate::{Lib, TextPage};
@@ -61,28 +61,52 @@ pub(super) fn insert_codes(
     })
 }
 
+/// Visit actual text units and, when requested, codes without Unicode.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) unsafe fn mapped_character(
+pub(super) unsafe fn read_units(
     lib: &Lib,
     text: &TextPage,
-    i: i32,
-) -> Option<(u32, FPDF_PAGEOBJECT)> {
-    if lib.FPDFText_HasUnicodeMapError(text.handle, i) == 1
-        || lib.FPDFText_IsGenerated(text.handle, i) == 1
-    {
-        return None;
+    include_map_errors: bool,
+    mut emit: impl FnMut(i32, FPDF_PAGEOBJECT, u32, bool),
+) {
+    for i in 0..lib.FPDFText_CountChars(text.handle).max(0) {
+        let error = lib.FPDFText_HasUnicodeMapError(text.handle, i) == 1;
+        if (include_map_errors || !error) && lib.FPDFText_IsGenerated(text.handle, i) != 1 {
+            emit(
+                i,
+                lib.FPDFText_GetTextObject(text.handle, i),
+                lib.FPDFText_GetUnicode(text.handle, i),
+                error,
+            );
+        }
     }
-    Some((
-        lib.FPDFText_GetUnicode(text.handle, i),
-        lib.FPDFText_GetTextObject(text.handle, i),
-    ))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn mapped_character(_: &Lib, text: &TextPage, i: i32) -> Option<(u32, FPDF_PAGEOBJECT)> {
+pub(super) unsafe fn read_units(
+    lib: &Lib,
+    text: &TextPage,
+    include_map_errors: bool,
+    mut emit: impl FnMut(i32, FPDF_PAGEOBJECT, u32, bool),
+) {
+    let count = lib.FPDFText_CountChars(text.handle).max(0);
     super::with_font_host(|host| {
-        host.mapped_character(text.handle as usize, i)
-            .map(|(u, object)| (u, object as FPDF_PAGEOBJECT))
+        const BATCH: usize = 256;
+        let mut units = [[0; 3]; BATCH];
+        for first in (0..count).step_by(BATCH) {
+            let slice = &mut units[..BATCH.min((count - first) as usize)];
+            host.probe_units(text.handle as usize, first, include_map_errors, slice);
+            for (offset, &[object, unicode, error]) in slice.iter().enumerate() {
+                if object != 0 {
+                    emit(
+                        first + offset as i32,
+                        object as FPDF_PAGEOBJECT,
+                        unicode,
+                        error == 1,
+                    );
+                }
+            }
+        }
     })
 }
 

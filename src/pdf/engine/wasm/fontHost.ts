@@ -100,13 +100,20 @@ export function createFontHost(pdfium: PdfiumFontApi): Parameters<typeof bindPdf
         if (ptr !== scratch) pdfium._free(ptr);
       }
     },
-    textObject: pdfium._FPDFText_GetTextObject,
-    mappedUnicode(text, index) {
-      if (
-        pdfium._FPDFText_HasUnicodeMapError(text, index) === 1 ||
-        pdfium._FPDFText_IsGenerated(text, index) === 1
-      ) return 0;
-      return pdfium._FPDFText_GetUnicode(text, index);
+    // A map error can put the original code in the Unicode field.
+    // Only fetch it when the core is checking a whole row for gaps.
+    probeUnits(text, first, includeMapErrors, out) {
+      for (let i = 0; i < out.length; i += 3) {
+        const index = first + i / 3;
+        const error = pdfium._FPDFText_HasUnicodeMapError(text, index);
+        if ((!includeMapErrors && error === 1) || pdfium._FPDFText_IsGenerated(text, index) === 1) {
+          out[i] = 0;
+          continue;
+        }
+        out[i] = pdfium._FPDFText_GetTextObject(text, index);
+        out[i + 1] = pdfium._FPDFText_GetUnicode(text, index);
+        out[i + 2] = error;
+      }
     },
 
     // CharOrigin uses two doubles. FS_RECTF and FS_MATRIX are contiguous

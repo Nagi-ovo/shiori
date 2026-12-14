@@ -13,8 +13,7 @@ extern "C" {
         characterWidth(object: number, font: number, unicode: number, out: Float32Array): boolean;
         glyphInfo(font: number, unicode: number, size: number, out: Float64Array): number;
         glyphSegments(glyph: number, first: number, out: Float32Array): void;
-        mappedUnicode(text: number, index: number): number;
-        textObject(text: number, index: number): number;
+        probeUnits(text: number, first: number, includeMapErrors: boolean, out: Uint32Array): void;
         insertCodes(document: number, page: number, font: number, size: number, y: number, codes: Uint32Array): number;
         fontDataSize(font: number): number;
         loadFont(document: number, program: Uint8Array, fontType: number, cid: number): number;
@@ -41,11 +40,8 @@ extern "C" {
     #[wasm_bindgen(method, js_name = glyphSegments)]
     fn segments(this: &FontHost, glyph: usize, first: i32, out: &mut [f32]);
 
-    #[wasm_bindgen(method, js_name = textObject)]
-    fn object(this: &FontHost, text: usize, index: i32) -> usize;
-
-    #[wasm_bindgen(method, js_name = mappedUnicode)]
-    fn unicode(this: &FontHost, text: usize, index: i32) -> u32;
+    #[wasm_bindgen(method, js_name = probeUnits)]
+    fn units(this: &FontHost, text: usize, first: i32, include_map_errors: bool, out: &mut [u32]);
 
     #[wasm_bindgen(method, js_name = insertCodes)]
     fn insert(
@@ -101,10 +97,14 @@ impl shiori_core::WasmFontHost for FontHost {
         self.segments(glyph, first, out.as_flattened_mut());
     }
 
-    fn mapped_character(&self, text: usize, index: i32) -> Option<(u32, usize)> {
-        // Zero also covers U+0000, a control which never enters a font ID.
-        let unicode = self.unicode(text, index);
-        (unicode != 0).then(|| (unicode, self.object(text, index)))
+    fn probe_units(
+        &self,
+        text: usize,
+        first: i32,
+        include_map_errors: bool,
+        units: &mut [[u32; 3]],
+    ) {
+        self.units(text, first, include_map_errors, units.as_flattened_mut());
     }
 
     fn insert_codes(

@@ -209,8 +209,14 @@ pub trait WasmFontHost {
     fn glyph(&self, font: usize, unicode: u32, size: f32) -> (f32, usize, i32);
     /// Groups of segment type, x, y and closure. A missing point has NaN type.
     fn glyph_segments(&self, glyph: usize, first: i32, out: &mut [[f32; 4]]);
-    /// The character and its text object, excluding generated and unassigned text.
-    fn mapped_character(&self, text: usize, index: i32) -> Option<(u32, usize)>;
+    /// Text object (zero for skipped units), Unicode and map-error flag.
+    fn probe_units(
+        &self,
+        text: usize,
+        first: i32,
+        include_map_errors: bool,
+        units: &mut [[u32; 3]],
+    );
     /// Insert a row of the font's character codes into a scratch page.
     fn insert_codes(
         &self,
