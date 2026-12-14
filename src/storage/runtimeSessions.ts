@@ -22,6 +22,8 @@
 // Resident count is a fixed LRU cap, not driven by memory-pressure signals
 // (browsers have no reliable cross-platform one).
 
+import { isFormEdits } from "../pdf/forms/model";
+import { isRecord } from "./draftValidation";
 import type {
   DocumentModel,
   PageModel,
@@ -399,19 +401,22 @@ export function runtimeCredential(tabId: string): string | undefined {
   return credentials.get(tabId);
 }
 
-function isSuspendedPdfSnapshot(value: unknown): value is SuspendedPdfSnapshot {
-  if (!value || typeof value !== "object") return false;
-  const snapshot = value as Record<string, unknown>;
+function validStoredFields(model: unknown): boolean {
+  return isRecord(model) && (model.formEdits === undefined || isFormEdits(model.formEdits));
+}
+
+function isSuspendedPdfSnapshot(snapshot: unknown): snapshot is SuspendedPdfSnapshot {
+  if (!isRecord(snapshot)) return false;
   return (
     snapshot.version === SUSPENDED_PDF_SNAPSHOT_VERSION &&
     Array.isArray(snapshot.sourcePages) &&
-    typeof snapshot.model === "object" &&
+    validStoredFields(snapshot.model) &&
     Array.isArray(snapshot.selectedIds) &&
     Array.isArray(snapshot.collapsedNoteIds) &&
     Array.isArray(snapshot.collapsedCalloutIds) &&
     Array.isArray(snapshot.collapsedThreadIds) &&
-    Array.isArray(snapshot.undoStack) &&
-    Array.isArray(snapshot.redoStack) &&
+    Array.isArray(snapshot.undoStack) && snapshot.undoStack.every(validStoredFields) &&
+    Array.isArray(snapshot.redoStack) && snapshot.redoStack.every(validStoredFields) &&
     Array.isArray(snapshot.completedLiveOperationIds) &&
     Array.isArray(snapshot.pendingOverlayReveals)
   );

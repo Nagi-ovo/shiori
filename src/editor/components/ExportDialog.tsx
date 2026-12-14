@@ -18,6 +18,7 @@ import type { DocumentModel } from "../../pdf/model/types";
 import type { ExportMode, ExportResult } from "../../pdf/export/exportPdf";
 import { selectPagesForExport, type ExportRange } from "../../pdf/export/pageRanges";
 import { hasNonAscii } from "../../pdf/export/textScripts";
+import { FormExportError } from "../../pdf/forms/model";
 import {
   openExportedFile,
   revealExportedFile,
@@ -78,6 +79,7 @@ type CurrentExport = {
 };
 
 function hasNonAsciiText(model: DocumentModel): boolean {
+  if (model.formEdits?.some(edit => hasNonAscii(edit.value))) return true;
   return model.overlays.some(
     (overlay) =>
       (overlay.type === "text" ||
@@ -259,6 +261,7 @@ export function ExportDialog({
       ExportSignedSourceError,
     } = await loadExportPdfModule();
     const known: [boolean, () => string, string][] = [
+      [err instanceof FormExportError, () => t("export.fieldError"), "ERR_EXPORT_FIELD"],
       [
         err instanceof ExportSignedSourceError,
         () => t("export.signedSourceError"),

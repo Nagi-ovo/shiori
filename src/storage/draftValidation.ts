@@ -10,13 +10,14 @@ import type {
   OverlayBatchHistoryEntry,
 } from "../editor/store/store";
 import { isSha256Hex } from "../live/liveReceiptPolicy";
+import { isFormEdits } from "../pdf/forms/model";
 
 // Shape checks for undo history read back from a persisted draft.
 
 const HISTORY_ID_MAX_CHARS = 256;
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -280,6 +281,7 @@ function isDocumentModel(value: unknown): value is DocumentModel {
     return false;
   }
   if (!hasUniqueIds(value.overlays)) return false;
+  if (value.formEdits !== undefined && !isFormEdits(value.formEdits)) return false;
   const pageIds = new Set(value.pages.map((page) => page.id));
   if (value.flowChains !== undefined && !isFlowChains(value.flowChains, pageIds)) return false;
   return value.overlays.every((overlay) => pageIds.has(overlay.pageId));

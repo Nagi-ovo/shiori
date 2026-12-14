@@ -24,5 +24,11 @@ export function exportModelForPages(model: DocumentModel, pages: PageModel[]): D
     delete unlinked.flowChainId;
     return unlinked;
   });
-  return { pages, overlays, ...(kept.length ? { flowChains: kept } : null) };
+  // Field values are shared across pages. Only the PDF writer knows which
+  // of their widgets belong to the exported page set.
+  return {
+    pages, overlays,
+    ...(kept.length ? { flowChains: kept } : null),
+    ...(model.formEdits?.length ? { formEdits: model.formEdits } : null),
+  };
 }

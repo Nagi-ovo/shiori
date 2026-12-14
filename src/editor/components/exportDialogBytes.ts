@@ -117,7 +117,7 @@ async function exportCompactPdf(
   });
   // Keep the validated vector result with rewritten source paints and any
   // refusals. Compact rasterization draws from the open source pages.
-  if (vector.contentTextOutcomes?.length || vector.sourceImageOutcomes?.length) return vector;
+  if (model.formEdits?.length || vector.contentTextOutcomes?.length || vector.sourceImageOutcomes?.length) return vector;
   // A raster copy replaces every page's content and its annotations.
   if (
     encryption &&

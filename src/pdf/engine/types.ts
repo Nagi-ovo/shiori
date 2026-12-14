@@ -1,4 +1,5 @@
 import type { PdfAnnotationImportOptions } from "../import/annotations";
+import type { PdfFormWidget } from "../forms/model";
 import type { Overlay, PageModel, Rotation } from "../model/types";
 import type { PdfPageTextContent, PdfTextGlyph } from "./text";
 
@@ -174,6 +175,8 @@ export type PdfEngine = {
   outline: (doc: PdfDocument) => Promise<PdfOutlineItem[]>;
   /** One page's links that go somewhere: a page of this document or a URL. */
   pageLinks: (doc: PdfDocument, sourceIndex: number) => Promise<PdfLink[]>;
+  /** Native form controls discovered by the source annotation scan. */
+  pageFormWidgets?: (doc: PdfDocument, sourceIndex: number) => readonly PdfFormWidget[];
   /**
    * What the document's encryption allows; null when it is not encrypted.
    * Throws when the engine could not tell, which is never "unencrypted".

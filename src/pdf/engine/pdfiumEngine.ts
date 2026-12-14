@@ -15,6 +15,7 @@ import {
   pdfCoreSecurity,
 } from "../../platform/pdfCore";
 import { importFileAnnotations } from "../import/annotations";
+import type { FormWidgetsByPage } from "../forms/model";
 import { MAX_THUMBNAIL_CANVAS_PIXELS, assertCanvasPixelBudget } from "../openPolicy";
 import { releaseCanvasBackingStore } from "../render/canvasMemory";
 import { retainPdfSourceBytes } from "../render/pdfByteOwnership";
@@ -99,6 +100,7 @@ export function createPdfiumEngine(core: PdfCoreBridge, label = "PDFium 7881"): 
   const docs = new WeakMap<PdfDocument, CoreDoc>();
   // Links with Named actions, from the importer's raw pass: PDFium drops them.
   const namedLinks = new WeakMap<PdfDocument, Map<number, PdfLink[]>>();
+  const formWidgets = new WeakMap<PdfDocument, FormWidgetsByPage>();
 
   const entryOf = (doc: PdfDocument): CoreDoc => {
     const entry = docs.get(doc);
@@ -202,6 +204,11 @@ export function createPdfiumEngine(core: PdfCoreBridge, label = "PDFium 7881"): 
         ...options,
         // pdf-lib reads the file for import but cannot decrypt; PDFium can.
         decryptedBytes: () => core.decryptedCopy(entry.id),
+        onFormWidgets: (byPage: FormWidgetsByPage) => {
+          if (entry.security !== null) return;
+          formWidgets.set(doc, byPage);
+          options?.onFormWidgets?.(byPage);
+        },
         onNamedLinks: (sourceIndex: number, links: PdfLink[]) => {
           options?.onNamedLinks?.(sourceIndex, links);
           const byPage = namedLinks.get(doc) ?? new Map<number, PdfLink[]>();
@@ -305,6 +312,8 @@ export function createPdfiumEngine(core: PdfCoreBridge, label = "PDFium 7881"): 
     },
 
     outline: (doc) => core.outline(entryOf(doc).id),
+
+    pageFormWidgets: (doc, sourceIndex) => formWidgets.get(doc)?.get(sourceIndex) ?? [],
 
     pageLinks: async (doc, sourceIndex) => {
       const links = await core.links(entryOf(doc).id, sourceIndex);

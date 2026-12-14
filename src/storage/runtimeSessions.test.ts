@@ -40,6 +40,28 @@ describe("suspended PDF runtime sessions", () => {
     __runtimeSessionTest.clearCredentials();
   });
 
+  test("rejects damaged field values even when they are parked in undo or redo", async () => {
+    const { workspaceDb } = await import("./workspace");
+    const { createPdfEditorStore } = await import("../editor/store/store");
+    const { captureSuspendedPdfSnapshot, putRuntimeSession, readRuntimeSession } = await import("./runtimeSessions");
+    const snapshot = captureSuspendedPdfSnapshot(createPdfEditorStore());
+    const tabId = "filled";
+    await putRuntimeSession({ tabId, bytes: new Uint8Array([1, 2, 3]), snapshot });
+    expect((await readRuntimeSession(tabId))?.snapshot.model).toEqual(snapshot.model);
+    const name = "member.name";
+    const entry = { kind: "text", name, value: "Emma" };
+    const model = { ...snapshot.model, formEdits: [entry] };
+    const filled = { ...snapshot, model, undoStack: [model], redoStack: [model] };
+    await workspaceDb.runtimeSessions.update(tabId, { snapshot: filled });
+    const restored: unknown = (await readRuntimeSession(tabId))?.snapshot;
+    expect(restored).toEqual(filled);
+    const damaged = { ...model, formEdits: [entry, entry] };
+    for (const change of [{ model: damaged }, { undoStack: [damaged] }, { redoStack: [damaged] }]) {
+      await workspaceDb.runtimeSessions.update(tabId, { snapshot: { ...filled, ...change } });
+      expect(await readRuntimeSession(tabId)).toBeNull();
+    }
+  });
+
   test("counts storage without deserializing suspended PDF bytes", async () => {
     const { workspaceDb } = await import("./workspace");
     const { runtimeSessionStorageBytes } = await import("./runtimeSessions");

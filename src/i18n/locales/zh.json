@@ -696,7 +696,7 @@
       "flatten": "展平到页面",
       "flattenHint": "将注释烧入页面内容，不可再删除或编辑 — 适合签署、盖章等场景。",
       "none": "仅原文档",
-      "noneHint": "只导出选中的页面，不包含任何注释。"
+      "noneHint": "导出选中的页面，移除所有注释和表单字段。"
     },
     "quality": {
       "original": "原始",
@@ -715,7 +715,8 @@
     "busy": "导出中…",
     "action": "导出 PDF",
     "emptyError": "没有可导出的页面 — 范围为空。",
-    "fontError": "导出字体加载失败，无法安全导出中文文字注释。",
+    "fontError": "导出字体加载失败，部分文字可能无法显示。请重试。",
+    "fieldError": "无法保存某个表单字段。请检查输入长度，并尝试移除不支持的字符。草稿内容已保留。",
     "integrityError": "导出的 PDF 未通过完整性校验，已取消保存。请重试。",
     "signedSourceError": "这个 PDF 已经过数字签名或认证。重建文件会使签名失效，因此 Shiori 已取消导出。",
     "encryptedSourceError": "Shiori 无法读取这个 PDF 的加密信息，因此无法把修改写入文件。你的标注仍然保留在这里。",

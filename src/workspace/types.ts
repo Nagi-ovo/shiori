@@ -12,6 +12,7 @@ export type PendingRestore = {
   fileSize: number;
   lastTouched: number;
   draftModelOverlays: Overlay[];
+  draftModelFormEdits?: DocumentModel["formEdits"];
   draftModelPages: PageModel[];
   /** Linked text frames of the draft model; absent in drafts that had none. */
   draftModelFlowChains?: TextFlowChain[];

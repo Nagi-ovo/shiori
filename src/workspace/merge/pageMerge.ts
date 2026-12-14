@@ -281,6 +281,7 @@ export function createPageMerges(ports: PageMergePorts) {
       const mergedModel: DocumentModel = {
         pages: mergedPages,
         overlays: [...targetModel.overlays, ...importedOverlays],
+        ...(targetModel.formEdits ? { formEdits: targetModel.formEdits } : null),
         // Target pages keep their ids, so their linked frames stay valid.
         ...(targetModel.flowChains ? { flowChains: targetModel.flowChains } : null),
       };

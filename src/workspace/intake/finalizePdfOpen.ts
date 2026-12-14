@@ -5,13 +5,10 @@ import {
 } from "../../editor/overlays/notePresentation";
 import { prepareLiveOverlayRevealBatch } from "../../live/overlayReveal";
 import type { PdfDocument } from "../../pdf/engine/types";
-import type { DocumentModel, Overlay, PageModel, TextFlowChain } from "../../pdf/model/types";
+import type { DocumentModel, PageModel } from "../../pdf/model/types";
 import type { WorkspacePdfViewState } from "../../storage/workspace";
 
-export type PdfOpenModel = {
-  pages: PageModel[];
-  overlays: Overlay[];
-  flowChains?: TextFlowChain[];
+export type PdfOpenModel = DocumentModel & {
   /**
    * When the replacement bytes represent a user edit (page insertion), seed
    * Undo with the pre-edit model remapped onto those new bytes.
@@ -119,7 +116,12 @@ export function finalizePdfOpen(open: FinalizePdfOpen): void {
   if (open.modelAsEdit && model) {
     // A normal edit, so Undo takes it back; imported annotations above went
     // in without history.
-    store.getState().commit({ pages: model.pages, overlays: model.overlays, flowChains: model.flowChains ?? [] });
+    store.getState().commit({
+      pages: model.pages,
+      overlays: model.overlays,
+      flowChains: model.flowChains ?? [],
+      formEdits: model.formEdits ?? [],
+    });
   }
   const overlays = store.getState().model.overlays;
   const noteIds = open.view?.collapsedNoteIds ?? [];

@@ -702,7 +702,7 @@
       "flatten": "Flatten into page",
       "flattenHint": "Burn overlays into the page content. They can't be removed or re-edited — useful for signing or stamping.",
       "none": "Original only",
-      "noneHint": "Export the selected pages with no annotations at all."
+      "noneHint": "Remove all annotations and form fields from the selected pages."
     },
     "quality": {
       "original": "Original",
@@ -721,7 +721,8 @@
     "busy": "Exporting…",
     "action": "Export PDF",
     "emptyError": "Nothing to export — empty page range.",
-    "fontError": "Export font failed to load, so Chinese text annotations cannot be exported safely.",
+    "fontError": "The export font couldn't load. Some text may be missing. Please try again.",
+    "fieldError": "A form entry couldn't be saved. Check the field length and try removing unsupported characters. Your draft is unchanged.",
     "integrityError": "The exported PDF failed an integrity check and was not saved. Please try again.",
     "signedSourceError": "This PDF is digitally signed or certified. Shiori did not export changes because rebuilding it would invalidate the signature.",
     "encryptedSourceError": "Shiori could not read this PDF's encryption, so it cannot write your changes into it. Your annotations are still saved here.",

@@ -9,6 +9,8 @@ import type {
   TextOverlay,
 } from "../model/types";
 import type { PdfLink } from "../engine/types";
+import type { FormWidgetsByPage } from "../forms/model";
+import { formWidgetsByPage } from "../forms/readFields";
 import { pdfPointToPageLocal, pdfRectToPageLocal } from "../model/pageSpace";
 import { freeTextRichTextStyle, freeTextStyle } from "./freeTextStyle";
 import {
@@ -46,6 +48,8 @@ export type PdfAnnotationImportOptions = {
   overlayPageIds?: ReadonlySet<string>;
   /** Reports source properties discovered by the existing pdf-lib raw scan. */
   onSourceInfo?: (info: { encrypted: boolean | null }) => void;
+  /** Editable widgets. PDFium continues to draw pristine appearances. */
+  onFormWidgets?: (pages: FormWidgetsByPage) => void;
   /**
    * Reports every source annotation Shiori takes over from the page raster,
    * so the engine can hide the same ones. `rect` is the annotation's /Rect,
@@ -139,6 +143,7 @@ export async function importFileAnnotations(
     );
   }
   options.onSourceInfo?.({ encrypted: rawData.encrypted });
+  if (fileReader && rawData.encrypted === false) options.onFormWidgets?.(formWidgetsByPage(fileReader));
   for (const [sourceIndex, links] of rawData.namedLinks) {
     options.onNamedLinks?.(sourceIndex, links);
   }
