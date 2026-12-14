@@ -53,6 +53,7 @@ export type SearchTextIndex = {
 };
 
 type SearchMappingException = {
+  kind: "cluster" | "gap";
   foldedStart: number;
   foldedEnd: number;
   sourceStart: number;
@@ -183,11 +184,10 @@ export function buildSearchTextIndex(
     const foldedEnd = folded.length;
     if (wholeCluster || chunk.length !== end - start) {
       if (mappingExceptions.length >= mappingLimit) {
-        throw new SearchTextLimitError(
-          `Search text exceeds the remaining ${mappingLimit} normalization mapping budget`,
-        );
+        throw mappingLimitError(mappingLimit);
       }
       mappingExceptions.push({
+        kind: "cluster",
         foldedStart,
         foldedEnd,
         sourceStart: start,
@@ -198,12 +198,9 @@ export function buildSearchTextIndex(
   };
 
   const skipLeading = (end: number) => {
-    if (mappingExceptions.length >= mappingLimit) {
-      throw new SearchTextLimitError(
-        `Search text exceeds the remaining ${mappingLimit} normalization mapping budget`,
-      );
-    }
+    if (mappingExceptions.length >= mappingLimit) throw mappingLimitError(mappingLimit);
     mappingExceptions.push({
+      kind: "gap",
       foldedStart: 0,
       foldedEnd: 0,
       sourceStart: 0,
@@ -213,12 +210,16 @@ export function buildSearchTextIndex(
   };
 
   const skipIgnored = (range: SearchIgnoredRange) => {
-    if (mappingExceptions.length >= mappingLimit) {
-      throw new SearchTextLimitError(
-        `Search text exceeds the remaining ${mappingLimit} normalization mapping budget`,
-      );
+    const last = mappingExceptions.at(-1);
+    if (last?.kind === "gap" && continuesSpacing(text, ignoredRanges[ignoredIndex - 1], range)) {
+      last.foldedEnd = folded.length;
+      last.sourceEnd = range.end;
+      last.deltaAfter = range.end - folded.length;
+      return;
     }
+    if (mappingExceptions.length >= mappingLimit) throw mappingLimitError(mappingLimit);
     mappingExceptions.push({
+      kind: "gap",
       foldedStart: folded.length,
       foldedEnd: folded.length,
       sourceStart: range.start,
@@ -343,12 +344,7 @@ export function* iterateSearchRanges(
   }
 }
 
-/** The source span of the folded unit at `foldedOffset`, and where that
- * unit (a whole exception, or one code unit) ends in folded text. */
-function sourceRangeAt(
-  index: SearchTextIndex,
-  foldedOffset: number,
-): { start: number; end: number; foldedEnd: number } {
+function mappingAt(index: SearchTextIndex, foldedOffset: number): SearchMappingException | null {
   const exceptions = index.mappingExceptions;
   let low = 0;
   let high = exceptions.length - 1;
@@ -363,7 +359,20 @@ function sourceRangeAt(
       high = middle - 1;
     }
   }
+  return nearest;
+}
+
+/** The source span of the folded unit at `foldedOffset`, and where it ends. */
+function sourceRangeAt(
+  index: SearchTextIndex,
+  foldedOffset: number,
+): { start: number; end: number; foldedEnd: number } {
+  const nearest = mappingAt(index, foldedOffset);
   if (nearest && foldedOffset < nearest.foldedEnd) {
+    if (nearest.kind === "gap") {
+      const start = nearest.sourceStart + 1 + 2 * (foldedOffset - nearest.foldedStart);
+      return { start, end: start + 1, foldedEnd: foldedOffset + 1 };
+    }
     return {
       start: nearest.sourceStart,
       end: nearest.sourceEnd,
@@ -391,6 +400,21 @@ function deterministicCaseFold(character: string): string {
   return folded.normalize("NFKC");
 }
 
+// A vertical book can have hundreds of thousands of layout spaces. Map
+// " 生 門 " as one span at stride two. Keep the ordinary mapping for
+// anything except a single unchanging BMP cell between two skipped spaces.
+function continuesSpacing(
+  text: string,
+  previous: SearchIgnoredRange | undefined,
+  current: SearchIgnoredRange,
+): boolean {
+  return previous !== undefined && previous.end + 1 === current.start &&
+    previous.start + 1 === previous.end && current.start + 1 === current.end &&
+    text[previous.start] === " " && text[current.start] === " " &&
+    !/\s/u.test(text.charAt(previous.start - 1)) &&
+    /[\u3400-\u4dbf\u4e00-\u9fffぁ-ゖァ-ヺ〇々、。・ー]/u.test(text.charAt(previous.end));
+}
+
 function assertSearchMappingWithinLimit(
   text: string,
   limit: number,
@@ -411,7 +435,9 @@ function assertSearchMappingWithinLimit(
     const ignored = ignoredRanges[ignoredIndex];
     if (ignored && ignored.start <= start) {
       if (end > ignored.end) throw invalidIgnoredRange(ignored);
-      if (start === ignored.start) mappings += 1;
+      if (start === ignored.start && !continuesSpacing(text, ignoredRanges[ignoredIndex - 1], ignored)) {
+        mappings += 1;
+      }
       if (mappings > limit) throw mappingLimitError(limit);
       continue;
     }
@@ -525,21 +551,8 @@ function isAtomicCluster(cluster: string): boolean {
  * cluster, only where some code point prefix of it folds to end. */
 function splitsCodePoint(index: SearchTextIndex, offset: number): boolean {
   if (offset <= 0 || offset >= index.folded.length) return false;
-  const exceptions = index.mappingExceptions;
-  let low = 0;
-  let high = exceptions.length - 1;
-  let nearest: SearchMappingException | null = null;
-  while (low <= high) {
-    const middle = (low + high) >>> 1;
-    const candidate = exceptions[middle]!;
-    if (candidate.foldedStart < offset) {
-      nearest = candidate;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-  if (!nearest || offset >= nearest.foldedEnd) return false;
+  const nearest = mappingAt(index, offset - 1);
+  if (!nearest || nearest.kind === "gap" || offset >= nearest.foldedEnd) return false;
   let prefix = "";
   for (const character of index.text.slice(nearest.sourceStart, nearest.sourceEnd)) {
     prefix += character;

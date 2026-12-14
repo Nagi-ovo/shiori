@@ -91,9 +91,8 @@ export type SemanticSearchIndex = {
   /** Compact source mapping. One span covers a whole visible run instead of
    * allocating an object for every character in the page. */
   spans: SemanticSearchSpan[];
-  /** Layout-only separators inserted between PDF text runs at a real line
-   * break. Search may treat these separators (and a line-end wrap hyphen)
-   * as optional while ranges remain mapped to the original source text. */
+  /** Optional separators at visual wraps or between upright vertical glyphs.
+   * Search ranges remain mapped to the original source text. */
   layoutBreaks: SemanticLayoutBreak[];
   /** Paragraph/column/unknown EOL separators that matches must not cross. */
   hardBreaks: Array<{ start: number; end: number }>;
@@ -339,21 +338,15 @@ export function semanticUnitsToSearchIndex(
       ) {
         const breakStart = text.endsWith(" ") ? text.length - 1 : text.length;
         if (!text.endsWith(" ")) append(" ", null);
-        if (previousUnit.hasEOL) {
-          if (unit.softLineBreakWithPrevious === true) {
-            const dehyphenateStart = lineEndHyphenStart(
-              text,
-              breakStart,
-              next,
-            );
-            layoutBreaks.push({
-              start: breakStart,
-              end: breakStart + 1,
-              ...(dehyphenateStart === null ? {} : { dehyphenateStart }),
-            });
-          } else {
-            hardBreaks.push({ start: breakStart, end: breakStart + 1 });
-          }
+        if (unit.softLineBreakWithPrevious) {
+          const dehyphenateStart = lineEndHyphenStart(text, breakStart, next);
+          layoutBreaks.push({
+            start: breakStart,
+            end: breakStart + 1,
+            ...(dehyphenateStart === null ? {} : { dehyphenateStart }),
+          });
+        } else if (previousUnit.hasEOL) {
+          hardBreaks.push({ start: breakStart, end: breakStart + 1 });
         }
       }
     }
