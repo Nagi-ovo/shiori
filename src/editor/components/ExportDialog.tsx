@@ -41,8 +41,6 @@ import { readExportPrefs, writeExportPrefs, type QualityV } from "./exportPrefs"
 import { getExportCandidate, qualityHint } from "./exportSizePreview";
 import { useExportSizePreview } from "./useExportSizePreview";
 
-type RangeV = ExportRange;
-
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -124,8 +122,8 @@ export function ExportDialog({
   const model = useEditorStore((s) => s.model);
   const activePageId = useEditorStore((s) => s.activePageId);
 
-  const [range, setRange] = useState<RangeV>("all");
-  const [customRange, setCustomRange] = useState("1-4, 7");
+  const [range, setRange] = useState<ExportRange>("all");
+  const [customRange, setCustomRange] = useState("");
   const [annotMode, setAnnotMode] = useState<ExportMode>(
     () => readExportPrefs().mode,
   );
@@ -172,13 +170,13 @@ export function ExportDialog({
   const pageCount = model.pages.length;
   const currentIdx = pageNumber(model, activePageId);
   const documentFiles = range === "all" ? "preserve" : "omit";
-  const pagesForExport = useMemo(
-    () => selectPagesForExport(range, model.pages, currentIdx, customRange),
+  const selection = useMemo(
+    () => selectPagesForExport({ range, pages: model.pages, currentIdx, customRange }),
     [customRange, currentIdx, model.pages, range],
   );
   const exportModel = useMemo(
-    () => exportModelForPages(model, pagesForExport),
-    [model, pagesForExport],
+    () => exportModelForPages(model, selection.pages),
+    [model, selection.pages],
   );
   const unicodeFontErrorMessage = t("export.fontError");
   const previewRequest = useMemo(
@@ -376,9 +374,10 @@ export function ExportDialog({
       const live = editorStore.getState();
       if (!open || !live.opened) return null;
       const sameSelection = live.opened === opened && live.model === model && live.activePageId === activePageId;
-      const selectedPages = sameSelection ? pagesForExport : selectPagesForExport(
-        range, live.model.pages, pageNumber(live.model, live.activePageId), customRange,
-      );
+      const selectedPages = sameSelection ? selection.pages : selectPagesForExport({
+        range, pages: live.model.pages, currentIdx: pageNumber(live.model, live.activePageId), customRange,
+      }).pages;
+      if (range === "range" && !selectedPages.length) return null;
       const request = sameSelection ? previewRequest : makePreviewRequest(
         live.opened, { pages: selectedPages, overlays: live.model.overlays },
         annotMode, documentFiles, unicodeFontErrorMessage,
@@ -503,7 +502,7 @@ export function ExportDialog({
           <IconBtn
             tone="primary"
             onClick={() => void onExport()}
-            disabled={busy || review !== null}
+            disabled={busy || review !== null || !previewRequest}
           >
             <Ic.download />
             <span>{busy ? t("export.busy") : t("export.action")}</span>
@@ -533,9 +532,8 @@ export function ExportDialog({
         </div>
       )}
       <ExportPagesSection
-        range={range}
+        selection={selection}
         onRangeChange={setRange}
-        customRange={customRange}
         onCustomRangeChange={setCustomRange}
         pageCount={pageCount}
         currentPage={currentIdx}

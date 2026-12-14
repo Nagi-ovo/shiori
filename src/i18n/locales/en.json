@@ -685,7 +685,15 @@
       "current": "Current page only",
       "currentHint": "Page {{page}}",
       "custom": "Custom range",
-      "customPlaceholder": "e.g. 1–4, 7",
+      "customPlaceholder": "e.g. {{example}}",
+      "enter_one": "Enter 1 to select the only page.",
+      "enter_other": "Enter page numbers from 1 to {{count}}.",
+      "missing": "A page number is missing. Check the commas.",
+      "invalid": "“{{entry}}” is not a page number or range.",
+      "outside_one": "Page {{page}} is unavailable. This PDF has one page.",
+      "outside_other": "Page {{page}} is outside the range 1–{{count}}.",
+      "selected_one": "{{count}} page selected · {{pages}}",
+      "selected_other": "{{count}} pages selected · {{pages}}",
       "attachmentsOmitted": "Document attachments from the original PDF are not included when you export selected pages."
     },
     "annot": {
