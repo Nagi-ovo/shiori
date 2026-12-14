@@ -23,29 +23,29 @@ function onTrapKeyDown(event: KeyboardEvent) {
   if (!document.querySelector("[data-shiori-modal-open]")) return;
   const panel = trapStack[trapStack.length - 1]?.current;
   if (!panel) return;
-  const focusables = focusableElements(panel);
-  if (focusables.length === 0) {
+  const stops = tabStops(panel);
+  const first = stops.at(0);
+  const last = stops.at(-1);
+  if (!first || !last) {
     event.preventDefault();
     panel.focus({ preventScroll: true });
     return;
   }
-  const first = focusables[0]!;
-  const last = focusables[focusables.length - 1]!;
   const active = document.activeElement;
-  if (!panel.contains(active)) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus({ preventScroll: true });
-    return;
+  if (active && active !== panel && panel.contains(active)) {
+    // A programmatically focused alert can sit beyond the last tab stop.
+    // Let the browser move whenever there's still a control in this direction.
+    const edge = event.shiftKey ? first : last;
+    const direction = event.shiftKey
+      ? window.Node.DOCUMENT_POSITION_PRECEDING
+      : window.Node.DOCUMENT_POSITION_FOLLOWING;
+    if (active.compareDocumentPosition(edge) & direction) return;
   }
-  if (event.shiftKey && active === first) {
-    event.preventDefault();
-    last.focus({ preventScroll: true });
-    return;
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus({ preventScroll: true });
-  }
+
+  event.preventDefault();
+  // On entry the panel itself has focus. Reveal the target as native Tab
+  // would, even when the other end of Settings is several screens away.
+  (event.shiftKey ? last : first).focus();
 }
 
 export function useFocusTrap(
@@ -72,14 +72,43 @@ export function useFocusTrap(
   }, [enabled, panelRef]);
 }
 
-function focusableElements(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((element) => {
-      if (element.hidden || element.getAttribute("aria-hidden") === "true") {
-        return false;
-      }
-      if (element.tabIndex < 0) return false;
-      const style = window.getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden";
-    });
+function isAvailable(element: HTMLElement) {
+  if (element.tabIndex < 0 || element.matches(":disabled, input[type=hidden]")) {
+    return false;
+  }
+  if (element.closest("[hidden], [inert], [aria-hidden=true]")) return false;
+  // Opacity is intentional for native radios beneath a custom label.
+  if (typeof element.checkVisibility === "function") {
+    return element.checkVisibility({ visibilityProperty: true });
+  }
+  return (
+    element.getClientRects().length > 0 &&
+    window.getComputedStyle(element).visibility === "visible"
+  );
+}
+
+function tabStops(panel: HTMLElement): HTMLElement[] {
+  const controls = Array.from(
+    panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(isAvailable);
+  // When the export actions are disabled, a group can be the first or
+  // last stop. Wrap onto its selection without changing the user's choice.
+  const checked = controls.filter(
+    (control): control is HTMLInputElement =>
+      control instanceof HTMLInputElement &&
+      control.type === "radio" &&
+      control.checked &&
+      control.name !== "",
+  );
+  return controls.filter((control) => {
+    if (!(control instanceof HTMLInputElement) || control.type !== "radio") {
+      return true;
+    }
+    return (
+      control.checked ||
+      !checked.some(
+        (radio) => radio.form === control.form && radio.name === control.name,
+      )
+    );
+  });
 }

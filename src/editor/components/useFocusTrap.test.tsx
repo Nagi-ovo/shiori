@@ -1,7 +1,7 @@
 import "../../test/setupDom";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useFocusTrap } from "./useFocusTrap";
 
 function Trap({ label, enabled = true }: { label: string; enabled?: boolean }) {
@@ -104,5 +104,123 @@ describe("useFocusTrap stacking", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(view.getByTestId("upper-first"));
+  });
+});
+
+function expectFocused(control: HTMLElement) {
+  expect(control === document.activeElement).toBe(true);
+}
+
+function Dialog({ children }: { children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useFocusTrap(panel, true);
+  return (
+    <div ref={panel} role="dialog" data-shiori-modal-open="" tabIndex={-1}>
+      {children}
+    </div>
+  );
+}
+
+describe("dialog keyboard entry", () => {
+  test("the focused panel enters at the correct end of the top dialog", () => {
+    const view = render(
+      <>
+        <Trap label="lower" />
+        <Dialog>
+          <button>Close</button>
+          <button>Export</button>
+        </Dialog>
+      </>,
+    );
+    const panel = view.getByRole("dialog");
+    panel.focus();
+    expect(pressTab(true).defaultPrevented).toBe(true);
+    expectFocused(view.getByText("Export"));
+
+    panel.focus();
+    expect(pressTab().defaultPrevented).toBe(true);
+    expectFocused(view.getByText("Close"));
+  });
+
+  test("unavailable controls cannot take focus at either boundary", () => {
+    const view = render(
+      <Dialog>
+        <div inert><button>Background</button></div>
+        <button disabled tabIndex={0}>Busy</button>
+        <button tabIndex={-1}>Skip</button>
+        <button>Cancel</button>
+        <div hidden><button>Later</button></div>
+        <input type="hidden" tabIndex={0} />
+        <div style={{ display: "none" }}><button>Collapsed</button></div>
+      </Dialog>,
+    );
+    const cancel = view.getByText("Cancel");
+    cancel.focus();
+    for (const reverse of [false, true]) {
+      expect(pressTab(reverse).defaultPrevented).toBe(true);
+      expectFocused(cancel);
+    }
+
+    view.rerender(<Dialog><button disabled>Busy</button></Dialog>);
+    for (const reverse of [false, true]) {
+      expect(pressTab(reverse).defaultPrevented).toBe(true);
+      expectFocused(view.getByRole("dialog"));
+    }
+  });
+
+  test("feedback at an edge wraps but interior navigation stays native", () => {
+    const view = render(
+      <Dialog>
+        <div tabIndex={-1}>Warning</div>
+        <button>Back</button>
+        <div tabIndex={-1}>Details</div>
+        <button>Review</button>
+        <div tabIndex={-1}>Error</div>
+      </Dialog>,
+    );
+    view.getByText("Warning").focus();
+    pressTab(true);
+    expectFocused(view.getByText("Review"));
+    view.getByText("Error").focus();
+    pressTab();
+    expectFocused(view.getByText("Back"));
+
+    view.getByText("Details").focus();
+    expect(pressTab().defaultPrevented).toBe(false);
+    expect(pressTab(true).defaultPrevented).toBe(false);
+  });
+
+  test("disabled actions leave the checked radio as the group's tab stop", () => {
+    const view = render(
+      <Dialog>
+        <button disabled>Close</button>
+        <input type="radio" name="size" aria-label="Original" />
+        <input type="radio" name="size" aria-label="Standard" defaultChecked />
+        <input type="radio" name="size" aria-label="Small" />
+        <button disabled>Exporting</button>
+      </Dialog>,
+    );
+    const standard = view.getByLabelText("Standard");
+    standard.focus();
+    for (const reverse of [false, true]) {
+      expect(pressTab(reverse).defaultPrevented).toBe(true);
+      expectFocused(standard);
+      expect(standard.matches(":checked")).toBe(true);
+    }
+  });
+
+  test("a group with no enabled selection can enter from either end", () => {
+    const view = render(
+      <Dialog>
+        <input type="radio" name="pages" aria-label="All" />
+        <input type="radio" name="pages" aria-label="Current" disabled defaultChecked />
+        <input type="radio" name="pages" aria-label="Range" />
+      </Dialog>,
+    );
+    view.getByRole("dialog").focus();
+    pressTab(true);
+    expectFocused(view.getByLabelText("Range"));
+    pressTab();
+    expectFocused(view.getByLabelText("All"));
   });
 });
