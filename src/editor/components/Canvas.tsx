@@ -15,6 +15,7 @@ import {
   useEditorStoreApi,
 } from "../store/store";
 import { PageCanvas } from "./PageCanvas";
+import { PdfPageColumn } from "./PdfPageColumn";
 import { useCanvasKeyboard } from "./useCanvasKeyboard";
 import { ContentTextOverlayLayer as OverlayLayer } from "./ContentTextOverlayLayer";
 import { ScrollerContext } from "./ScrollerContext";
@@ -178,6 +179,7 @@ export function Canvas({ doc }: Props) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
+  const columnRef = useRef<PdfPageColumn>(null);
   const panRef = useRef<{
     pointerId: number;
     startX: number;
@@ -339,7 +341,7 @@ export function Canvas({ doc }: Props) {
   // Land every new layout before it paints: a zoom commit's anchor-pinned
   // target, a new document's active page, else the viewport centre.
   useLayoutEffect(() => {
-    if (viewport().land(layout)) syncRange();
+    if (viewport().land(layout, columnRef.current?.scrollTopBeforeShrink)) syncRange();
   }, [layout, syncRange, viewport]);
 
   const setScrollerElement = useCallback((next: HTMLDivElement | null) => {
@@ -873,16 +875,7 @@ export function Canvas({ doc }: Props) {
             overscrollBehavior: "contain",
           }}
         >
-          <div
-            style={{
-              position: "relative",
-              height: layout.totalHeight,
-              // Never narrower than the widest page, so the column scrolls
-              // horizontally at high zoom instead of clipping the page.
-              width: Math.max(0, Math.ceil(layout.contentWidth)),
-              minWidth: "100%",
-            }}
-          >
+          <PdfPageColumn ref={columnRef} layout={layout} scroller={scrollerRef}>
             {layout.pages.slice(range.start, range.end).map((item, offset) => {
               const index = range.start + offset;
               const page = pages[index];
@@ -1062,7 +1055,7 @@ export function Canvas({ doc }: Props) {
                 </div>
               );
             })}
-          </div>
+          </PdfPageColumn>
         </div>
       )}
     </div>
