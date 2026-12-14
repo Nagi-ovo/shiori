@@ -681,7 +681,7 @@
     "title": "Export PDF",
     "sections": {
       "pages": "Pages",
-      "annotations": "Annotations",
+      "annotations": "Annotations and forms",
       "quality": "File size"
     },
     "range": {
@@ -704,23 +704,24 @@
     },
     "annot": {
       "editable": "Editable annotations",
-      "editableHint": "Highlights, notes, shapes, ink, and text stay as real PDF annotations. Reopen and edit in external PDF editors.",
+      "editableHint": "Save annotations and form fields for later editing.",
+      "editableTextHint": "Save annotations and form fields for later editing. Other PDF apps may change how text boxes and callouts look.",
       "flatten": "Flatten into page",
-      "flattenHint": "Burn overlays into the page content. They can't be removed or re-edited — useful for signing or stamping.",
+      "flattenHint": "Make annotations and changed form fields part of the page. You can’t edit them separately.",
       "none": "Original only",
-      "noneHint": "Remove all annotations and form fields from the selected pages."
+      "noneHint": "Remove all annotations and form fields, including any entries."
     },
     "quality": {
       "original": "Original",
       "originalHint": "{{size}} · best compatibility",
       "standard": "Standard",
-      "standardHint": "{{size}} · vectors and annotations stay editable",
+      "standardHint": "{{size}} · keeps text and graphics sharp",
       "compact": "Small file",
       "compactHint": "{{size}} · saves the smaller PDF",
       "sizeOnSelect": "Select to calculate size",
       "sizeCalculating": "Calculating size…",
       "sizeUnavailable": "Size unavailable",
-      "notice": "Small file may flatten pages into images. After export, text may not be selectable, searchable, or copyable; links/outlines may stop working; annotations may no longer be editable. Choose Standard to keep those abilities."
+      "notice": "Small file may turn pages into images. You may lose text selection, search, copying, links and bookmarks. To edit annotations and form fields later, choose Editable annotations and Standard."
     },
     "footer": "Saved locally. Nothing leaves your machine.",
     "cancel": "Cancel",
@@ -760,7 +761,6 @@
     "clippedPrintConfirm_other": "{{count}} characters run past the edges of their boxes and will be cut off in the printed document. Print anyway?",
     "lostCharsPrintConfirm_one": "{{count}} character cannot be encoded and will be replaced with “?” in the printed document. Print with the replacement?",
     "lostCharsPrintConfirm_other": "{{count}} characters cannot be encoded and will be replaced with “?” in the printed document. Print with the replacements?",
-    "cjkAnnotationsHint": "In annotations mode, CJK characters are rendered as vector outlines—external PDF editors can recover the text but cannot re-edit its style. Choose flatten for fully-editable text.",
     "closedUnexported": "Closed with unexported edits — they're saved as a draft; reopen this file to continue, or export to get a shareable PDF.",
     "permissionError": "This PDF's permissions do not allow {{edits}}. Open it with the owner password to export these edits.",
     "permissionEdits": {

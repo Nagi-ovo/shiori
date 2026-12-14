@@ -2,6 +2,9 @@ import "../../test/setupDom";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "bun:test";
+import { overlay } from "../../pdf/export/contentText/fixtures.test-support";
+import { isFormFieldName } from "../../pdf/forms/model";
+import type { CalloutOverlay, TextOverlay } from "../../pdf/model/types";
 import {
   ExportDialog,
   editorStore,
@@ -15,6 +18,61 @@ import {
 
 describe("Custom page exports", () => {
   setupExportDialogTests();
+
+  test("explains which mode preserves a filled form without warning about unrelated text boxes", () => {
+    const name = "member.name";
+    if (!isFormFieldName(name)) throw new Error("Invalid form fixture");
+    editorStore.setState({
+      model: {
+        pages: [page],
+        overlays: [overlay({ pageId: page.id, text: "Café" })],
+        formEdits: [{ name, kind: "text", value: "山田はな" }],
+      },
+    });
+    const view = render(<ExportDialog open onClose={() => undefined} />);
+    expect(view.getByRole("radio", { name: /Editable annotations .*form fields.*edit/i })).toBeDefined();
+    expect(view.getByRole("radio", { name: /Flatten into page .*fields.*part of the page/i })).toBeDefined();
+    expect(view.getByRole("radio", { name: /Original only .*remove.*form fields/i })).toBeDefined();
+    expect(view.queryByText(/text boxes|callouts|CJK/i)).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: /Small file/ }));
+    expect(view.getByText(/Editable annotations.*Standard/)).toBeDefined();
+  });
+
+  const extra = { ...page, id: "page-2", sourceIndex: 1 };
+  const text: TextOverlay = {
+    id: "pickup", type: "text", pageId: extra.id, text: "郵送してください",
+    rect: { x: 36, y: 124, w: 394, h: 51 }, fontSize: 16, color: "#143366",
+    bold: false, align: "left", fontFamily: "sans",
+  };
+  const callout: CalloutOverlay = {
+    ...text, type: "callout", text: "Retrait à 17 h",
+    targetRects: [{ x: 20, y: 90, w: 100, h: 13 }],
+  };
+
+  test.each([text, callout])("associates the $type compatibility note with its option and pages", async (item) => {
+    const user = userEvent.setup();
+    editorStore.setState({
+      model: { pages: [page, extra], overlays: [{ ...text, id: "ascii", pageId: page.id, text: "OK" }, item] },
+    });
+    const view = render(<ExportDialog open onClose={() => undefined} />);
+    const warning = () => view.queryByRole("radio", { name: /Editable annotations .*text boxes.*callouts/i });
+    expect(warning()).not.toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: /Flatten into page/ }));
+    expect(warning()).not.toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: /Current page only/ }));
+    expect(warning()).toBeNull();
+    act(() => editorStore.setState({ activePageId: extra.id }));
+    expect(warning()).not.toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: /Custom range/ }));
+    expect(warning()).toBeNull();
+    const input = view.getByRole("textbox", { name: "Custom range" });
+    await user.clear(input);
+    await user.type(input, "2, 5");
+    expect(warning()).toBeNull();
+    await user.clear(input);
+    await user.type(input, "2");
+    expect(warning()).not.toBeNull();
+  });
 
   test("a custom export starts empty and explains invalid ranges beside the field", async () => {
     const user = userEvent.setup();

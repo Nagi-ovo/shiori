@@ -1,6 +1,6 @@
 import { ContentTextOutcomes } from "./ContentTextOutcomes";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { exportModelForPages } from "../export/exportModel";
+import { exportModelForPages, hasNonAsciiTextAnnotation } from "../export/exportModel";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
@@ -168,7 +168,6 @@ export function ExportDialog({
     }, 1800);
   };
 
-  const hasCjkText = hasNonAsciiText(model);
   const pageCount = model.pages.length;
   const currentIdx = pageNumber(model, activePageId);
   const documentFiles = range === "all" ? "preserve" : "omit";
@@ -179,6 +178,10 @@ export function ExportDialog({
   const exportModel = useMemo(
     () => exportModelForPages(model, selection.pages),
     [model, selection.pages],
+  );
+  const showTextStyleHint = useMemo(
+    () => open && hasNonAsciiTextAnnotation(exportModel),
+    [open, exportModel],
   );
   const unicodeFontErrorMessage = t("export.fontError");
   const previewRequest = useMemo(
@@ -216,7 +219,7 @@ export function ExportDialog({
     {
       v: "annotations",
       label: t("export.annot.editable"),
-      hint: t("export.annot.editableHint"),
+      hint: showTextStyleHint ? t("export.annot.editableTextHint") : t("export.annot.editableHint"),
     },
     {
       v: "flatten",
@@ -399,7 +402,7 @@ export function ExportDialog({
           customRange: range === "range" ? customRange : null,
           mode: annotMode,
           quality,
-          hasCjkText: sameSelection ? hasCjkText : hasNonAsciiText(live.model),
+          hasCjkText: hasNonAsciiText(live.model),
         },
         save: savePreparedExport,
       };
@@ -549,17 +552,6 @@ export function ExportDialog({
           value={annotMode}
           onChange={setAnnotMode}
         />
-        {annotMode === "annotations" && hasCjkText ? (
-          <div
-            style={{
-              marginTop: 8,
-              color: T.dim,
-              font: `12.5px/1.45 ${T.sans}`,
-            }}
-          >
-            {t("export.cjkAnnotationsHint")}
-          </div>
-        ) : null}
       </Section>
       <Section label={t("export.sections.quality")}>
         <Radio
