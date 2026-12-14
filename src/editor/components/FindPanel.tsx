@@ -8,6 +8,7 @@ import type { PdfDocument } from "../../pdf/engine/types";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
 import { IconBtn } from "./ui";
+import { FindPanelFrame } from "./FindPanelFrame";
 import { SearchTextLimitError } from "../search/findMatches";
 import {
   findLayoutSearchMatches,
@@ -367,23 +368,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     : null;
 
   return (
-    <div
-      className="shioriPrintHide"
-      style={{
-        position: "fixed",
-        top: "calc(58px + var(--shiori-safe-top, 0px))",
-        right: "calc(18px + var(--shiori-safe-right, 0px))",
-        width:
-          "min(420px, calc(100vw - 36px - var(--shiori-safe-left, 0px) - var(--shiori-safe-right, 0px)))",
-        zIndex: 35,
-        background: T.cream,
-        border: `1px solid ${T.rule}`,
-        borderRadius: 4,
-        boxShadow:
-          "0 18px 48px rgba(20,16,10,0.18), 0 1px 3px rgba(20,16,10,0.08)",
-        overflow: "hidden",
-      }}
-    >
+    <FindPanelFrame>
       <div
         style={{
           display: "flex",
@@ -453,7 +438,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           <Ic.x />
         </IconBtn>
       </div>
-      <div style={{ padding: "9px 12px 11px" }}>
+      <div className={activeMatch ? "shioriFindExcerpt" : undefined} style={{ padding: "9px 12px 11px" }}>
         {activeMatch ? (
           <div
             style={{
@@ -504,7 +489,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           </div>
         )}
       </div>
-    </div>
+    </FindPanelFrame>
   );
 }
 

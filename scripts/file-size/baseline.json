@@ -38,7 +38,7 @@
   "src/editor/components/ui.tsx": 43652,
   "src/editor/quotes.ts": 21089,
   "src/editor/store/store.test.ts": 57704,
-  "src/editor/store/store.ts": 65152,
+  "src/editor/store/store.ts": 65119,
   "src/editor/textSelection/highlightRects.test.ts": 22735,
   "src/editor/textSelection/highlightRects.ts": 22802,
   "src/editor/viewport/viewportController.test.ts": 20316,

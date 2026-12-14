@@ -1,5 +1,6 @@
 import type { StoreApi } from "zustand";
 import type { DocumentModel } from "../../pdf/model/types";
+import { initialSearch } from "./searchSelection";
 import type { Store } from "./store";
 
 /** The editor store's action that puts a parsed PDF into it. */
@@ -69,8 +70,7 @@ export function openDocumentActions(
         activePageId: model.pages[initialPageIndex]?.id ?? model.pages[0]?.id ?? null,
         pageJump: null,
         outlineSelection: null,
-        searchMatchHighlight: null,
-        pendingSearchReveal: null,
+        ...initialSearch,
         ...(options?.showThumbs === undefined
           ? {}
           : { showThumbs: options.showThumbs }),

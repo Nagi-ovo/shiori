@@ -1,0 +1,30 @@
+.shioriFindArea {
+  position: fixed;
+  top: calc(58px + var(--shiori-safe-top, 0px) + var(--find-inset-top, 0px));
+  bottom: calc(12px + var(--shiori-safe-bottom, 0px) + var(--find-inset-bottom, 0px));
+  right: calc(18px + var(--shiori-safe-right, 0px));
+  width: min(420px, calc(100vw - 36px - var(--shiori-safe-left, 0px) - var(--shiori-safe-right, 0px)));
+  z-index: 35;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  container: find-area / size;
+}
+
+.shioriFindArea[data-edge="bottom"] {
+  justify-content: flex-end;
+}
+
+/* On short phones the docked panel and annotation tools may need the
+   same corner. Find follows the tools in paint order, below drawers. */
+body:not(:has([data-shiori-modal-open])) .shioriFindArea[data-edge="bottom"] {
+  z-index: 43;
+}
+
+/* Keep the counter and navigation available in short windows. Empty,
+   loading and error messages still have their own row. */
+@container find-area (max-height: 260px) {
+  .shioriFindExcerpt {
+    display: none;
+  }
+}

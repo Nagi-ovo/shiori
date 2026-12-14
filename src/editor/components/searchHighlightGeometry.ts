@@ -1,9 +1,8 @@
 import { rotatedSize } from "../../pdf/geometry/coords";
 import type { PageModel } from "../../pdf/model/types";
 import {
-  searchOffsetFromDisplayRects,
+  searchRevealTarget,
   searchViewportForElement,
-  shouldScrollToSearchRects,
 } from "../search/navigation";
 import type { PdfEditorStoreApi, Store } from "../store/store";
 import { clientRectsToDisplayRects, type DisplayRect } from "../textSelection/highlightRects";
@@ -25,16 +24,33 @@ export function revealSearchLine({
 }) {
   const state = editorStore.getState();
   if (state.pendingSearchReveal !== match) return;
-  const offsetY = searchOffsetFromDisplayRects(displayRects);
-  if (offsetY === null) return;
-  state.cancelSearchReveal();
-  if (shouldScrollToSearchRects({
+  const viewport = searchViewportForElement(root);
+  const { scroller, viewportTop } = viewport;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
+  const target = searchRevealTarget({
     displayRects,
     pageRect: rootRect,
-    viewportRect: searchViewportForElement(root),
-  })) {
-    state.goToPage(match.pageId, pageIndex, offsetY);
+    viewportRect: viewport,
+    viewportTop,
+    scrollTop: scroller?.scrollTop ?? 0,
+    scrollLeft,
+    maxScrollLeft: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+    panel: findPanelBounds(root.ownerDocument),
+  });
+  if (!target) return;
+  state.finishSearchReveal(target.edge);
+  if (scroller && target.scrollLeft !== scrollLeft) scroller.scrollLeft = target.scrollLeft;
+  if (target.offsetY !== null) {
+    state.goToPage(match.pageId, pageIndex, target.offsetY);
   }
+}
+
+function findPanelBounds(doc: Document) {
+  const panel = doc.querySelector("[data-shiori-find-panel]");
+  const area = panel?.parentElement?.getBoundingClientRect();
+  if (!panel || !area) return null;
+  const { left, right, height } = panel.getBoundingClientRect();
+  return { left, right, height, top: area.top, bottom: area.bottom };
 }
 
 export function searchHighlightDisplayRects(

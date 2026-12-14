@@ -52,7 +52,7 @@ import { pdfFontRegistry } from "./pdfFontRegistry";
 import { openDocumentActions } from "./openDocument";
 import { cloneModel, mergeModel } from "./modelClone";
 import { pageActions, type FlowChainActions } from "./pageActions";
-import { searchActions, type SearchActions, type SearchState } from "./searchSelection";
+import { initialSearch, searchActions, type SearchActions, type SearchState } from "./searchSelection";
 
 export type OpenedPdf = {
   fileName: string;
@@ -928,8 +928,7 @@ const EDITOR_INIT_STATE: State = {
   activePageId: null,
   pageJump: null,
   outlineSelection: null,
-  searchMatchHighlight: null,
-  pendingSearchReveal: null,
+  ...initialSearch,
   editingOverlayId: null,
   collapsedNoteIds: [],
   collapsedCalloutIds: [],
@@ -1812,10 +1811,10 @@ export function restorePdfEditorSession(
     outlineSelection: session.outlineSelection
       ? { ...session.outlineSelection }
       : null,
+    ...initialSearch,
     searchMatchHighlight: session.searchMatchHighlight
       ? { ...session.searchMatchHighlight }
       : null,
-    pendingSearchReveal: null,
     editingOverlayId: session.editingOverlayId,
     collapsedNoteIds: options?.preserveUnmatchedCollapsedNoteIds
       ? normalizeCollapsedNoteIds(session.collapsedNoteIds ?? [])

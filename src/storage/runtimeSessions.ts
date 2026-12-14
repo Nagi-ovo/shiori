@@ -28,6 +28,7 @@ import type {
   ToolId,
 } from "../pdf/model/types";
 import type { LiveOverlayRevealItem } from "../live/overlayReveal";
+import { initialSearch } from "../editor/store/searchSelection";
 import {
   type FitMode,
   type HistoryEntry,
@@ -155,10 +156,10 @@ export function restoreSuspendedPdfSnapshot(
     outlineSelection: snapshot.outlineSelection
       ? { ...snapshot.outlineSelection }
       : null,
+    ...initialSearch,
     searchMatchHighlight: snapshot.searchMatchHighlight
       ? { ...snapshot.searchMatchHighlight }
       : null,
-    pendingSearchReveal: null,
     editingOverlayId: snapshot.editingOverlayId,
     collapsedNoteIds: [...snapshot.collapsedNoteIds],
     collapsedCalloutIds: [...snapshot.collapsedCalloutIds],
