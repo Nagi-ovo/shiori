@@ -31,10 +31,6 @@
   -webkit-text-fill-color: currentColor;
 }
 
-.shioriFormField:enabled:hover {
-  box-shadow: inset 0 0 0 1px #2364b9;
-}
-
 .shioriFormField:enabled:focus {
   z-index: 1;
   outline: 2px solid #145cc1;
@@ -52,6 +48,54 @@
 
 .shioriFormField:disabled[data-changed="false"] {
   visibility: hidden;
+}
+
+/* A fixed native arrow would take most of a narrow state field at fit width.
+   Keep the native picker and reserve space for its cue only when it fits. */
+select.shioriFormField {
+  cursor: pointer;
+  line-height: normal;
+  padding-inline: min(0.15em, 3px);
+}
+
+/* A saved appearance may show an old label. Paint the actual selection
+   over it while the native control is active. */
+select.shioriFormField:enabled:not(:focus) {
+  color: #142844;
+  background-color: #edf4ff;
+  box-shadow: inset 0 0 0 1px #4b7098;
+}
+
+@media (hover: hover) {
+  .shioriFormField:enabled:hover:not(:focus) {
+    box-shadow: inset 0 0 0 1px #2364b9;
+  }
+}
+
+select.shioriFormField[aria-invalid="true"]:not(:focus) {
+  color: #922b1d;
+  box-shadow: inset 0 0 0 1px #c63c28;
+}
+
+select.shioriFormField:enabled[data-arrow="true"] {
+  background-image: linear-gradient(45deg, transparent 50%, #305985 50%),
+    linear-gradient(135deg, #305985 50%, transparent 50%);
+  background-position: right 9px center, right 5px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  padding-right: 16px;
+}
+
+/* Blank and unset have accessible names in the menu but print as empty. */
+select.shioriFormField[data-blank="true"]:enabled,
+select.shioriFormField[data-blank="true"]:disabled {
+  color: transparent;
+}
+
+select.shioriFormField option {
+  color: #142844;
+  background: white;
+  -webkit-text-fill-color: currentColor;
 }
 
 .shioriFormField:is([type="checkbox"], [type="radio"]) {
@@ -94,6 +138,12 @@
 }
 
 @media (forced-colors: active) {
+  select.shioriFormField:enabled[data-arrow="true"] {
+    appearance: auto;
+    background-image: none;
+    padding-right: 0;
+  }
+
   .shioriFormField {
     background: Field;
     color: FieldText;

@@ -12,7 +12,7 @@ import { observeSourceGlyphs, type SourceGlyph } from "../model/sourceGlyphs";
 import type { DocumentModel, Overlay, PageModel, SourceImageEditOverlay } from "../model/types";
 import { isBlankPage } from "../model/types";
 import { pdfSignatureIssue } from "../signatures";
-import { writeFields } from "../forms/writeFields";
+import { prepareFields, writeFields } from "../forms/writeFields";
 import type { PdfEditKind } from "../security/permissions";
 import { rebuildForAcceptance } from "./rebuildAcceptance";
 import { readSourceAnnotationAnchors } from "./sourceAnnotationAnchors";
@@ -212,9 +212,10 @@ async function rebuildCandidate(
   const copiedPageRefMap = new Map<string, PDFRef>();
   const pageNodes: Parameters<typeof reattachLinkDestinations>[1] = [];
 
-  const fonts = await loadExportFonts(out, exportedOverlays.filter(o => !isSourceEdit(o)), mode, options, edits);
+  const { changes, text } = prepareFields({ source, sourceIndices, edits });
+  const fonts = await loadExportFonts(out, exportedOverlays.filter(o => !isSourceEdit(o)), mode, options, text);
   const removedKids = await writeFields({
-    source, edits, sourceIndices, fonts, flatten: mode === "flatten", removedKids: removedAnnotationKids,
+    source, changes, fonts, flatten: mode === "flatten", removedKids: removedAnnotationKids,
   });
 
   const contentTextOutcomes: ContentTextOutcome[] = [];

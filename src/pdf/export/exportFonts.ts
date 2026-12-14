@@ -17,7 +17,6 @@ import { hasCjkText, hasKana, hasNonAscii } from "./textScripts";
 import { pathTextLostChars, type PathTextFont } from "./vectorText";
 import { loadBundledFallbackFont } from "./contentStreamEdit/fallbackAssets";
 import { encodesText } from "./textWrap";
-import type { FormEdit } from "../forms/model";
 
 export type FontSet = {
   helv: PDFFont;
@@ -47,7 +46,7 @@ export async function loadExportFonts(
   exportedOverlays: Overlay[],
   mode: ExportMode,
   options: ExportOptions,
-  fields: readonly FormEdit[] = [],
+  fields: readonly string[] = [],
 ): Promise<FontSet> {
   const helv = await out.embedFont(StandardFonts.Helvetica);
   const helvBold = await out.embedFont(StandardFonts.HelveticaBold);
@@ -63,7 +62,7 @@ export async function loadExportFonts(
   const courierBoldOblique = await out.embedFont(StandardFonts.CourierBoldOblique);
   const zapf = await out.embedFont(StandardFonts.ZapfDingbats);
 
-  const fieldText = fields.filter(field => field.kind === "text").map(({ value }) => value.replace(/\n/g, ""))
+  const fieldText = fields.map(value => value.replace(/\n/g, ""))
     .filter(text => !encodesText(helv, text));
   const {
     unicodeFont, unicodeBoldFont, unicodePathFont, unicodeJpFont, unicodeJpBoldFont, unicodeJpPathFont,

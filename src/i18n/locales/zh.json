@@ -459,6 +459,11 @@
     "calloutLong": "批注",
     "textLong": "文字"
   },
+  "pdfForm": {
+    "unset": "请选择",
+    "unavailable": "请重新选择",
+    "blank": "留空"
+  },
   "inspector": {
     "selectionPrefix": "已选 · {{type}}",
     "labels": {

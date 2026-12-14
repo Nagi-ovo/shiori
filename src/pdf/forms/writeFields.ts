@@ -8,8 +8,8 @@ import type { FontSet } from "../export/exportFonts";
 import { observeAnnotationRemoval } from "../export/structureProjection";
 import { identity, transformedBox } from "../export/semantic/geometry";
 import { numberArray } from "../export/semantic/pdfValues";
-import { FormExportError, isFormEdits, type FormEdit } from "./model";
-import { readFormFields, type FieldWidget, type TextWidget } from "./readFields";
+import { FormExportError, isFormEdits, type ChoiceOption, type FormEdit } from "./model";
+import { readFormFields, type ChoiceWidget, type FieldWidget, type TextWidget } from "./readFields";
 import type { ButtonWidget } from "./buttonFields";
 import { textAppearance } from "./textAppearance";
 
@@ -17,9 +17,10 @@ const key = PDFName.of;
 
 type Change =
   | { kind: "text"; field: PDFDict; widgets: TextWidget[]; value: string }
+  | { kind: "choice"; field: PDFDict; widgets: ChoiceWidget[]; option: ChoiceOption; index: number }
   | { kind: "button"; field: PDFDict; widgets: ButtonWidget[]; value: PDFName };
 
-function buttonValue(edit: Exclude<FormEdit, { kind: "text" }>, widgets: ButtonWidget[]): PDFName {
+function buttonValue(edit: Extract<FormEdit, { kind: "checkbox" | "radio" }>, widgets: ButtonWidget[]): PDFName {
   if (widgets.some(widget => widget.control.kind !== edit.kind)) throw new FormExportError("invalid");
   if (edit.kind === "checkbox" && !edit.value) return key("Off");
   const selected = edit.kind === "checkbox" ? widgets[0] : widgets.find(w => w.marks.state === edit.value);
@@ -27,21 +28,37 @@ function buttonValue(edit: Exclude<FormEdit, { kind: "text" }>, widgets: ButtonW
   return selected.marks.onName;
 }
 
-function changes(input: {
+/** Resolve choices against the source before loading fonts. The code
+ * submitted by a form may be ASCII even when its label needs a CJK face. */
+export function prepareFields(input: {
   source: PDFDocument;
   edits: readonly FormEdit[];
   sourceIndices: readonly number[];
-}): Change[] {
+}): { changes: Change[]; text: string[] } {
   const { source, edits, sourceIndices } = input;
+  if (!edits.length) return { changes: [], text: [] };
   if (!isFormEdits(edits)) throw new FormExportError("invalid");
   const selected = new Set(sourceIndices);
   const fields = readFormFields(source);
   const result: Change[] = [];
+  const text: string[] = [];
   for (const edit of edits) {
     const record = fields.get(edit.name);
     if (!record) throw new FormExportError("invalid");
     const widgets = record.widgets.filter(widget => selected.has(widget.sourceIndex));
     if (!widgets.length) continue;
+    if (edit.kind === "choice") {
+      if (!widgets.every((widget): widget is ChoiceWidget => widget.control.kind === "choice")) {
+        throw new FormExportError("invalid");
+      }
+      const options = widgets[0]?.control.options ?? [];
+      const index = options.findIndex(item => item.value === edit.value);
+      const option = options[index];
+      if (!option) throw new FormExportError("invalid");
+      result.push({ kind: "choice", field: record.field, widgets, option, index });
+      text.push(option.label);
+      continue;
+    }
     if (edit.kind !== "text") {
       if (!widgets.every(widget => "marks" in widget)) throw new FormExportError("invalid");
       result.push({ kind: "button", field: record.field, widgets, value: buttonValue(edit, widgets) });
@@ -55,8 +72,9 @@ function changes(input: {
           (!control.multiline && edit.value.includes("\n"))) throw new FormExportError("invalid");
     }
     result.push({ kind: "text", widgets, field: record.field, value: edit.value });
+    text.push(edit.value);
   }
-  return result;
+  return { changes: result, text };
 }
 
 // Removing /Annots alone leaves ghost widgets on surviving siblings through
@@ -112,15 +130,12 @@ function flattenWidget(input: {
  * here. It also rewrites untouched fields and removes XFA on access. */
 export async function writeFields(input: {
   source: PDFDocument;
-  edits: readonly FormEdit[];
-  sourceIndices: readonly number[];
+  changes: readonly Change[];
   fonts: FontSet;
   flatten: boolean;
   removedKids: ReadonlySet<PDFDict> | undefined;
 }): Promise<ReadonlySet<PDFDict> | undefined> {
-  const { source, edits, fonts, flatten, removedKids } = input;
-  if (!edits.length) return removedKids;
-  const pending = changes(input);
+  const { source, changes: pending, fonts, flatten, removedKids } = input;
   if (!pending.length) return removedKids;
   const form = source.catalog.lookup(key("AcroForm"), PDFDict);
   form.delete(key("NeedAppearances"));
@@ -135,8 +150,10 @@ export async function writeFields(input: {
   // streams and their references here must belong to the private source.
   const regular = await source.embedFont(StandardFonts.Helvetica);
   const bold = await source.embedFont(StandardFonts.HelveticaBold);
-  for (const { kind, field, value, widgets } of pending) {
-    if (kind === "button") {
+  for (const change of pending) {
+    const { field } = change;
+    if (change.kind === "button") {
+      const { value, widgets } = change;
       field.set(key("V"), value);
       for (const widget of widgets) {
         const selected = widget.marks.onName === value;
@@ -149,8 +166,14 @@ export async function writeFields(input: {
       }
       continue;
     }
-    field.set(key("V"), PDFHexString.fromText(value.replace(/\n/g, "\r")));
-    for (const widget of widgets) {
+    if (change.kind === "choice") {
+      field.set(key("V"), PDFHexString.fromText(change.option.value));
+      if (field.has(key("I"))) field.set(key("I"), source.context.obj([change.index]));
+    } else {
+      field.set(key("V"), PDFHexString.fromText(change.value.replace(/\n/g, "\r")));
+    }
+    const value = change.kind === "choice" ? change.option.label : change.value;
+    for (const widget of change.widgets) {
       const font = widget.control.bold ? bold : regular;
       const appearance = textAppearance({ widget, fonts, font, value });
       if (remove.has(widget.dict)) {

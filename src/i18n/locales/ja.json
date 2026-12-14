@@ -459,6 +459,11 @@
     "calloutLong": "注釈",
     "textLong": "テキスト"
   },
+  "pdfForm": {
+    "unset": "選択してください",
+    "unavailable": "選び直してください",
+    "blank": "空欄"
+  },
   "inspector": {
     "selectionPrefix": "選択中 · {{type}}",
     "labels": {

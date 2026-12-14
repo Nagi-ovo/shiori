@@ -465,6 +465,11 @@
     "calloutLong": "Comment",
     "textLong": "Text"
   },
+  "pdfForm": {
+    "unset": "Choose an option",
+    "unavailable": "Choose again",
+    "blank": "Blank"
+  },
   "inspector": {
     "selectionPrefix": "Selection · {{type}}",
     "labels": {

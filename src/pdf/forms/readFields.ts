@@ -7,9 +7,10 @@ import { lookup } from "../import/pdfjsValues";
 import { pdfSignatureIssue } from "../signatures";
 import type { PdfRect } from "../model/types";
 import { readButtons, type ButtonWidget } from "./buttonFields";
+import { createChoiceReader } from "./choiceFields";
 import {
   MAX_FIELD_TEXT, MAX_FORM_WIDGETS, isFieldText, isFormFieldName,
-  type FormFieldName, type FormWidgetsByPage, type PdfFormWidget, type PdfTextWidget,
+  type FormFieldName, type FormWidgetsByPage, type PdfChoiceWidget, type PdfFormWidget, type PdfTextWidget,
 } from "./model";
 
 const key = PDFName.of;
@@ -26,7 +27,8 @@ export type WidgetPlacement = Position & {
   printable: boolean;
 };
 export type TextWidget = WidgetPlacement & { control: PdfTextWidget };
-export type FieldWidget = TextWidget | ButtonWidget;
+export type ChoiceWidget = WidgetPlacement & { control: PdfChoiceWidget };
+export type FieldWidget = TextWidget | ChoiceWidget | ButtonWidget;
 type SourceField = { field: PDFDict; widgets: FieldWidget[] };
 
 function text(value: PDFObject | undefined): string | undefined {
@@ -80,6 +82,7 @@ function positions(pdf: PDFDocument): Map<PDFDict, Position | null> {
 }
 
 type FieldInput = {
+  readChoice: ReturnType<typeof createChoiceReader>;
   name: FormFieldName;
   field: PDFDict;
   ancestors: readonly PDFDict[];
@@ -87,13 +90,13 @@ type FieldInput = {
   locations: ReadonlyMap<PDFDict, Position | null>;
 };
 
-function readField({ name, field, ancestors, kids, locations }: FieldInput): SourceField | undefined {
+function readField({ name, field, ancestors, kids, locations, readChoice }: FieldInput): SourceField | undefined {
   const inherited = (attribute: string) => {
     const entry = key(attribute);
     return ancestors.find((node) => node.has(entry))?.lookup(entry);
   };
   const type = inherited("FT");
-  if (type !== key("Tx") && type !== key("Btn")) return;
+  if (type !== key("Tx") && type !== key("Btn") && type !== key("Ch")) return;
   const bits = flags(inherited("Ff"));
   if (bits & SKIP_FIELD) return;
   const label = text(field.lookup(key("TU")))?.trim() || name;
@@ -111,6 +114,30 @@ function readField({ name, field, ancestors, kids, locations }: FieldInput): Sou
     const widgets = readButtons({ name, label, placements, bits, stored, options: inherited("Opt") });
     return widgets && { field, widgets };
   }
+  const styled = ({ rect, dict }: WidgetPlacement): Pick<PdfTextWidget, "fontSize" | "bold" | "align"> => {
+    const appearance = text(dict.lookup(key("DA")) ?? inherited("DA")) ?? "";
+    const match = /\/(\S+)\s+(\d+(?:\.\d+)?)\s+Tf/.exec(appearance);
+    const size = Number(match?.[2]);
+    const alignment = number(dict.lookup(key("Q")) ?? inherited("Q"), 0);
+    return {
+      fontSize: size > 0 && size <= rect.h ? size : Math.min(12, rect.h * 0.68),
+      bold: /(?:bold|^HeBo$)/i.test(match?.[1] ?? ""),
+      align: alignment === 1 ? "center" : alignment === 2 ? "right" : "left",
+    };
+  };
+  if (type === key("Ch")) {
+    const menu = readChoice({
+      bits, placements: placements.length, entries: inherited("Opt"), stored, indices: field.lookup(key("I")),
+    });
+    if (!menu) return;
+    const widgets = placements.map((placement): ChoiceWidget => ({
+      ...placement,
+      control: {
+        kind: "choice", name, label, rect: placement.rect, multiline: false, ...styled(placement), ...menu,
+      },
+    }));
+    return { field, widgets };
+  }
   if (bits & SKIP_TEXT || field.has(key("RV"))) return;
   const max = number(inherited("MaxLen"), MAX_FIELD_TEXT);
   if (!Number.isSafeInteger(max) || max <= 0) return;
@@ -120,16 +147,8 @@ function readField({ name, field, ancestors, kids, locations }: FieldInput): Sou
   if (!isFieldText(value) || value.length > maxLength || (!multiline && value.includes("\n"))) return;
   const widgets: TextWidget[] = [];
   for (const placement of placements) {
-    const { rect, dict } = placement;
-    const appearance = text(dict.lookup(key("DA")) ?? inherited("DA")) ?? "";
-    const match = /\/(\S+)\s+(\d+(?:\.\d+)?)\s+Tf/.exec(appearance);
-    const size = Number(match?.[2]);
-    const fontSize = size > 0 && size <= rect.h ? size : Math.min(12, rect.h * 0.68);
-    const alignment = number(dict.lookup(key("Q")) ?? inherited("Q"), 0);
     const control: PdfTextWidget = {
-      name, label, value, rect, kind: "text", multiline, maxLength, fontSize,
-      bold: /(?:bold|^HeBo$)/i.test(match?.[1] ?? ""),
-      align: alignment === 1 ? "center" : alignment === 2 ? "right" : "left",
+      name, label, value, rect: placement.rect, kind: "text", multiline, maxLength, ...styled(placement),
     };
     widgets.push({ ...placement, control });
   }
@@ -154,6 +173,7 @@ export function readFormFields(pdf: PDFDocument): ReadonlyMap<FormFieldName, Sou
     }
   }
   const fields = new Map<FormFieldName, SourceField>();
+  const readChoice = createChoiceReader();
   const seen = new Set<FormFieldName>();
   const visited = new Set<PDFDict>();
   let remaining = MAX_FORM_WIDGETS * 3;
@@ -185,7 +205,7 @@ export function readFormFields(pdf: PDFDocument): ReadonlyMap<FormFieldName, Sou
       return;
     }
     seen.add(name);
-    const record = readField({ field, name, kids, ancestors, locations });
+    const record = readField({ field, name, kids, ancestors, locations, readChoice });
     if (record) fields.set(name, record);
   };
   for (let i = 0; i < roots.size(); i++) {
