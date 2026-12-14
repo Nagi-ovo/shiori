@@ -658,12 +658,12 @@ export function Canvas({ doc }: Props) {
     };
   }, [editorStore, pages.length, setFitMode, viewport]);
 
-  useCanvasKeyboard({ editorStore, setSpacePan, setPanning, panRef });
+  useCanvasKeyboard({ editorStore, scrollerRef, setSpacePan, setPanning, panRef });
 
   // The active page follows what the viewport shows; every programmatic
   // scroll to a page goes through the tracker, which holds the pages a
   // smooth scroll passes from taking over (see pageTracker.ts). Built on
-  // first use, outside render, since its ports read the DOM refs.
+  // first use since its ports read DOM refs.
   const pageTrackerRef = useRef<PageTracker | null>(null);
   const pageTracker = useCallback(
     (): PageTracker =>

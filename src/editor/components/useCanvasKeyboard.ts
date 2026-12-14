@@ -28,11 +28,13 @@ import {
  */
 export function useCanvasKeyboard({
   editorStore,
+  scrollerRef,
   setSpacePan,
   setPanning,
   panRef,
 }: {
   editorStore: PdfEditorStoreApi;
+  scrollerRef: { current: HTMLElement | null };
   setSpacePan: (on: boolean) => void;
   setPanning: (on: boolean) => void;
   panRef: { current: unknown };
@@ -60,6 +62,7 @@ export function useCanvasKeyboard({
   // True while an arrow key is held for nudging, so the auto-repeat stream
   // collapses into the single history step pushed on the first keydown.
   const arrowNudgeHeldRef = useRef(false);
+  const spaceHeldRef = useRef(false);
   // The control that last took focus from a pointer press rather than the
   // keyboard. Chromium focuses a button on click (macOS WebKit does not);
   // such a button leaves Space and Enter to the canvas (resolveCanvasKey).
@@ -164,6 +167,7 @@ export function useCanvasKeyboard({
       const state = editorStore.getState();
       switch (command.type) {
         case "spacePan":
+          spaceHeldRef.current = true;
           if (!command.repeat) setSpacePan(true);
           return true;
         case "undo":
@@ -233,6 +237,7 @@ export function useCanvasKeyboard({
           return true;
         case "nudge": {
           const { selectedIds, model } = state;
+          if (selectedIds.length === 0) return false;
           // Locked overlays and contentText edits do not move. A selection
           // of only those must not record an undo step (which clears redo)
           // or swallow the arrow the page would scroll with.
@@ -310,7 +315,8 @@ export function useCanvasKeyboard({
       // A focused widget that handled the key has claimed it: the thumbnail
       // rail pages on arrows, the tab strip walks its tabs, the navigator's
       // resize handle resizes. Acting on it too nudged the selection.
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || e.isComposing) return;
+      const targetFocusedByPointer = e.target === pointerFocusedRef.current;
       const command = resolveCanvasKey({
         key: e.key,
         code: e.code,
@@ -319,16 +325,26 @@ export function useCanvasKeyboard({
         shiftKey: e.shiftKey,
         repeat: e.repeat,
         target: e.target instanceof HTMLElement ? e.target : null,
-        targetFocusedByPointer: e.target === pointerFocusedRef.current,
+        targetFocusedByPointer,
       });
-      if (command && run(command)) e.preventDefault();
+      if (command && run(command)) {
+        e.preventDefault();
+        return;
+      }
+      if (spaceHeldRef.current || panRef.current) return;
+      if (scrollPdfWithKey({ event: e, scroller: scrollerRef.current, targetFocusedByPointer })) {
+        e.preventDefault();
+      }
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (arrowDelta(e.key)) arrowNudgeHeldRef.current = false;
-      if (e.code !== "Space") return;
+    const releasePan = () => {
+      spaceHeldRef.current = false;
       setSpacePan(false);
       setPanning(false);
       panRef.current = null;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (arrowDelta(e.key)) arrowNudgeHeldRef.current = false;
+      if (e.code === "Space") releasePan();
     };
     window.addEventListener("keydown", onKey);
     // An arrow held while the window loses focus (Cmd+Tab) sends its keyup
@@ -336,6 +352,7 @@ export function useCanvasKeyboard({
     // later nudge, which kept a stale redo entry that Redo swapped in.
     const onBlur = () => {
       arrowNudgeHeldRef.current = false;
+      if (spaceHeldRef.current) releasePan();
     };
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -370,7 +387,44 @@ export function useCanvasKeyboard({
     setSpacePan,
     setPanning,
     panRef,
+    scrollerRef,
   ]);
+}
+
+// The browser can scroll a focused element's ancestors, never a descendant
+// like the PDF under the skip link's <main>. Fill that gap without moving
+// focus or taking over native scrolling inside the page and side panels.
+function scrollPdfWithKey({
+  event,
+  scroller,
+  targetFocusedByPointer,
+}: {
+  event: KeyboardEvent;
+  scroller: HTMLElement | null;
+  targetFocusedByPointer: boolean;
+}): boolean {
+  if (!scroller || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  const { key, target } = event;
+  const arrow = arrowDelta(key);
+  if (!arrow && key !== "PageDown" && key !== "PageUp" && key !== "Home" && key !== "End") return false;
+  const toolbarClick =
+    targetFocusedByPointer &&
+    target instanceof HTMLButtonElement &&
+    !target.hasAttribute("role") &&
+    target.closest("[data-shiori-toolbar-flow]");
+  if (target !== document.body && target !== scroller.closest("main") && !toolbarClick) return false;
+
+  if (arrow) {
+    if (arrow.x) scroller.scrollLeft += arrow.x * 40;
+    if (arrow.y) scroller.scrollTop += arrow.y * 40;
+  } else if (key === "Home" || key === "End") {
+    scroller.scrollTop = key === "Home" ? 0 : scroller.scrollHeight - scroller.clientHeight;
+  } else {
+    // Keep a little of the previous view for the eye to pick up the line.
+    const step = Math.round(scroller.clientHeight * 7 / 8);
+    scroller.scrollTop += key === "PageDown" ? step : -step;
+  }
+  return true;
 }
 
 export function isPdfTextSelectionContext(): boolean {
