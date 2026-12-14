@@ -904,8 +904,7 @@ function TextOverlayDom({
         </>
       ) : null}
       {selected && !editing && !overlay.locked && !isContentEdit && !collapsed ? (
-        // contentText edits are pinned to the source glyphs they cover —
-        // no move/resize/rotate handles (see OverlayLayer's move guard).
+        // Source edits are pinned to the glyphs they cover.
         <Handles
           width={p.width}
           height={p.height}
@@ -918,7 +917,7 @@ function TextOverlayDom({
           rotateLabel={rotateLabel}
         />
       ) : null}
-      {isContentEdit ? <ContentTextWarning id={overlay.id} editing={contentEditing}
+      {isContentEdit && (editing || selected) ? <ContentTextWarning id={overlay.id} editing={editing}
         overflow={editWarnings.overflow} missing={editWarnings.missing} /> : null}
     </div>
       {/* The card clips at its own bounds (overflow hidden drives the seal

@@ -1,16 +1,17 @@
 import '../../../test/setupDom';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { PDFDict, PDFName } from 'pdf-lib';
 import i18n from '../../../i18n';
 import type { ContentTextOverlay, PageModel } from '../../../pdf/model/types';
 import { fixture, model, overlay } from '../../../pdf/export/contentText/fixtures.test-support';
 import { fakePdfDocument, withFakePdfEngine } from '../../../test/fakePdfEngine';
+import { createPdfEditorStore, EditorStoreContext } from '../../store/store';
 import { ContentTextPreviewSurface } from '../ContentTextPreviewSurface';
 import { OverlayDom } from './OverlayDom';
 
 // Production preview path: edited overlays → rebuildPdf outcomes → context →
-// the warning beside the edited text. Only the raster engine, the canvas and
+// the warning for the active edit. Only the raster engine, the canvas and
 // the bundled-font fetch (a file path under bun) are stood in for.
 let frames = 0;
 let refuseFrame = false;
@@ -40,9 +41,15 @@ async function unmappedSource() {
 }
 const sourceWith = async (ink: string) => (await fixture(`BT /F1 10 Tf 50 100 Td (ABCDE) Tj ET ${ink}`)).doc.save();
 const edit = (text: string) => overlay({ text, coverRects: [{ x: 49, y: 97, w: 32, h: 14 }] });
-function Editor({ bytes, value, editing = false, sourcePage = page }: { bytes: Uint8Array; value: ContentTextOverlay; editing?: boolean; sourcePage?: PageModel }) {
+function Editor({ bytes, value, editing = false, selected = true, sourcePage = page }: {
+  bytes: Uint8Array;
+  value: ContentTextOverlay;
+  editing?: boolean;
+  selected?: boolean;
+  sourcePage?: PageModel;
+}) {
   return <ContentTextPreviewSurface bytes={bytes} page={sourcePage} overlays={[value]} scale={1} editingId={editing ? value.id : null}>
-    <OverlayDom overlay={value} page={sourcePage} scale={1} selected editing={editing} interactivePointerEvents="auto"
+    <OverlayDom overlay={value} page={sourcePage} scale={1} selected={selected} editing={editing} interactivePointerEvents="auto"
       onStartEdit={() => undefined} onCommitEdit={() => undefined} onPointerDown={() => undefined}
       onHandlePointerDown={() => undefined} onRotateHandlePointerDown={() => undefined}
       onMaybeSuppressEditDragBlur={() => false} now={0} />
@@ -99,11 +106,42 @@ function describedStatus(view: ReturnType<typeof render>) {
   return description?.textContent;
 }
 
+test('leaving a text edit clears its notice and selecting it again recovers the font details', async () => {
+  const bytes = await unmappedSource();
+  const value = edit('éike');
+  const notice = 'Rewritten in the substitute font LiberationMono-Regular.';
+  const view = render(<Editor bytes={bytes} value={value} />);
+  await settled(view, notice);
+  view.rerender(<Editor bytes={bytes} value={value} selected={false} />);
+  expect(view.queryByRole('status')?.textContent).toBeUndefined();
+  view.rerender(<Editor bytes={bytes} value={value} />);
+  await settled(view, notice);
+});
+
+test('a group selection has no single font notice, but the active field still has a description', async () => {
+  const store = createPdfEditorStore();
+  store.setState({ selectedIds: [longDraft.id] });
+  const bytes = await sourceWith('0 g 40 60 200 30 re f');
+  const group = (editing: boolean) => (
+    <EditorStoreContext value={store}>
+      <Editor bytes={bytes} value={longDraft} editing={editing} />
+    </EditorStoreContext>
+  );
+  const view = render(group(false));
+  await settled(view, frameOverflow);
+  act(() => store.setState({ selectedIds: [longDraft.id, 'second'] }));
+  expect(view.queryByRole('status')?.textContent).toBeUndefined();
+  view.rerender(group(true));
+  await settled(view, frameOverflow);
+  expect(describedStatus(view)).toBe(frameOverflow);
+});
+
 test('the active notice follows the typed text while the same exclusion frame stays visible', async () => {
   const bytes = await sourceWith('0 g 40 60 200 30 re f');
   const view = render(<Editor bytes={bytes} value={longDraft} editing />);
   await settled(view, frameOverflow);
-  const field = view.getByRole<HTMLTextAreaElement>('textbox');
+  const field = view.getByRole('textbox');
+  if (!(field instanceof window.HTMLTextAreaElement)) throw new Error('Expected an editable text area');
   expect(field.style.color).toBe('inherit');
   expect(describedStatus(view)).toBe(frameOverflow);
   const painted = frames;

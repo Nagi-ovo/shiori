@@ -1,9 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import type { AcceptanceFindingKind } from '../../../pdf/export/acceptance';
-import { contentTextWarningId, useContentTextPreview } from '../contentTextPreviewContext';
+import { useContentTextPreview } from '../contentTextPreviewContext';
+import { useEditorStore } from '../../store/store';
+import { ContentTextNotice } from './ContentTextNoticeArea';
 const faceLabel=(names:readonly string[])=>names.map(n=>n.replace(/\.(?:ttf|otf)$/i,'')).join(', ');
 export function ContentTextWarning({id,editing,overflow,missing,inDraftStrip=false}:{id:string;editing:boolean;overflow:boolean;missing:number;inDraftStrip?:boolean}) {
  const {t}=useTranslation(),{outcomes,acceptance,pending,exclusionRefusal}=useContentTextPreview();
+ const multiple=useEditorStore(state=>state.selectedIds.length>1);
+ if(multiple && !editing)return null;
  const refusal=exclusionRefusal?.id===id?exclusionRefusal.reason:undefined;
  if(editing && refusal && !inDraftStrip)return null;
  const outcome=outcomes.find(o=>o.overlayId===id),manifest=outcome?.retypeset;
@@ -37,8 +41,5 @@ export function ContentTextWarning({id,editing,overflow,missing,inDraftStrip=fal
   editing && overflow && !outcome?t('overlays.contentTextOverflow'):null,
   editing && heuristicMissing>0?t('overlays.contentTextMissingGlyphs',{count:heuristicMissing}):null].filter(Boolean);
  if(!reasons.length)return null;
- const text=reasons.join(' · ');
- const placement=inDraftStrip?{whiteSpace:'normal' as const}:{position:'absolute' as const,top:'100%',left:0,marginTop:5,whiteSpace:'nowrap' as const};
- return <div id={contentTextWarningId(id)} role="status" title={text}
-  style={{...placement,padding:'2px 8px',fontSize:11,lineHeight:'16px',background:'rgba(146, 96, 12, 0.95)',color:'#fff',borderRadius:4,pointerEvents:'none',zIndex:11}}>{text}</div>;
+ return <ContentTextNotice overlayId={id} text={reasons.join(' · ')} inDraftStrip={inDraftStrip} />;
 }

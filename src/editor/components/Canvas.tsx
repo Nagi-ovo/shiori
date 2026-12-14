@@ -18,6 +18,7 @@ import { PageCanvas } from "./PageCanvas";
 import { PdfPageColumn } from "./PdfPageColumn";
 import { useCanvasKeyboard } from "./useCanvasKeyboard";
 import { ContentTextOverlayLayer as OverlayLayer } from "./ContentTextOverlayLayer";
+import { ContentTextNoticeArea } from "./overlays/ContentTextNoticeArea";
 import { ScrollerContext } from "./ScrollerContext";
 import { PdfLinkLayer, type PdfLinkTarget } from "./PdfLinkLayer";
 import { TextHighlightLayer } from "./TextHighlightLayer";
@@ -803,14 +804,11 @@ export function Canvas({ doc }: Props) {
         minWidth: 0,
         minHeight: 0,
         background: T.paper,
-        // `clip`, not `hidden`. Both paint the same, but `hidden` makes this a
-        // scroll container — one that the user can never scroll back, because
-        // it shows no scrollbar and the wheel goes to the virtual list inside.
-        // Tabbing into a page below the fold made the browser scroll every
-        // ancestor to reveal the focused node, this one included, and the whole
-        // view slid up: blank strip at the bottom, content clipped off the top,
-        // no way to undo it. `clip` cannot be scrolled at all, programmatically
-        // or otherwise, so the browser skips it and scrolls the real scroller.
+        // Keep the page top fixed as notices below it change height.
+        display: "flex",
+        flexDirection: "column",
+        // With hidden, Tab could scroll this outer container too, leaving
+        // unreachable content above the real scroller. Clip prevents that.
         overflow: "clip",
         cursor: panning ? "grabbing" : spacePan ? "grab" : cursorFor[tool] ?? "default",
       }}
@@ -856,6 +854,7 @@ export function Canvas({ doc }: Props) {
         />
       ) : null}
       {pages.length === 0 ? null : (
+        <ContentTextNoticeArea>
         <div
           ref={setScrollerElement}
           data-shiori-pdf-scroller
@@ -1057,6 +1056,7 @@ export function Canvas({ doc }: Props) {
             })}
           </PdfPageColumn>
         </div>
+        </ContentTextNoticeArea>
       )}
     </div>
     </ScrollerContext.Provider>
