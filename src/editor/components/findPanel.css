@@ -21,8 +21,82 @@ body:not(:has([data-shiori-modal-open])) .shioriFindArea[data-edge="bottom"] {
   z-index: 43;
 }
 
-/* Keep the counter and navigation available in short windows. Empty,
-   loading and error messages still have their own row. */
+.shioriFindControls {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  column-gap: 8px;
+  padding: 10px;
+}
+
+.shioriFindControls > input {
+  height: 30px;
+  font: 13px/1 var(--opx-font-sans);
+}
+
+.shioriFindStatus {
+  font: 500 11px/1.4 var(--opx-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.shioriFindExcerpt {
+  border-top: 1px solid var(--opx-ruleSoft);
+  padding: 9px 12px 11px;
+}
+
+.shioriFindSnippet {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+/* A translated count can grow to 10,000+ results. Give it a bounded
+   column on wide panels and the button row on narrow ones. */
+@container find-area (width >= 400px) {
+  .shioriFindControls[data-has-match="true"] {
+    grid-template-columns: auto minmax(0, 1fr) fit-content(136px) repeat(3, auto);
+  }
+
+  .shioriFindControls[data-has-match="false"] .shioriFindStatus {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding: 10px 2px 0;
+  }
+}
+
+@container find-area (width < 400px) {
+  .shioriFindControls {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
+    gap: 4px;
+    padding: 10px 9px 4px;
+  }
+
+  .shioriFindControls > svg {
+    display: none;
+  }
+
+  .shioriFindControls > input {
+    grid-column: 1 / -1;
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .shioriFindControls > button {
+    min-height: 44px;
+  }
+
+  .shioriFindStatus {
+    padding-left: 4px;
+  }
+
+  .shioriFindSnippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+}
+
+/* A short window can lose the excerpt, never the count or controls. */
 @container find-area (max-height: 260px) {
   .shioriFindExcerpt {
     display: none;

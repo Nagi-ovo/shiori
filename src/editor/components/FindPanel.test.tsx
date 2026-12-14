@@ -67,6 +67,51 @@ describe("FindPanel navigation", () => {
     useEditorStore.setState(initialSnapshot, true);
   });
 
+  test("the named search field announces results even without a visible excerpt", async () => {
+    const view = render(
+      <FindPanel doc={fakeDoc(["alpha", "beta", "alpha"])} pages={pages} open onClose={() => undefined} />,
+    );
+    const user = userEvent.setup();
+    const input = view.getByRole("textbox", { name: "Find in document" });
+    const status = () => view.getByRole("status").textContent;
+    await user.type(input, "alpha");
+    await waitFor(() => expect(status()).toBe("1 / 2 matches"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(status()).toBe("2 / 2 matches"));
+    await user.type(input, "z");
+    await waitFor(() => expect(status()).toBe("No matches"));
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    await waitFor(() => expect(status()).toBe("Type to search this PDF"));
+  });
+
+  test("stepping from the query keeps the caret while Tab reaches all three buttons", async () => {
+    const view = render(
+      <FindPanel doc={fakeDoc(["alpha", "alphabet", "omega"])} pages={pages} open onClose={() => undefined} />,
+    );
+    const user = userEvent.setup();
+    const input = await view.findByPlaceholderText("Find in document");
+    await user.type(input, "alpha");
+    await view.findByText("1 / 2 matches");
+    const previous = view.getByRole("button", { name: "Previous match" });
+    const next = view.getByRole("button", { name: "Next match" });
+    await user.click(next);
+    await view.findByText("2 / 2 matches");
+    expect(document.activeElement === input).toBe(true);
+    await user.keyboard("bet");
+    await view.findByText("1 / 1 matches");
+    expect(view.getByDisplayValue("alphabet") === input).toBe(true);
+    await user.click(previous);
+    expect(document.activeElement === input).toBe(true);
+    await user.tab();
+    expect(document.activeElement === previous).toBe(true);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement === previous).toBe(true);
+    await user.tab();
+    expect(document.activeElement === next).toBe(true);
+    await user.tab();
+    expect(document.activeElement === view.getByRole("button", { name: "Close find" })).toBe(true);
+  });
+
   test("adding and undoing a highlight preserve Find progress on a corrected PDF", async () => {
     useEditorStore.setState({ model: { pages, overlays: [overlay({ pageId: "p3" })] } });
     const doc = fakeDoc(["alpha", "needle", "omega"]);
