@@ -29,7 +29,7 @@
   "src/editor/components/OverlayLayer.tsx": 63778,
   "src/editor/components/RightRail.tsx": 48264,
   "src/editor/components/TabStrip.tsx": 39698,
-  "src/editor/components/TextHighlightLayer.tsx": 64545,
+  "src/editor/components/TextHighlightLayer.tsx": 64538,
   "src/editor/components/Thumbnails.tsx": 41578,
   "src/editor/components/documentViewerGestures.ts": 20331,
   "src/editor/components/overlays/OverlayDom.render.test.tsx": 28028,
