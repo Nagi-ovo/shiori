@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
+import { Ic } from "./icons";
+import { IconBtn } from "./ui";
 
 import type { AcceptanceFinding, AcceptanceFindingKind } from "../../pdf/export/acceptance";
 
@@ -18,7 +20,9 @@ export function ExportReviewNotice({ findings }: { findings: readonly Acceptance
   return (
     <div
       role="alert"
+      tabIndex={-1}
       style={{
+        overflowWrap: "anywhere",
         padding: "11px 12px",
         borderRadius: 4,
         background: "#fff2cf",
@@ -49,6 +53,31 @@ export function ExportReviewNotice({ findings }: { findings: readonly Acceptance
   );
 }
 
+export function ExportReview({
+  findings,
+  busy,
+  onApprove,
+}: {
+  findings: readonly AcceptanceFinding[];
+  busy: boolean;
+  onApprove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <ExportReviewNotice findings={findings} />
+      <IconBtn tone="primary" onClick={onApprove} disabled={busy}>
+        <Ic.download />
+        <span>
+          {findings.every(({ kind }) => kind === "lost-text")
+            ? t("export.lostCharsConfirmAction")
+            : t("export.unexcisedConfirmAction")}
+        </span>
+      </IconBtn>
+    </div>
+  );
+}
+
 export function ExportErrorNotice({
   message,
   code,
@@ -63,7 +92,10 @@ export function ExportErrorNotice({
   const { t } = useTranslation();
   return (
     <div
+      role="alert"
+      tabIndex={-1}
       style={{
+        overflowWrap: "anywhere",
         padding: "10px 12px",
         borderRadius: 4,
         background: "#f7e2de",

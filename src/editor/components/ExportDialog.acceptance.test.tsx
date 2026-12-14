@@ -4,6 +4,7 @@ import { overlay } from "../../pdf/export/contentText/fixtures.test-support";
 import { exportSnapshotKey } from "../export/exportStatus";
 import {
   ExportDialog,
+  MockExportPermissionError,
   editorStore,
   render,
   exportCalls,
@@ -16,6 +17,42 @@ import {
 
 describe("ExportDialog acceptance", () => {
   setupExportDialogTests();
+
+  // A persistent action bar must not turn a second click at the same spot
+  // into approval. Take keyboard users to the warning or error itself.
+  test("review takes focus and a repeat press on Export cannot approve the warning", async () => {
+    fixture.runExport = async () => ({ bytes: Uint8Array.of(1), lostChars: 2 });
+    const view = render(<ExportDialog open onClose={() => undefined} />);
+    const trigger = view.getByRole("button", { name: "Export PDF" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const warning = await view.findByRole("alert");
+    expect(document.activeElement === warning).toBe(true);
+    fireEvent.keyDown(warning, { key: "Enter" });
+    fireEvent.click(trigger);
+    expect(saveCalls).toHaveLength(0);
+    expect(view.getByRole("button", { name: "Export with replacements" })).toBeDefined();
+
+    const back = view.getByRole("button", { name: "Go back" });
+    back.focus();
+    fireEvent.click(back);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(document.activeElement === view.getByRole("button", { name: "Cancel" })).toBe(true);
+    expect(saveCalls).toHaveLength(0);
+  });
+
+  test("a failed export focuses the explanation and exposes its diagnostics", async () => {
+    fixture.runExport = async () => {
+      throw new MockExportPermissionError(["pages"]);
+    };
+    const view = render(<ExportDialog open onClose={() => undefined} />);
+    fireEvent.click(view.getByRole("button", { name: "Export PDF" }));
+    const copy = await view.findByRole("button", { name: "Copy diagnostic info" });
+    const alert = view.getByRole("alert");
+    expect(document.activeElement === alert).toBe(true);
+    expect(alert.contains(copy)).toBe(true);
+    expect(saveCalls).toHaveLength(0);
+  });
 
   test("requires confirmation before saving substituted characters", async () => {
     fixture.runExport = async () => ({

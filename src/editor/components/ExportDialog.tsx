@@ -11,7 +11,7 @@ import {
   Section,
   type RadioOption,
 } from "./ui";
-import { ExportErrorNotice, ExportReviewNotice } from "./ExportNotices";
+import { ExportErrorNotice, ExportReview } from "./ExportNotices";
 import { ExportPagesSection } from "./ExportPagesSection";
 import { useEditorStore, useEditorStoreApi, type OpenedPdf } from "../store/store";
 import type { DocumentModel } from "../../pdf/model/types";
@@ -193,6 +193,16 @@ export function ExportDialog({
     const key = exportDialogCandidateKey({ ...previewRequest, quality });
     return reviewedExport.candidate.acceptance.key === key ? reviewedExport : null;
   }, [previewRequest, quality, reviewedExport]);
+
+  // The first child of Modal's scrollable body. scrollIntoView can also
+  // move the outer panel, hiding the title and Close button.
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const feedback = feedbackRef.current;
+    if (!feedback) return;
+    if (feedback.parentElement) feedback.parentElement.scrollTop = 0;
+    feedback.querySelector<HTMLElement>('[role="alert"]')?.focus({ preventScroll: true });
+  }, [error, review]);
 
   useEffect(() => {
     if (reviewedExport && !review) {
@@ -478,7 +488,50 @@ export function ExportDialog({
       onClose={busy ? () => undefined : onClose}
       title={t("export.title")}
       subtitle={opened.fileName}
+      footer={
+        <div
+          aria-busy={busy}
+          style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10 }}
+        >
+          <IconBtn
+            tone="outline"
+            onClick={review ? () => setReviewedExport(null) : onClose}
+            disabled={busy}
+          >
+            {review ? t("export.lostCharsConfirmCancel") : t("export.cancel")}
+          </IconBtn>
+          <IconBtn
+            tone="primary"
+            onClick={() => void onExport()}
+            disabled={busy || review !== null}
+          >
+            <Ic.download />
+            <span>{busy ? t("export.busy") : t("export.action")}</span>
+          </IconBtn>
+        </div>
+      }
     >
+      {(error || review) && (
+        <div ref={feedbackRef}>
+          {error && (
+            <ExportErrorNotice
+              message={error.message}
+              code={error.code}
+              copyState={copyState}
+              onCopy={onCopyDiagnostic}
+            />
+          )}
+          {/* Never replace Export in place with approval. A second click there
+              must not accept a warning the reader has not seen yet. */}
+          {review && (
+            <ExportReview
+              findings={review.candidate.acceptance.findings}
+              busy={busy}
+              onApprove={() => void onExport(review)}
+            />
+          )}
+        </div>
+      )}
       <ExportPagesSection
         range={range}
         onRangeChange={setRange}
@@ -528,71 +581,8 @@ export function ExportDialog({
       </Section>
 
       <ContentTextOutcomes outcomes={sizePreviews[quality].outcomes} />
-      {review && <ExportReviewNotice findings={review.candidate.acceptance.findings} />}
-
-      {error ? (
-        <ExportErrorNotice
-          message={error.message}
-          code={error.code}
-          copyState={copyState}
-          onCopy={onCopyDiagnostic}
-        />
-      ) : null}
-
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          marginTop: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div
-          style={{
-            flex: "1 1 180px",
-            minWidth: 0,
-            font: `12.5px/1.5 ${T.sans}`,
-            color: T.dim,
-          }}
-        >
-          {t("export.footer")}
-        </div>
-        {review ? (
-          <>
-            <IconBtn
-              onClick={() => setReviewedExport(null)}
-              tone="outline"
-              disabled={busy}
-            >
-              {t("export.lostCharsConfirmCancel")}
-            </IconBtn>
-            <IconBtn
-              tone="primary"
-              onClick={() => void onExport(review)}
-              disabled={busy}
-            >
-              <Ic.download />
-              <span>
-                {busy
-                  ? t("export.busy")
-                  : review.candidate.acceptance.findings.every(({ kind }) => kind === "lost-text")
-                    ? t("export.lostCharsConfirmAction")
-                    : t("export.unexcisedConfirmAction")}
-              </span>
-            </IconBtn>
-          </>
-        ) : (
-          <>
-            <IconBtn onClick={onClose} tone="outline" disabled={busy}>
-              {t("export.cancel")}
-            </IconBtn>
-            <IconBtn tone="primary" onClick={() => void onExport()} disabled={busy}>
-              <Ic.download />
-              <span>{busy ? t("export.busy") : t("export.action")}</span>
-            </IconBtn>
-          </>
-        )}
+      <div style={{ color: T.dim, font: `12.5px/1.5 ${T.sans}`, marginTop: 10 }}>
+        {t("export.footer")}
       </div>
     </Modal>
   );
