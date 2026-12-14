@@ -1,5 +1,6 @@
 import "../../test/setupDom";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Radio } from "./ui";
 
@@ -36,14 +37,11 @@ describe("Radio", () => {
   // a decorative <span>, so nothing focusable was left — every Radio group in
   // the app was unreachable without a mouse. In Export that meant page range,
   // annotation mode and quality could only ever be left at their defaults.
-  test("the inputs stay focusable rather than being display:none", () => {
-    const { inputs } = renderRadio();
-    expect(inputs.length).toBe(3);
-    for (const input of inputs) {
-      expect(input.style.display).not.toBe("none");
-      // Clipped to a pixel, but still a real control.
-      expect(input.style.position).toBe("absolute");
-    }
+  test("Tab focuses the checked radio in the group", async () => {
+    const { view } = renderRadio();
+    const selected = view.getByRole("radio", { name: "All pages", checked: true });
+    await userEvent.setup().tab();
+    expect(document.activeElement === selected).toBe(true);
   });
 
   test("options share one name, so they form a single radio group", () => {
