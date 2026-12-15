@@ -11,7 +11,6 @@ import {
 import { useTranslation } from "react-i18next";
 import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
-import { useIsMobile } from "../hooks/useIsMobile";
 import { useEscapeClose } from "./useEscapeClose";
 import { useFixedPopoverPosition } from "./useFixedPopoverPosition";
 import { useModalFocus } from "./useModalFocus";
@@ -870,65 +869,6 @@ export function ToggleRow({
         ) : null}
       </div>
     </label>
-  );
-}
-
-// ────── Segmented buttons (compact 3-way)
-export function SegButtons<V extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: V[];
-  value: V;
-  onChange?: (v: V) => void;
-}) {
-  // Let the text determine each segment's width before sharing spare room.
-  // At large text sizes a whole choice can move to the next line.
-  const isMobile = useIsMobile();
-  const mobileGrid = isMobile && options.length > 3;
-  return (
-    <div
-      style={{
-        display: mobileGrid ? "grid" : isMobile ? "flex" : "inline-flex",
-        gridTemplateColumns: mobileGrid ? "repeat(2, minmax(0, 1fr))" : undefined,
-        width: isMobile ? "100%" : undefined,
-        maxWidth: "100%",
-        flexWrap: "wrap",
-        gap: 1,
-        border: `1px solid ${T.rule}`,
-        borderRadius: 6,
-        background: T.rule,
-        overflow: "hidden",
-      }}
-    >
-      {options.map((o) => (
-        <button
-          key={o}
-          type="button"
-          onClick={() => onChange?.(o)}
-          // Which segment is current was carried by background colour alone.
-          // A screen-reader user heard "English, button. 中文, button." with
-          // nothing to say which one is in effect.
-          aria-pressed={o === value}
-          style={{
-            flex: "1 1 auto",
-            minWidth: 0,
-            maxWidth: "100%",
-            overflowWrap: "anywhere",
-            padding: isMobile ? "7px 6px" : "4px 10px",
-            font: T.control,
-            background: o === value ? T.ink : T.surface,
-            color: o === value ? T.cream : T.ink2,
-            border: "none",
-            cursor: "pointer",
-            whiteSpace: "normal",
-          }}
-        >
-          {o}
-        </button>
-      ))}
-    </div>
   );
 }
 

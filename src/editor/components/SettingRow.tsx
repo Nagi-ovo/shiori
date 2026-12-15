@@ -1,60 +1,90 @@
-import { T } from "../../design/tokens";
-import { useIsMobile } from "../hooks/useIsMobile";
+import { useId, type ReactNode } from "react";
+import type { SupportedLanguage } from "../../i18n";
+import "./SettingRow.css";
 
-// One labelled row in Settings: name and hint on the left, the control on
-// the right (stacked under the label on phones when `block` is set).
+type SettingLabel = {
+  name: string;
+  hint?: string;
+};
+
 export function SettingRow({
   name,
   hint,
   children,
-  block,
-}: {
-  name: string;
-  hint?: string;
-  children: React.ReactNode;
-  // Wide controls (the three-option segmented switches) stack full-width under
-  // the label on phones — the panel is only ~320px there, too tight to keep a
-  // long-CJK segmented control inline. Compact toggles stay inline at the right
-  // (cleaner, and they always fit), so they leave this off.
-  block?: boolean;
-}) {
-  const isMobile = useIsMobile();
-  const stacked = isMobile && block;
+}: SettingLabel & { children: ReactNode }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: stacked ? "column" : "row",
-        alignItems: stacked ? "stretch" : "center",
-        flexWrap: stacked ? "nowrap" : "wrap",
-        gap: stacked ? 8 : "8px 12px",
-        padding: "10px 0",
-        borderBottom: `1px solid ${T.ruleSoft}`,
-      }}
-    >
-      {/* Off the stacked path, keep a floor under the text column: a wide
-          control sharing the row would otherwise squeeze it toward zero, and
-          since CJK has no word breaks the label collapses into a
-          one-character-per-line stack. */}
-      <div style={{ flex: stacked ? "0 0 auto" : "1 1 150px" }}>
-        <div style={{ font: T.label, color: T.ink }}>
-          {name}
-        </div>
-        {hint ? (
-          <div
-            style={{
-              font: T.hint,
-              color: T.dim,
-              marginTop: 2,
-            }}
-          >
-            {hint}
-          </div>
-        ) : null}
+    <div className="shioriSettingRow">
+      <div>
+        <div className="shioriSettingName">{name}</div>
+        {hint && <div className="shioriSettingHint">{hint}</div>}
       </div>
-      <div style={{ flex: "0 0 auto", maxWidth: "100%", width: stacked ? "100%" : undefined }}>
-        {children}
-      </div>
+      {children}
     </div>
+  );
+}
+
+type SettingChoiceProps<V extends string> = SettingLabel & {
+  options: readonly V[];
+  value: NoInfer<V>;
+  label: (option: V) => string;
+  optionLang?: (option: V) => SupportedLanguage;
+  onChange: (option: V) => void;
+  // Arrow navigation selects a radio immediately. Settings that can trigger
+  // network requests must wait for an explicit press.
+  activation: "automatic" | "explicit";
+  children?: ReactNode;
+};
+
+export function SettingChoice<const V extends string>({
+  name,
+  hint,
+  options,
+  value,
+  label,
+  optionLang,
+  activation,
+  onChange,
+  children,
+}: SettingChoiceProps<V>) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  return (
+    <fieldset className="shioriSettingChoice" aria-describedby={hintId}>
+      <legend className="shioriSettingName">{name}</legend>
+      {hint && <div className="shioriSettingHint" id={hintId}>{hint}</div>}
+      <div className="shioriSettingOptions">
+        {options.map((option) => {
+          const selected = option === value;
+          const lang = optionLang?.(option);
+          if (activation === "explicit") {
+            return (
+              <button
+                key={option}
+                className="shioriSettingOption"
+                lang={lang}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onChange(option)}
+              >
+                {label(option)}
+              </button>
+            );
+          }
+          return (
+            <label key={option} className="shioriSettingOption" lang={lang}>
+              <input
+                type="radio"
+                name={id}
+                value={option}
+                checked={selected}
+                onChange={() => onChange(option)}
+              />
+              {label(option)}
+            </label>
+          );
+        })}
+      </div>
+      {children}
+    </fieldset>
   );
 }

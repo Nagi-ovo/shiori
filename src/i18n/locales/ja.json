@@ -770,7 +770,6 @@
     "close": "閉じる",
     "sections": {
       "appearance": "外観",
-      "language": "言語",
       "privacy": "プライバシー",
       "performance": "パフォーマンス",
       "about": "情報"
@@ -827,7 +826,6 @@
       "Roomy": "広い"
     },
     "language": "表示言語",
-    "languageHint": "UI の表示言語を切り替えます。",
     "languageOptions": {
       "en": "English",
       "zh": "中文",

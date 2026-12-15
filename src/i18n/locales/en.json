@@ -783,7 +783,6 @@
     "close": "Close",
     "sections": {
       "appearance": "Appearance",
-      "language": "Language",
       "privacy": "Privacy",
       "performance": "Performance",
       "about": "About"
@@ -840,7 +839,6 @@
       "Roomy": "Roomy"
     },
     "language": "Language",
-    "languageHint": "Interface text.",
     "languageOptions": {
       "en": "English",
       "zh": "中文",

@@ -4,13 +4,7 @@ import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { COLOR_MODE_OPTIONS, THEME_OPTIONS } from "../../design/theme";
 import { PDF_PAPER_TONE_OPTIONS } from "../../design/pdfPaperTone";
 import { Ic } from "./icons";
-import {
-  IconBtn,
-  MiniIconBtn,
-  Section,
-  SegButtons,
-  Switch,
-} from "./ui";
+import { IconBtn, MiniIconBtn, Section, Switch } from "./ui";
 import { useEscapeClose } from "./useEscapeClose";
 import { useModalFocus } from "./useModalFocus";
 import { rememberSettingsFallback } from "./toolbarFocus";
@@ -36,14 +30,16 @@ import { SponsorModal } from "./SponsorModal";
 import { AccentColorSetting } from "./AccentColorSetting";
 import { PdfPaperColorSetting } from "./PdfPaperColorSetting";
 import { StorageControls } from "./SettingsStorage";
-import { SettingRow } from "./SettingRow";
+import { SettingChoice, SettingRow } from "./SettingRow";
 import { AboutCard, type UpdateCheckState } from "./SettingsAbout";
 
+const PAGE_MARGINS = ["Tight", "Comfortable", "Roomy"] satisfies readonly PrefsMargin[];
+const TERMINAL_THEMES = ["Auto", ...THEME_OPTIONS] satisfies readonly PrefsTerminalTheme[];
 const REMOTE_IMAGE_POLICIES = [
   "ask",
   "always",
   "never",
-] as const satisfies readonly RemoteImagePolicy[];
+] satisfies readonly RemoteImagePolicy[];
 
 type Props = {
   open: boolean;
@@ -74,7 +70,7 @@ function SettingsPanelView({
   onCheckForUpdates,
   onOpenChangelog,
 }: Omit<Props, "open">) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const backdropPressRef = useRef(false);
@@ -114,8 +110,6 @@ function SettingsPanelView({
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
-
-  const lang = currentLanguage();
 
   const colorModeLabel = (v: PrefsColorMode) =>
     t(`settings.colorModeOptions.${v}`);
@@ -215,81 +209,57 @@ function SettingsPanelView({
           style={{
             flex: 1,
             overflowY: "auto",
+            // Chrome can miss text size changes on a fieldset container.
+            container: "settings / inline-size",
             scrollPaddingBlock: 6,
             padding:
               "16px calc(22px + var(--shiori-safe-right, 0px)) calc(22px + var(--shiori-safe-bottom, 0px)) 22px",
           }}
         >
-          <Section label={t("settings.sections.language")}>
-            <SettingRow
+          <div style={{ marginBottom: 18 }}>
+            <SettingChoice
               name={t("settings.language")}
-              hint={t("settings.languageHint")}
-              block
-            >
-              <SegButtons<string>
-                options={(SUPPORTED_LANGUAGES as readonly string[]).map(
-                  (l) => langLabel(l as SupportedLanguage),
-                )}
-                value={langLabel(lang)}
-                onChange={(label) => {
-                  const idx = (
-                    SUPPORTED_LANGUAGES as readonly string[]
-                  ).findIndex((l) => langLabel(l as SupportedLanguage) === label);
-                  const next = SUPPORTED_LANGUAGES[idx] ?? "en";
-                  void changeLanguage(next);
-                  void i18n.changeLanguage(next);
-                }}
-              />
-            </SettingRow>
-          </Section>
+              activation="automatic"
+              options={SUPPORTED_LANGUAGES}
+              value={currentLanguage()}
+              label={langLabel}
+              optionLang={(language) => language}
+              onChange={(language) => void changeLanguage(language)}
+            />
+          </div>
 
           <Section label={t("settings.sections.appearance")}>
-            <SettingRow name={t("settings.colorMode")} block>
-              <SegButtons<string>
-                options={COLOR_MODE_OPTIONS.map(colorModeLabel)}
-                value={colorModeLabel(prefs.colorMode)}
-                onChange={(label) => {
-                  const next =
-                    COLOR_MODE_OPTIONS.find((v) => colorModeLabel(v) === label) ??
-                    "Light";
-                  setPrefs({ colorMode: next });
-                }}
-              />
-            </SettingRow>
-            <SettingRow name={t("settings.theme")} block>
-              <SegButtons<string>
-                options={THEME_OPTIONS.map(themeLabel)}
-                value={themeLabel(prefs.theme)}
-                onChange={(label) => {
-                  const next =
-                    THEME_OPTIONS.find((v) => themeLabel(v) === label) ??
-                    "Default";
-                  setPrefs({ theme: next });
-                }}
-              />
-            </SettingRow>
+            <SettingChoice
+              name={t("settings.colorMode")}
+              activation="automatic"
+              options={COLOR_MODE_OPTIONS}
+              value={prefs.colorMode}
+              label={colorModeLabel}
+              onChange={(colorMode) => setPrefs({ colorMode })}
+            />
+            <SettingChoice
+              name={t("settings.theme")}
+              activation="automatic"
+              options={THEME_OPTIONS}
+              value={prefs.theme}
+              label={themeLabel}
+              onChange={(theme) => setPrefs({ theme })}
+            />
             <AccentColorSetting
               accentColor={prefs.accentColor}
               colorMode={prefs.colorMode}
               theme={prefs.theme}
               onChange={(accentColor) => setPrefs({ accentColor })}
             />
-            <SettingRow
+            <SettingChoice
               name={t("settings.pdfPaperTone")}
               hint={t("settings.pdfPaperToneHint")}
-              block
+              activation="automatic"
+              options={PDF_PAPER_TONE_OPTIONS}
+              value={prefs.pdfPaperTone}
+              label={pdfPaperToneLabel}
+              onChange={(pdfPaperTone) => setPrefs({ pdfPaperTone })}
             >
-              <SegButtons<string>
-                options={PDF_PAPER_TONE_OPTIONS.map(pdfPaperToneLabel)}
-                value={pdfPaperToneLabel(prefs.pdfPaperTone)}
-                onChange={(label) => {
-                  const next =
-                    PDF_PAPER_TONE_OPTIONS.find(
-                      (value) => pdfPaperToneLabel(value) === label,
-                    ) ?? "Original";
-                  setPrefs({ pdfPaperTone: next });
-                }}
-              />
               {prefs.pdfPaperTone === "Custom" ? (
                 <PdfPaperColorSetting
                   color={prefs.pdfPaperCustomColor}
@@ -298,45 +268,27 @@ function SettingsPanelView({
                   }
                 />
               ) : null}
-            </SettingRow>
+            </SettingChoice>
             {CAPABILITIES.embeddedTerminal ? (
               <>
-                <SettingRow
+                <SettingChoice
                   name={t("settings.terminalColorMode")}
                   hint={t("settings.terminalColorModeHint")}
-                  block
-                >
-                  <SegButtons<string>
-                    options={COLOR_MODE_OPTIONS.map(terminalColorModeLabel)}
-                    value={terminalColorModeLabel(prefs.terminalColorMode)}
-                    onChange={(label) => {
-                      const next =
-                        COLOR_MODE_OPTIONS.find(
-                          (v) => terminalColorModeLabel(v) === label,
-                        ) ?? "Auto";
-                      setPrefs({ terminalColorMode: next });
-                    }}
-                  />
-                </SettingRow>
-                <SettingRow
+                  activation="automatic"
+                  options={COLOR_MODE_OPTIONS}
+                  value={prefs.terminalColorMode}
+                  label={terminalColorModeLabel}
+                  onChange={(terminalColorMode) => setPrefs({ terminalColorMode })}
+                />
+                <SettingChoice
                   name={t("settings.terminalTheme")}
                   hint={t("settings.terminalThemeHint")}
-                  block
-                >
-                  <SegButtons<string>
-                    options={(["Auto", ...THEME_OPTIONS] as const).map(
-                      terminalThemeLabel,
-                    )}
-                    value={terminalThemeLabel(prefs.terminalTheme)}
-                    onChange={(label) => {
-                      const next =
-                        (["Auto", ...THEME_OPTIONS] as const).find(
-                          (v) => terminalThemeLabel(v) === label,
-                        ) ?? "Auto";
-                      setPrefs({ terminalTheme: next });
-                    }}
-                  />
-                </SettingRow>
+                  activation="automatic"
+                  options={TERMINAL_THEMES}
+                  value={prefs.terminalTheme}
+                  label={terminalThemeLabel}
+                  onChange={(terminalTheme) => setPrefs({ terminalTheme })}
+                />
               </>
             ) : null}
             <SettingRow
@@ -349,27 +301,15 @@ function SettingsPanelView({
                 onChange={(v) => setPrefs({ serifHeadings: v })}
               />
             </SettingRow>
-            <SettingRow
+            <SettingChoice
               name={t("settings.pageMargin")}
               hint={t("settings.pageMarginHint")}
-              block
-            >
-              <SegButtons<string>
-                options={(["Tight", "Comfortable", "Roomy"] as PrefsMargin[]).map(
-                  marginLabel,
-                )}
-                value={marginLabel(prefs.pageMargin)}
-                onChange={(label) => {
-                  const idx = (
-                    ["Tight", "Comfortable", "Roomy"] as PrefsMargin[]
-                  ).findIndex((v) => marginLabel(v) === label);
-                  const next =
-                    (["Tight", "Comfortable", "Roomy"] as PrefsMargin[])[idx] ??
-                    "Comfortable";
-                  setPrefs({ pageMargin: next });
-                }}
-              />
-            </SettingRow>
+              activation="automatic"
+              options={PAGE_MARGINS}
+              value={prefs.pageMargin}
+              label={marginLabel}
+              onChange={(pageMargin) => setPrefs({ pageMargin })}
+            />
             <SettingRow
               name={t("settings.annotationAnimations")}
               hint={t("settings.annotationAnimationsHint")}
@@ -394,23 +334,15 @@ function SettingsPanelView({
             ) : null}
           </Section>
           <Section label={t("settings.sections.privacy")}>
-            <SettingRow
+            <SettingChoice
               name={t("settings.remoteImagePolicy")}
               hint={t("settings.remoteImagePolicyHint")}
-              block
-            >
-              <SegButtons<string>
-                options={REMOTE_IMAGE_POLICIES.map(remoteImagePolicyLabel)}
-                value={remoteImagePolicyLabel(prefs.remoteImagePolicy)}
-                onChange={(label) => {
-                  const idx = REMOTE_IMAGE_POLICIES.findIndex(
-                    (v) => remoteImagePolicyLabel(v) === label,
-                  );
-                  const next = REMOTE_IMAGE_POLICIES[idx] ?? "ask";
-                  setPrefs({ remoteImagePolicy: next });
-                }}
-              />
-            </SettingRow>
+              activation="explicit"
+              options={REMOTE_IMAGE_POLICIES}
+              value={prefs.remoteImagePolicy}
+              label={remoteImagePolicyLabel}
+              onChange={(remoteImagePolicy) => setPrefs({ remoteImagePolicy })}
+            />
             {CAPABILITIES.embeddedBrowserPanel ? (
               <SettingRow
                 name={t("settings.browserPersistSession")}

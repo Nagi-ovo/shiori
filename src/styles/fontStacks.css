@@ -1,8 +1,9 @@
-/* Interface type belongs to the language of the surface. Release notes can
-   fall back to a different translation, so resolve their font variables
-   locally. Document fonts below remain independent of interface settings. */
+/* Resolve type at each interface language boundary, including language
+   choices and fallback translations of release notes. Document fonts below
+   remain independent of interface settings. */
 :root,
-.shioriReleaseNotes {
+.shioriReleaseNotes,
+.shioriSettingOption[lang] {
   --opx-cjk-sans: "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans",
     "Yu Gothic UI", "Noto Sans CJK SC", "Noto Sans CJK JP", "Shiori UI SC", "Shiori UI JP";
   --opx-font-sans: system-ui, -apple-system, "Segoe UI", var(--opx-cjk-sans), sans-serif;
@@ -21,14 +22,14 @@
   --opx-type-control: 500 0.8125rem / 1.35 var(--opx-font-sans);
 }
 
-:is(:root, .shioriReleaseNotes):lang(zh) {
+:is(:root, .shioriReleaseNotes, .shioriSettingOption[lang]):lang(zh) {
   --opx-cjk-sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
     "Noto Sans CJK SC", "Source Han Sans SC", "Shiori UI SC", "Shiori UI JP";
   --opx-font-book: var(--opx-latin-serif), "Songti SC", "SimSun", "Noto Serif CJK SC",
     "Source Han Serif SC", var(--opx-cjk-sans), serif;
 }
 
-:is(:root, .shioriReleaseNotes):lang(ja) {
+:is(:root, .shioriReleaseNotes, .shioriSettingOption[lang]):lang(ja) {
   --opx-cjk-sans: "Hiragino Sans", "Yu Gothic UI", "Meiryo",
     "Noto Sans CJK JP", "Source Han Sans JP", "Shiori UI JP", "Shiori UI SC";
   --opx-font-book: var(--opx-latin-serif), "Hiragino Mincho ProN", "Yu Mincho",

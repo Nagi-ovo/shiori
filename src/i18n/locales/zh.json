@@ -770,7 +770,6 @@
     "close": "关闭",
     "sections": {
       "appearance": "外观",
-      "language": "语言",
       "privacy": "隐私",
       "performance": "性能",
       "about": "关于"
@@ -827,7 +826,6 @@
       "Roomy": "宽松"
     },
     "language": "界面语言",
-    "languageHint": "切换界面文字。",
     "languageOptions": {
       "en": "English",
       "zh": "中文",

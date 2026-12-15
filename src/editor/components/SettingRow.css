@@ -1,0 +1,123 @@
+.shioriSettingRow,
+.shioriSettingChoice {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-block-end: 1px solid var(--opx-ruleSoft);
+}
+
+.shioriSettingRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+/* Keep inline switches from squeezing translated hints into a tall sliver. */
+.shioriSettingRow > :first-child {
+  flex: 1 1 150px;
+}
+
+.shioriSettingRow > :last-child {
+  flex: none;
+  max-inline-size: 100%;
+}
+
+.shioriSettingName {
+  padding: 0;
+  color: var(--opx-ink);
+  font: var(--opx-type-label);
+}
+
+.shioriSettingHint {
+  margin-block-start: 2px;
+  color: var(--opx-dim);
+  font: var(--opx-type-hint);
+}
+
+.shioriSettingChoice {
+  padding-block-start: 0;
+}
+
+.shioriSettingOptions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+/* Measure available space in text units. Stack the whole group when large
+   type or window insets leave too little room for a line of three labels. */
+@container settings (width < 16.5rem) {
+  .shioriSettingOptions {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.shioriSettingOption {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 36px;
+  margin: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-surface);
+  color: var(--opx-ink2);
+  font: var(--opx-type-control);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (max-width: 959px), (any-pointer: coarse) {
+  .shioriSettingOption { min-block-size: 44px; }
+}
+
+.shioriSettingOption > input {
+  position: absolute;
+  /* Include the label border in the native control's touch target. */
+  inset: -1px;
+  inline-size: calc(100% + 2px);
+  block-size: calc(100% + 2px);
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+@media (hover: hover) {
+  .shioriSettingOption:hover { border-color: var(--opx-dim); }
+}
+
+.shioriSettingOption:has(> input:checked),
+.shioriSettingOption[aria-pressed="true"] {
+  border-color: var(--opx-ink);
+  background: var(--opx-ink);
+  color: var(--opx-cream);
+}
+
+.shioriSettingOption:focus-visible,
+.shioriSettingOption:has(> input:focus-visible) {
+  outline: 2px solid var(--opx-accentText);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .shioriSettingOption:has(> input:checked),
+  .shioriSettingOption[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+
+  .shioriSettingOption:focus-visible,
+  .shioriSettingOption:has(> input:focus-visible) {
+    outline-color: CanvasText;
+  }
+}
