@@ -61,8 +61,7 @@ describe("reserved workspace source writes", () => {
       attachRecentThumb,
       replaceRecent,
     } = await import("../editor/recentDocs");
-    const { protectedWorkspaceCacheIds, removeWorkspaceSourceIfUnreferenced } =
-      await import("./workspaceStorage");
+    const { removeWorkspaceSourceIfUnreferenced } = await import("./workspaceStorage");
     const id = await putWorkspaceSource(source("Draft.md", 1));
     const missingName = await putWorkspaceSource(source("Old.md", 2));
     const key = "shiori:recent:v1";
@@ -73,8 +72,8 @@ describe("reserved workspace source writes", () => {
     ]));
     try {
       expect(getRecent()).toEqual([]);
-      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(true);
-      expect(protectedWorkspaceCacheIds([]).has(missingName)).toBe(true);
+      await removeWorkspaceSourceIfUnreferenced(missingName, []);
+      expect((await getWorkspaceSource(missingName))?.name).toBe("Old.md");
       const paper = { name: "a.pdf", path: "/a.pdf", pages: 8, size: 5 };
       expect(recordRecent(paper)).toBe(true);
       updateRecentLastPage(paper.path, 1);
@@ -94,10 +93,13 @@ describe("reserved workspace source writes", () => {
       for (let i = 0; i < 7; i++) {
         expect(recordRecent({ ...paper, path: `/draft-${i}.pdf` })).toBe(true);
       }
-      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(true);
-      expect(protectedWorkspaceCacheIds([]).has(missingName)).toBe(false);
+      await removeWorkspaceSourceIfUnreferenced(id, []);
+      await removeWorkspaceSourceIfUnreferenced(missingName, []);
+      expect((await getWorkspaceSource(id))?.name).toBe("Draft.md");
+      expect(await getWorkspaceSource(missingName)).toBeUndefined();
       expect(recordRecent({ ...paper, path: "/eighth.pdf" })).toBe(true);
-      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(false);
+      await removeWorkspaceSourceIfUnreferenced(id, []);
+      expect(await getWorkspaceSource(id)).toBeUndefined();
     } finally {
       if (old === null) localStorage.removeItem(key);
       else localStorage.setItem(key, old);
@@ -122,10 +124,9 @@ describe("reserved workspace source writes", () => {
     for (const id of saved) expect(await getWorkspaceSource(id)).toBeDefined();
   });
 
-  // Window A's tab (or its still-opening drop) points at a row this window
-  // never saw; this window's quota sweep must evict around it.
-  test("a write's quota sweep keeps a row another window holds", async () => {
+  test("closing a shared tab and admitting new files respect the last open window", async () => {
     const { putWorkspaceSource } = await import("../storage/workspace");
+    const { removeWorkspaceSourceIfUnreferenced } = await import("./workspaceStorage");
     const heldElsewhere = await putWorkspaceSource(source("a.md", 1));
     const windowA = createDraftProtection({
       storage: () => localStorage,
@@ -142,9 +143,14 @@ describe("reserved workspace source writes", () => {
       __workspaceTest.setSourceCapBytes(30);
       await putReservedWorkspaceSource(source("b.md", 2)).catch(() => undefined);
       expect(await getWorkspaceSource(heldElsewhere)).toBeDefined();
+
+      await removeWorkspaceSourceIfUnreferenced(heldElsewhere, []);
+      expect((await getWorkspaceSource(heldElsewhere))?.name).toBe("a.md");
     } finally {
       releaseA();
     }
+    await removeWorkspaceSourceIfUnreferenced(heldElsewhere, []);
+    expect(await getWorkspaceSource(heldElsewhere)).toBeUndefined();
   });
 
   // Window B reserves and writes its row after this window's write began.

@@ -30,50 +30,36 @@ export function persistWorkspaceMetadataNow(): boolean {
   });
 }
 
-// Returns the real IndexedDB promise so a caller that must know whether the
-// row actually went away (the merge abandon path) can await it. The other
-// call sites are fire-and-forget and ignore it.
-export function removeWorkspaceSourceIfUnreferenced(
-  cacheId: string,
-  tabsSnapshot: WorkspaceRuntimeTab[] = workspaceStore().getState().tabs,
-): Promise<void> {
-  releaseWorkspaceSource(cacheId);
+// Closing a tab and making room for a write must honor the same owners.
+// Check each time. A second window may have opened the file in the meantime.
+function isSourceInUse({
+  cacheId,
+  tabs = workspaceStore().getState().tabs,
+}: {
+  cacheId: string;
+  tabs?: readonly WorkspaceRuntimeTab[];
+}): boolean {
+  if (tabs.some((tab) => workspaceCacheIdsForTab(tab).includes(cacheId))) return true;
+  if (reservedWorkspaceSourceIds().includes(cacheId)) return true;
+  if (workspaceSourcesOfOtherWindows().includes(cacheId)) return true;
   const recent = recentCacheIds();
-  if (
-    !recent ||
-    recent.has(cacheId) ||
-    tabsSnapshot.some((tab) => workspaceCacheIdsForTab(tab).includes(cacheId))
-  ) {
-    return Promise.resolve();
-  }
-  return removeWorkspaceSource(cacheId);
+  return !recent || recent.has(cacheId);
 }
 
-/**
- * Cache rows a tab, a recents entry or a still-opening document points at, in
- * this window or another.
- */
-export function protectedWorkspaceCacheIds(
-  tabsSnapshot: WorkspaceRuntimeTab[] = workspaceStore().getState().tabs,
-): ProtectedSourceIds {
-  const recent = recentCacheIds();
-  if (!recent) return { has: () => true };
-  const ids = new Set<string>([
-    ...reservedWorkspaceSourceIds(),
-    ...workspaceSourcesOfOtherWindows(),
-    ...recent,
-  ]);
-  for (const tab of tabsSnapshot) {
-    for (const cacheId of workspaceCacheIdsForTab(tab)) ids.add(cacheId);
-  }
-  return ids;
+// The merge abandon path waits for the IndexedDB deletion to finish.
+export function removeWorkspaceSourceIfUnreferenced(
+  cacheId: string,
+  tabsSnapshot?: readonly WorkspaceRuntimeTab[],
+): Promise<void> {
+  releaseWorkspaceSource(cacheId);
+  if (isSourceInUse({ cacheId, tabs: tabsSnapshot })) return Promise.resolve();
+  return removeWorkspaceSource(cacheId);
 }
 
 const enqueueSourceWrite = createSerialQueue();
 
-/** The protected rows as they are whenever a deletion asks. */
-const liveProtectedWorkspaceCacheIds = {
-  has: (id: string) => protectedWorkspaceCacheIds().has(id),
+const liveProtectedWorkspaceCacheIds: ProtectedSourceIds = {
+  has: (cacheId) => isSourceInUse({ cacheId }),
 };
 
 /**
