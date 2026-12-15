@@ -13,6 +13,8 @@ import {
   updateRecentLastPage,
 } from "./recentDocs";
 
+const RECENT_KEY = "shiori:recent:v1";
+
 class MemoryStorage implements Storage {
   private readonly data = new Map<string, string>();
   get length(): number {
@@ -41,7 +43,7 @@ class FailingStorage extends MemoryStorage {
   }
 }
 
-describe("recentDocs lastViewedPageIndex", () => {
+describe("Recent documents", () => {
   let original: Storage | undefined;
 
   beforeEach(() => {
@@ -59,6 +61,126 @@ describe("recentDocs lastViewedPageIndex", () => {
         value: original,
       });
     }
+  });
+
+  test("recovers file identity and position independently from damaged previews", () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([
+      null,
+      { name: "notes.md", size: 92, pages: 0, savedAt: 5, kind: "markdown",
+        webFileHandleId: "source", cacheId: "draft", textPreview: { title: "Later" } },
+      { name: "clipping.html", cacheId: "clip", kind: "html", htmlPreview: ["old"] },
+      { name: "book.pdf", pages: 40, size: 20, savedAt: 30, cacheId: "book",
+        path: "  ", webFileHandleId: 33, thumb: false, lastViewedPageIndex: 15 },
+      { name: "article.MD", savedAt: 0, cacheId: "other", kind: { id: "old" },
+        textPreview: "Remember this", size: -1, pages: "none" },
+    ]));
+    const entries = getRecent();
+    expect(entries.map(recentEntryKey)).toEqual(["source", "clip", "book", "other"]);
+    expect(entries[0]?.textPreview).toBeUndefined();
+    expect(entries[0]?.cacheId).toBe("draft");
+    expect(entries[1]?.htmlPreview).toBeUndefined();
+    expect(entries[2]?.thumb).toBeUndefined();
+    expect(getRecentLastPage("book")).toBe(15);
+    expect(entries[3]).toMatchObject({
+      kind: "markdown",
+      textPreview: "Remember this",
+      size: 0,
+      pages: 0,
+    });
+  });
+
+  test("retains local covers and never offers a remote, active or empty image source", () => {
+    const jpeg = "data:image/jpeg;base64,/9j/2Q==";
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const covers = [
+      "https://localhost/cover.png",
+      "/cover.jpg",
+      "data:image/svg+xml;base64,PHN2Zy8+",
+      "data:image/jpeg;base64,",
+      "data:image/jpeg;base64,a?b",
+      jpeg,
+      png,
+    ];
+    localStorage.setItem(RECENT_KEY, JSON.stringify(covers.map((thumb, i) => ({
+      name: `paper-${i}.pdf`, pages: 5, size: 100, savedAt: 1, thumb,
+      cacheId: `book-${i}`,
+    }))));
+    expect(getRecent().map((entry) => entry.thumb)).toEqual([
+      undefined, undefined, undefined, undefined, undefined, jpeg, png,
+    ]);
+  });
+
+  test("a bad reading position never hides a valid file or changes its kind", () => {
+    const names = ["manual", "form.pdf", "a.docx", "page.html"];
+    const positions = [-1, 1.5, "2", 0];
+    const kinds = [undefined, "pdf", "docx", "html"];
+    localStorage.setItem(RECENT_KEY, JSON.stringify(names.map((name, i) => ({
+      name, pages: 4, path: name, kind: kinds[i], savedAt: 1, size: 5,
+      lastViewedPageIndex: positions[i],
+      htmlPreview: name === "page.html" ? "<p>Summary</p>" : undefined,
+    }))));
+    expect(getRecent().map((entry) => entry.name)).toEqual(names);
+    expect(getRecent().map((entry) => entry.kind ?? "pdf")).toEqual([
+      "pdf", "pdf", "docx", "html",
+    ]);
+    expect(names.map(getRecentLastPage)).toEqual([undefined, undefined, undefined, 0]);
+    expect(getRecent()[3]?.htmlPreview).toBe("<p>Summary</p>");
+  });
+
+  test("reads a damaged index as empty without losing future visits", () => {
+    for (const raw of ["null", "{}", "'unfinished", "[1,false,null]"]) {
+      localStorage.setItem(RECENT_KEY, raw);
+      expect(getRecent()).toEqual([]);
+    }
+    expect(recordRecent({ name: "report.pdf", pages: 3, size: 15 })).toBe(true);
+    expect(getRecent()[0]?.name).toBe("report.pdf");
+  });
+
+  test("a temporary read error cannot replace the last good list with a new visit", () => {
+    let blocked = false;
+    class IntermittentStorage extends MemoryStorage {
+      override getItem(key: string): string | null {
+        if (blocked) throw new Error("Read unavailable");
+        return super.getItem(key);
+      }
+    }
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: new IntermittentStorage(),
+    });
+    const paper = { name: "notes.pdf", pages: 12, size: 80, cacheId: "notes" };
+    expect(recordRecent(paper)).toBe(true);
+    const previous = getRecent()[0];
+    if (!previous) throw new Error("Expected the cached PDF");
+    blocked = true;
+    expect(getRecent()).toEqual([]);
+    const next = { ...paper, cacheId: "another" };
+    const saved = recordRecent(next);
+    const replaced = replaceRecent(previous, next);
+    updateRecentLastPage("notes", 7);
+    forgetRecent(previous);
+    blocked = false;
+    expect(getRecent()).toEqual([previous]);
+    expect([saved, replaced]).toEqual([false, false]);
+    expect(recordRecent(next)).toBe(true);
+    expect(getRecent().map(recentEntryKey)).toEqual(["another", "notes"]);
+  });
+
+  test("a recovered file takes one slot in the list even if its source changed", () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([
+      { name: "Newer", kind: "future", cacheId: "recovered", size: 5, pages: 0, savedAt: 3 },
+      { name: "manual.pdf", savedAt: 2, size: 5, pages: 1, path: "/manual.pdf" },
+    ]));
+    expect(getRecent().map((entry) => entry.name)).toEqual(["manual.pdf"]);
+    expect(recordRecent({
+      name: "notes.md", kind: "markdown", size: 52, pages: 0,
+      cacheId: "recovered", webFileHandleId: "notes-handle",
+    })).toBe(true);
+    for (let i = 0; i < 6; i++) {
+      recordRecent({ name: `paper-${i}.pdf`, pages: 2, size: 17 });
+    }
+    expect(getRecent().map(recentEntryKey)).toContain("/manual.pdf");
+    expect(getRecent().map(recentEntryKey)).toContain("notes-handle");
   });
 
   test("getRecentLastPage returns undefined for missing entries", () => {
@@ -312,7 +434,7 @@ describe("recentDocs lastViewedPageIndex", () => {
     expect(getRecentLastPage("old-handle")).toBeUndefined();
   });
 
-  test("isRecentEntry tolerates legacy entries without lastViewedPageIndex", () => {
+  test("accepts legacy entries without a saved page", () => {
     // Hand-write a v1-style entry into localStorage.
     localStorage.setItem(
       "shiori:recent:v1",

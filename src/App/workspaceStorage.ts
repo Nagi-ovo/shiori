@@ -1,12 +1,13 @@
 import { nanoid } from "nanoid";
 import type { LoadedDocumentPayload } from "../documents/types";
-import { getRecent, type RecentEntry } from "../editor/recentDocs";
+import { recentCacheIds } from "../editor/recentDocs";
 import { createSerialQueue } from "../shared/serialQueue";
 import { repairRuntimeSessions } from "../storage/runtimeSessions";
 import {
   putWorkspaceSource,
   removeWorkspaceSource,
   saveWorkspaceState,
+  type ProtectedSourceIds,
 } from "../storage/workspace";
 import {
   releaseWorkspaceSource,
@@ -17,17 +18,6 @@ import {
 import { metaFromRuntimeTab, workspaceStore } from "../workspace/appWorkspace";
 import { workspaceCacheIdsForTab } from "../workspace/tabSources";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
-
-export function cacheSourceIsReferenced(
-  cacheId: string,
-  tabs: WorkspaceRuntimeTab[],
-  recentEntries: RecentEntry[] = getRecent(),
-): boolean {
-  return (
-    tabs.some((tab) => workspaceCacheIdsForTab(tab).includes(cacheId)) ||
-    recentEntries.some((entry) => entry.cacheId === cacheId)
-  );
-}
 
 /** Saves the workspace record now; false means it did not persist. */
 export function persistWorkspaceMetadataNow(): boolean {
@@ -48,7 +38,14 @@ export function removeWorkspaceSourceIfUnreferenced(
   tabsSnapshot: WorkspaceRuntimeTab[] = workspaceStore().getState().tabs,
 ): Promise<void> {
   releaseWorkspaceSource(cacheId);
-  if (cacheSourceIsReferenced(cacheId, tabsSnapshot)) return Promise.resolve();
+  const recent = recentCacheIds();
+  if (
+    !recent ||
+    recent.has(cacheId) ||
+    tabsSnapshot.some((tab) => workspaceCacheIdsForTab(tab).includes(cacheId))
+  ) {
+    return Promise.resolve();
+  }
   return removeWorkspaceSource(cacheId);
 }
 
@@ -58,16 +55,16 @@ export function removeWorkspaceSourceIfUnreferenced(
  */
 export function protectedWorkspaceCacheIds(
   tabsSnapshot: WorkspaceRuntimeTab[] = workspaceStore().getState().tabs,
-): Set<string> {
+): ProtectedSourceIds {
+  const recent = recentCacheIds();
+  if (!recent) return { has: () => true };
   const ids = new Set<string>([
     ...reservedWorkspaceSourceIds(),
     ...workspaceSourcesOfOtherWindows(),
+    ...recent,
   ]);
   for (const tab of tabsSnapshot) {
     for (const cacheId of workspaceCacheIdsForTab(tab)) ids.add(cacheId);
-  }
-  for (const entry of getRecent()) {
-    if (entry.cacheId) ids.add(entry.cacheId);
   }
   return ids;
 }

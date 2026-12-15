@@ -5,7 +5,7 @@
 // store a small IndexedDB handle separately and keep only its ID here.
 // Entries with neither path nor webFileHandleId nor cacheId cannot be reopened.
 
-import type { DocumentKind } from "../documents/types";
+import { detectDocumentKind, type DocumentKind } from "../documents/types";
 
 const KEY = "shiori:recent:v1";
 const MAX = 8;
@@ -65,45 +65,175 @@ export function recentMatchesFile(
   return entry.name === file.name && entry.size === file.size;
 }
 
-export function getRecent(): RecentEntry[] {
-  if (typeof localStorage === "undefined") return [];
+// A damaged title or an unknown format can make a row impossible to open.
+// Keep its cache reference in the same MRU slot until it is recovered or
+// ages out. The cached bytes may be the only copy of the reader's work.
+type StoredRow =
+  | { kind: "document"; data: RecentEntry }
+  | { kind: "unreadable"; data: Record<string, unknown> & { cacheId: string } };
+
+function isRow(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+type RecentStorage =
+  | { kind: "ready"; rows: Record<string, unknown>[] }
+  | { kind: "unavailable" }
+  | { kind: "damaged" };
+
+function readRows(): RecentStorage {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isRecentEntry);
+    raw = localStorage.getItem(KEY);
   } catch {
-    return [];
+    return { kind: "unavailable" };
+  }
+  if (raw === null) return { kind: "ready", rows: [] };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? { kind: "ready", rows: parsed.filter(isRow) }
+      : { kind: "damaged" };
+  } catch {
+    return { kind: "damaged" };
   }
 }
 
-export function recordRecent(entry: Omit<RecentEntry, "savedAt">): boolean {
-  if (typeof localStorage === "undefined") return false;
-  try {
-    // Dedupe by the strongest reopen anchor we have: native path,
-    // browser file handle ID, then legacy/pathless name.
-    const key = recentEntryKey(entry);
-    const existing = getRecent();
-    const previous = existing.find((e) => recentEntryKey(e) === key);
-    const deduped = existing.filter((e) => recentEntryKey(e) !== key);
-    const next: RecentEntry[] = [
-      {
-        ...entry,
-        savedAt: Date.now(),
-        // Carry the prior reading position forward — recordRecent fires
-        // on every reopen, but the user expects the page they were on
-        // last time to survive the round-trip.
-        lastViewedPageIndex:
-          entry.lastViewedPageIndex ?? previous?.lastViewedPageIndex,
+function identifier(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function nonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function documentKind({ kind, name }: { kind: unknown; name: string }) {
+  // Original v1 PDFs predate the kind field, even those without a suffix.
+  switch (kind) {
+    case undefined:
+    case "pdf":
+    case "markdown":
+    case "html":
+    case "docx":
+      return kind;
+    default:
+      return detectDocumentKind(name);
+  }
+}
+
+// Covers are inline raster images. A URL in local storage must never turn
+// into a request just because Home or the tab switcher was opened.
+function cover(value: unknown): string | undefined {
+  return typeof value === "string" &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+    ? value
+    : undefined;
+}
+
+function readIndex(): StoredRow[] | undefined {
+  const stored = readRows();
+  // A new visit can start a fresh list after a parse failure. Never write
+  // over a potentially intact list when the browser just denied the read.
+  if (stored.kind === "unavailable") return undefined;
+  if (stored.kind === "damaged") return [];
+  const rows: StoredRow[] = [];
+  for (const row of stored.rows) {
+    const cacheId = identifier(row.cacheId);
+    const name = identifier(row.name);
+    const kind = name ? documentKind({ kind: row.kind, name }) : null;
+    if (!name || kind === null) {
+      if (cacheId) rows.push({ kind: "unreadable", data: { ...row, cacheId } });
+      continue;
+    }
+    rows.push({
+      kind: "document",
+      data: {
+        name,
+        kind,
+        cacheId,
+        pages: nonNegativeInteger(row.pages) ?? 0,
+        size: nonNegativeInteger(row.size) ?? 0,
+        savedAt: nonNegativeInteger(row.savedAt) ?? 0,
+        path: identifier(row.path),
+        webFileHandleId: identifier(row.webFileHandleId),
+        hash: identifier(row.hash),
+        lastViewedPageIndex: nonNegativeInteger(row.lastViewedPageIndex),
+        thumb: cover(row.thumb),
+        textPreview: typeof row.textPreview === "string" ? row.textPreview : undefined,
+        htmlPreview: typeof row.htmlPreview === "string" ? row.htmlPreview : undefined,
       },
-      ...deduped,
-    ].slice(0, MAX);
-    localStorage.setItem(KEY, JSON.stringify(next));
+    });
+  }
+  return rows;
+}
+
+function writeIndex(rows: StoredRow[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(rows.slice(0, MAX).map((row) => row.data)));
     return true;
   } catch {
     return false;
   }
+}
+
+export function getRecent(): RecentEntry[] {
+  return (readIndex() ?? []).flatMap((row) =>
+    row.kind === "document" ? [row.data] : [],
+  );
+}
+
+/**
+ * All cached sources, including entries Home cannot show. When membership
+ * is unknown, cleanup must wait for a later read before deleting anything.
+ */
+export function recentCacheIds(): ReadonlySet<string> | undefined {
+  const stored = readRows();
+  if (stored.kind !== "ready") return undefined;
+  const ids = new Set<string>();
+  for (const row of stored.rows) {
+    const id = identifier(row.cacheId);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+type NewEntry = Omit<RecentEntry, "savedAt">;
+
+function remember({ entry, replaces }: { entry: NewEntry; replaces?: RecentEntry }): boolean {
+  const rows = readIndex();
+  if (!rows) return false;
+  const key = recentEntryKey(entry);
+  const oldKey = replaces && recentEntryKey(replaces);
+  let previous: RecentEntry | undefined;
+  const rest: StoredRow[] = [];
+  for (const row of rows) {
+    if (row.kind === "unreadable") {
+      if (row.data.cacheId !== entry.cacheId) rest.push(row);
+      continue;
+    }
+    const current = recentEntryKey(row.data);
+    if (current === key) previous ??= row.data;
+    else if (current !== oldKey) rest.push(row);
+  }
+  const data: RecentEntry = {
+    ...entry,
+    savedAt: Date.now(),
+    // Reopening renders a fresh cover. Replacing a stale source can keep it.
+    thumb: entry.thumb ?? (replaces && (previous?.thumb ?? replaces.thumb)),
+    lastViewedPageIndex:
+      entry.lastViewedPageIndex ?? previous?.lastViewedPageIndex ?? replaces?.lastViewedPageIndex,
+  };
+  return writeIndex([{ kind: "document", data }, ...rest]);
+}
+
+export function recordRecent(entry: NewEntry): boolean {
+  return remember({ entry });
+}
+
+export function replaceRecent(previous: RecentEntry, nextEntry: NewEntry): boolean {
+  return remember({ entry: nextEntry, replaces: previous });
 }
 
 /**
@@ -114,7 +244,7 @@ export function recordRecent(entry: Omit<RecentEntry, "savedAt">): boolean {
  * of filling the eight-item MRU (and storage) with obsolete whole-PDF copies.
  */
 export function recordMergedPdfRecent(
-  entry: Omit<RecentEntry, "savedAt"> & { cacheId: string },
+  entry: NewEntry & { cacheId: string },
   previousCacheId?: string,
 ): boolean {
   const previous = previousCacheId
@@ -123,126 +253,48 @@ export function recordMergedPdfRecent(
   return previous ? replaceRecent(previous, entry) : recordRecent(entry);
 }
 
-export function replaceRecent(
-  previous: RecentEntry,
-  nextEntry: Omit<RecentEntry, "savedAt">,
-): boolean {
-  if (typeof localStorage === "undefined") return false;
-  try {
-    const previousKey = recentEntryKey(previous);
-    const nextKey = recentEntryKey(nextEntry);
-    const existing = getRecent();
-    const priorForNext = existing.find((e) => recentEntryKey(e) === nextKey);
-    const next: RecentEntry[] = [
-      {
-        ...nextEntry,
-        savedAt: Date.now(),
-        thumb: nextEntry.thumb ?? priorForNext?.thumb ?? previous.thumb,
-        lastViewedPageIndex:
-          nextEntry.lastViewedPageIndex ??
-          priorForNext?.lastViewedPageIndex ??
-          previous.lastViewedPageIndex,
-      },
-      ...existing.filter((e) => {
-        const key = recentEntryKey(e);
-        return key !== previousKey && key !== nextKey;
-      }),
-    ].slice(0, MAX);
-    localStorage.setItem(KEY, JSON.stringify(next));
-    return true;
-  } catch {
-    return false;
-  }
+// Delayed page and cover updates must never resurrect a removed file.
+function changeRecent({
+  key,
+  update,
+}: {
+  key: string;
+  update: (entry: RecentEntry) => RecentEntry | null;
+}): void {
+  let changed = false;
+  const rows = (readIndex() ?? []).flatMap<StoredRow>((row) => {
+    if (row.kind !== "document" || recentEntryKey(row.data) !== key) return [row];
+    const data = update(row.data);
+    if (data !== row.data) changed = true;
+    return data ? [{ kind: "document", data }] : [];
+  });
+  if (changed) writeIndex(rows);
 }
 
-// Patch the lastViewedPageIndex on an existing entry without rewriting
-// the rest of its fields. Caller is responsible for debouncing.
 export function updateRecentLastPage(key: string, index: number): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const entries = getRecent();
-    let changed = false;
-    const next = entries.map((e) => {
-      if (recentEntryKey(e) === key) {
-        if (e.lastViewedPageIndex === index) return e;
-        changed = true;
-        return { ...e, lastViewedPageIndex: index };
-      }
-      return e;
-    });
-    if (changed) localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
+  changeRecent({
+    key,
+    update: (entry) => entry.lastViewedPageIndex === index
+      ? entry
+      : { ...entry, lastViewedPageIndex: index },
+  });
 }
 
-// Look up the saved last-viewed page for a given recent-entry key.
-// Returns undefined if no entry exists or the entry has never been
-// navigated past page 0.
 export function getRecentLastPage(key: string): number | undefined {
-  const entry = getRecent().find((e) => recentEntryKey(e) === key);
-  return entry?.lastViewedPageIndex;
+  return getRecent().find((entry) => recentEntryKey(entry) === key)?.lastViewedPageIndex;
 }
 
 export function hasRecentEntry(
   entry: Pick<RecentEntry, "name" | "path" | "webFileHandleId" | "cacheId">,
 ): boolean {
   const key = recentEntryKey(entry);
-  return getRecent().some((e) => recentEntryKey(e) === key);
+  return getRecent().some((candidate) => recentEntryKey(candidate) === key);
 }
 
-// Attach a captured thumbnail to an existing entry, identified by its
-// localStorage key (path, web handle ID, or legacy name). No-ops if
-// the entry has been LRU-evicted between `recordRecent` and the capture
-// completing — the list is still consistent without it.
 export function attachRecentThumb(key: string, thumb: string): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const entries = getRecent();
-    let changed = false;
-    const next = entries.map((e) => {
-      if (recentEntryKey(e) === key) {
-        changed = true;
-        return { ...e, thumb };
-      }
-      return e;
-    });
-    if (changed) localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // storage quota / privacy mode — drop silently
-  }
+  changeRecent({ key, update: (entry) => ({ ...entry, thumb }) });
 }
 
-// Remove a recent entry by its localStorage key. Called when we try to
-// reopen via path/handle and the file is gone — no point keeping a dead
-// pointer in the list.
 export function forgetRecent(entry: RecentEntry): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const key = recentEntryKey(entry);
-    const existing = getRecent();
-    const next = existing.filter((e) => recentEntryKey(e) !== key);
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
-}
-
-function isRecentEntry(v: unknown): v is RecentEntry {
-  if (!v || typeof v !== "object") return false;
-  const o = v as Record<string, unknown>;
-  return (
-    typeof o.name === "string" &&
-    typeof o.pages === "number" &&
-    typeof o.size === "number" &&
-    typeof o.savedAt === "number" &&
-    (o.hash === undefined || typeof o.hash === "string") &&
-    (o.path === undefined || typeof o.path === "string") &&
-    (o.webFileHandleId === undefined ||
-      typeof o.webFileHandleId === "string") &&
-    (o.cacheId === undefined || typeof o.cacheId === "string") &&
-    (o.thumb === undefined || typeof o.thumb === "string") &&
-    (o.lastViewedPageIndex === undefined ||
-      typeof o.lastViewedPageIndex === "number")
-  );
+  changeRecent({ key: recentEntryKey(entry), update: () => null });
 }
