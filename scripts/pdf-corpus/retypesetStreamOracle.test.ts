@@ -105,3 +105,26 @@ test('a rewritten text Form with a newly invalid BBox fails',async()=>{
  expect(changed).toBeInstanceOf(PDFRawStream);
  expect(()=>assertRetypesetStreamIdentity(before.getPage(0),f.page,owned)).toThrow(/form.walk|Form|stream glyph walk/);
 });
+
+// A lowered letter is independently addressed by its native origin and text.
+// The audit must still catch unrelated glyphs in the same rectangle.
+test('source ownership includes a selected baseline shift but not nearby text',async()=>{
+ const title='BT /F1 10 Tf 50 100 Td (CT) Tj 12 -2.3 Td (E) Tj 6 2.3 Td (X) Tj ET';
+ const note=' q BT /F1 10 Tf 57 104 Td (Z) Tj ET Q';
+ const before=await fixture(title+note);
+ const native=Array.from('CTEX',(text,i)=>({text,origin:[50+i*6,i===2?97.7:100]}));
+ const edit={originalText:'CTEX',text:'TEXC',coverRects:[{x:49,y:96,w:26,h:10}]};
+ const ownership=retypesetSourceOwnership(before.page,[...native,{text:'Z',origin:[57,104]}],edit);
+ expect(ownership.map(g=>g.origin)).toEqual(native.map(g=>g.origin));
+ const changed='BT /F1 10 Tf 50 100 Td (TEXC) Tj ET';
+ const clean=await fixture(changed+note),bad=await fixture(changed+note.replace('(Z)','(Q)'));
+ expect(assertRetypesetStreamIdentity(before.page,clean.page,ownership)).toBe(1);
+ expect(()=>assertRetypesetStreamIdentity(before.page,bad.page,ownership)).toThrow('codes/font/position');
+});
+
+test('two indistinguishable source glyphs cannot both claim a selected letter',async()=>{
+ const f=await fixture('BT /F1 10 Tf 50 100 Td (CTEX) Tj ET q BT /F1 10 Tf 62 100 Td (E) Tj ET Q');
+ const native=Array.from('CTEX',(text,i)=>({text,origin:[50+i*6,100]}));
+ const edit={originalText:'CTEX',text:'TEXC',coverRects:[{x:49,y:96,w:26,h:10}]};
+ expect(()=>retypesetSourceOwnership(f.page,native,edit)).toThrow(/ambiguous/);
+});

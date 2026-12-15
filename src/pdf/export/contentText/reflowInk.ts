@@ -1,7 +1,7 @@
 import {PDFArray,PDFDict,PDFName,type PDFPage} from 'pdf-lib';
 import type {ResolvedRunFont} from '../contentStreamEdit/replaceRun';
 import {sourceFingerprint} from '../contentStreamEdit/replaceRun';
-import {fontCoverageFromDict,fontInputFromDict} from '../fontCoverage/pdfLibAdapter';
+import {fontInputFromDict} from '../fontCoverage/pdfLibAdapter';
 import {readProgram} from '../fontCoverage/program';
 import type {GlyphIdentity,Rect,TextTrace} from './regionProof';
 import {linear,validRect,validTrace} from './regionProof/geometry';
@@ -53,8 +53,8 @@ export function streamInkResolver(page:PDFPage,fonts:readonly ResolvedRunFont[],
    if(input.cidSubtype==='CIDFontType2')envelope=undefined;
    continue;
   }
-  const coverage=input.toUnicode&&!runToUnicode(input.toUnicode,font.bytesPerCode)&&font.bytesPerCode===1&&input.encoding?
-   createFontCoverage({...input,toUnicode:undefined},options):fontCoverageFromDict(raw,options),hash=sourceFingerprint(input.program);
+  const ignoreMap=font.bytesPerCode===1&&input.encoding&&input.toUnicode&&!runToUnicode(input.toUnicode,1);
+  const coverage=createFontCoverage(ignoreMap?{...input,toUnicode:undefined}:input,options),hash=sourceFingerprint(input.program);
   if(program.kind==='fontkit'){
    // Also cover CFF programs embedded outside the usual FontFile3 slot.
    // Missing GIDs and per-glyph failures must not restore a /1000 box.

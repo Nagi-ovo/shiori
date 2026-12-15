@@ -87,10 +87,10 @@ function compileRetypeset(page:PDFPage,bytes:Uint8Array,ops:ContentOp[],source:S
  for(const p of prepared)measureFonts.set(PDFName.of(p.resolved.resourceName),scratch.context.lookup(p.ref)!);
  measureResources.set(PDFName.of('Font'),measureFonts);measureNode.set(PDFName.of('Resources'),measureResources);
  const measurePage=PDFPage.of(measureNode,page.ref,page.doc);
- const {sourceInk,results:fitted}=prepareRetypesetFits(page,measurePage,ops,fonts,source,plans,target);
+ const scopes=retypesetScopes(ops,formSpace?.box);
+ const {sourceInk,results:fitted}=prepareRetypesetFits(page,measurePage,ops,fonts,source,plans,target,scopes);
  const fits=fitted.map(f=>f.fit);
  const ink=retypesetInk(measurePage,fonts,ops);
- const scopes=retypesetScopes(ops,formSpace?.box);
  const measureOf=(p:Plan)=>(a:RetypesetCluster)=>{
   const pt=p.frame.global(a.x!,a.y!),code=codes(a.bytes!,a.font!.bytesPerCode)[0]!;
   return ink(a.font!,code,retypesetClusterState(a),pt.x,pt.y);

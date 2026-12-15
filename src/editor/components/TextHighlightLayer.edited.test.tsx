@@ -7,10 +7,19 @@ import {ShioriTextLayer} from '../../pdf/render/textLayer';
 import {ContentTextPreviewSurface} from './ContentTextPreviewSurface';
 import {fixture,model,overlay} from '../../pdf/export/contentText/fixtures.test-support';
 import {fakePdfDocument,withFakePdfEngine} from '../../test/fakePdfEngine';
+import { pageTextFromPdfiumGlyphs, type PdfiumGlyph } from '../../pdf/engine/pdfiumText';
 import {useEditorStore} from '../store/store';
 const initial=useEditorStore.getState(),original=fakePdfDocument(),derived=fakePdfDocument();
 const text=(str:string)=>({content:{items:[{str,dir:'ltr' as const,transform:[10,0,0,10,50,100],width:30,height:10,fontName:'f',hasEOL:false}],styles:{f:{fontFamily:'sans-serif',ascent:.8,descent:-.2,vertical:false}},lang:null},glyphs:null,fontNames:new Map(),faceFamilies:new Map()});
-withFakePdfEngine({load:async bytes=>({doc:derived,bytes}),pageText:async doc=>text(doc===original?'ABCDE':'AXCDE'),destroy:async()=>{},renderRegion:()=>({cancel:()=>{},done:Promise.resolve()})});
+const measuredDoc = fakePdfDocument(), relabelledDoc = fakePdfDocument();
+withFakePdfEngine({
+  load: async bytes => ({ doc: derived, bytes }),
+  pageText: async doc => doc === measuredDoc || doc === relabelledDoc
+    ? measuredText(doc === relabelledDoc)
+    : text(doc === original ? 'ABCDE' : 'AXCDE'),
+  destroy: async () => {},
+  renderRegion: () => ({ cancel: () => {}, done: Promise.resolve() }),
+});
 const canvasProto = window.HTMLCanvasElement.prototype;
 const rangeProto = window.Range.prototype;
 let context: PropertyDescriptor | undefined;
@@ -78,4 +87,66 @@ test('text-tool selection paints edited geometry above the preview canvas',async
  await waitFor(()=>expect(view.container.querySelector('[data-shiori-selection-preview] rect')).not.toBeNull());
  const svg=view.container.querySelector<SVGElement>('[data-shiori-selection-preview]')!,canvas=view.container.querySelector('canvas[data-content-text-preview]')! as HTMLCanvasElement;
  expect(root.contains(svg)).toBe(false);expect(Number(svg.style.zIndex)).toBeGreaterThan(Number(canvas.style.zIndex));expect(svg.style.pointerEvents).toBe('none');
+});
+
+function measuredText(relabelled = false) {
+  const glyph = (text: string, left: number, right: number): PdfiumGlyph => ({
+    text, origin: [left, 145], end: [right, 145], angle: 0, generated: false,
+    fontSize: 30, fontName: 'Example', fontFlags: 0, ascent: 24, descent: -6,
+  });
+  const measured = pageTextFromPdfiumGlyphs([
+    glyph('I', 50, 79), glyph('W', 79, 92), glyph('ffi', 92, 112),
+  ], null);
+  if (relabelled) Object.assign(measured.content.items[0]!, { actualText: 'custom label' });
+  return measured;
+}
+
+for (const [word, rotation, charStart, expectedStart, expectedWidth] of [
+  ['the narrower W', 0, 1, 138, 26],
+  ['a rotated W', 90, 1, 138, 26],
+  ['part of the ffi ligature', 0, 3, 164, 40],
+] as const) {
+  test(`Find highlights the painted cell of ${word} on a cropped page at 2×`, async () => {
+    const page = { ...model([]).pages[0]!, rotation, originXPt: 10 };
+    const view = render(<TextHighlightLayer
+      doc={measuredDoc} page={page} pageIndex={0} scale={2} layerScale={2}
+    />);
+    await waitFor(() => expect(view.container.querySelector('.shioriTextLayer span')?.textContent).toBe('IWffi'));
+    act(() => useEditorStore.getState().setSearchMatchHighlight({
+      pageId: page.id, charStart, charEnd: charStart + 1,
+    }));
+    await waitFor(() => expect(view.container.querySelector('svg rect')).not.toBeNull());
+    const rect = view.container.querySelector('svg rect')!;
+    // This fixture's DOM Range always reports the same 30 px wide line.
+    // The highlight follows the PDF's advances, including the crop origin.
+    expect(Number(rect.getAttribute(rotation ? 'y' : 'x'))).toBeCloseTo(expectedStart);
+    expect(Number(rect.getAttribute(rotation ? 'height' : 'width'))).toBeCloseTo(expectedWidth);
+  });
+}
+
+test('Find follows the display scale while the text layout is still at the old zoom', async () => {
+  const page = model([]).pages[0]!;
+  const view = render(<TextHighlightLayer
+    doc={measuredDoc} page={page} pageIndex={0} scale={2} layerScale={1}
+  />);
+  await waitFor(() => expect(view.container.querySelector('.shioriTextLayer span')?.textContent).toBe('IWffi'));
+  act(() => useEditorStore.getState().setSearchMatchHighlight({ pageId: page.id, charStart: 0, charEnd: 1 }));
+  await waitFor(() => expect(view.container.querySelector('svg rect')).not.toBeNull());
+  const rect = view.container.querySelector('svg rect')!;
+  expect(rect.closest('svg')!.getAttribute('width')).toBe('600');
+  expect(Number(rect.getAttribute('x'))).toBeCloseTo(100);
+  expect(Number(rect.getAttribute('width'))).toBeCloseTo(58);
+});
+
+test('Find keeps the full range when an ActualText label differs from the painted characters', async () => {
+  const page = model([]).pages[0]!;
+  const view = render(<TextHighlightLayer
+    doc={relabelledDoc} page={page} pageIndex={0} scale={2} layerScale={2}
+  />);
+  await waitFor(() => expect(view.container.querySelector('.shioriTextLayer span')).not.toBeNull());
+  act(() => useEditorStore.getState().setSearchMatchHighlight({ pageId: page.id, charStart: 1, charEnd: 2 }));
+  await waitFor(() => expect(view.container.querySelector('svg rect')).not.toBeNull());
+  const rect = view.container.querySelector('svg rect')!;
+  expect(Number(rect.getAttribute('x'))).toBeCloseTo(50);
+  expect(Number(rect.getAttribute('width'))).toBeCloseTo(30);
 });

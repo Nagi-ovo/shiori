@@ -90,7 +90,7 @@ export function planRetypeset(glyphs:RetypesetGlyph[],ops:ContentOp[],edits:Rety
   // Compact-only hyphen/soft-hyphen folds can request a change that is
   // already absent from the engine glyphs. Keep every original show.
   if(output.length!==atoms.length||output.some((a,i)=>a!==atoms[i]&&a.text!==atoms[i]!.text))throw Error('no changed source line');
-  return {frame,group,tail:[],output:[],paragraphOutput:[],firstLine:0,blocks:[],unchangedLines:group.lines,coveredMarks};
+  return {frame,group,tail:[],output:[],paragraphOutput:[],firstLine:0,blocks:[],unchangedLines:group.lines,coveredMarks,selectionRight:undefined};
  }
  const blocks:{firstLine:number;lastLine:number;output:RetypesetCluster[]}[]=[];
  for(const i of [...changed].sort((a,b)=>a-b)){
@@ -105,5 +105,13 @@ export function planRetypeset(glyphs:RetypesetGlyph[],ops:ContentOp[],edits:Rety
  const firstLine=blocks[0]!.firstLine,tail=group.lines.filter((_,i)=>changed.has(i)).flatMap(l=>l.glyphs);
  const paragraphOutput=output;
  output=blocks.flatMap(b=>b.output);
- return {frame,group,tail,output,paragraphOutput,firstLine,blocks,unchangedLines:group.lines.filter((_,i)=>!changed.has(i)),coveredMarks};
+ // A complete, measured single-line selection can give a correction room
+ // beyond the old final glyph. Do not infer it from a partial selection.
+ const {e:{overlay},range}=ranges[0]!;
+ const cover=overlay.coverRects[0];
+ const correction=ranges.length===1&&group.lines.length===1&&range[0]===0&&range[1]===atoms.length&&
+  overlay.sourceGlyphs?.length&&overlay.coverRects.length===1&&cover&&!overlay.angle&&
+  retypesetSizeRequest(overlay)===1&&output.length===atoms.length&&output.filter((a,i)=>a!==atoms[i]).length===1;
+ const selectionRight=correction?Math.min(cover.x+cover.w,overlay.rect.x+overlay.rect.w):undefined;
+ return {frame,group,tail,output,paragraphOutput,firstLine,blocks,unchangedLines:group.lines.filter((_,i)=>!changed.has(i)),coveredMarks,selectionRight};
 }

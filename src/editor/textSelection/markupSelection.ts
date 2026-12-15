@@ -48,6 +48,31 @@ export function glyphDisplayRect(
     h: Math.max(...corners.map(p => p.y)) - y };
 }
 
+/** A partial ligature selects its whole cell. Synthetic spaces have no
+ * ink, so never replace an empty result with a neighbouring DOM glyph. */
+export function glyphRangeRects(
+  glyphs: readonly MappedTextGlyph[],
+  start: number,
+  end: number,
+  page: PageModel,
+  scale: number,
+): DisplayRect[] {
+  const selected: DisplayRect[] = [], blockers: DisplayRect[] = [];
+  for (const glyph of glyphs) {
+    const cells = glyph.start < end && glyph.endOffset > start ? selected : blockers;
+    cells.push(glyphDisplayRect(glyph, page, scale));
+  }
+  const size = rotatedSize(page.widthPt, page.heightPt, page.rotation);
+  const out: DisplayRect[] = [];
+  for (const rect of mergeRunCells(selected, blockers)) {
+    const left = Math.max(0, rect.x), top = Math.max(0, rect.y);
+    const right = Math.min(size.width * scale, rect.x + rect.w);
+    const bottom = Math.min(size.height * scale, rect.y + rect.h);
+    if (right > left && bottom > top) out.push({ x: left, y: top, w: right - left, h: bottom - top });
+  }
+  return out;
+}
+
 /** One geometry path for the live selection, tool drag and selection toolbar.
  * Work in displayed CSS pixels, including a temporarily CSS-scaled text layer.
  * Font advances are authoritative; DOM geometry is a per-span fallback only.
@@ -70,16 +95,7 @@ export function markupRectsForRange(
     const end = textOffset(div, local.endContainer, local.endOffset);
     const glyphs = geometry.glyphs?.[index];
     if (glyphs?.length) {
-      const selected = glyphs.filter(glyph => glyph.start < end && glyph.endOffset > start);
-      // TextContent's synthetic whitespace has no ink. Do not fall back to
-      // the DOM and accidentally include an unselected neighbouring glyph.
-      const blockers = glyphs.filter(glyph => glyph.start >= end || glyph.endOffset <= start)
-        .map(g => glyphDisplayRect(g, page, scale));
-      for (const rect of mergeRunCells(selected.map(g => glyphDisplayRect(g, page, scale)), blockers)) {
-        const left = Math.max(0, rect.x), top = Math.max(0, rect.y);
-        const right = Math.min(width, rect.x + rect.w), bottom = Math.min(height, rect.y + rect.h);
-        if (right > left && bottom > top) out.push({ x: left, y: top, w: right - left, h: bottom - top });
-      }
+      for (const rect of glyphRangeRects(glyphs, start, end, page, scale)) out.push(rect);
       continue;
     }
     // Unknown encodings/ActualText/vertical scripts retain native selection.

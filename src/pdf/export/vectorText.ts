@@ -13,7 +13,7 @@ import {
   setFillingColor,
 } from "pdf-lib";
 
-const SYNTHETIC_ITALIC_SHEAR = 0.22;
+export const SYNTHETIC_ITALIC_SHEAR = 0.22;
 
 type PathOperator = ReturnType<typeof fill>;
 
@@ -225,10 +225,11 @@ function sanitizePathText(
   return { text: sanitized, lostChars };
 }
 
-function pathTextRuns(
-  font: NormalizedPathFont,
+export function pathTextRuns(
+  source: PathTextFont,
   text: string,
 ): Array<{ font: FontkitFont; text: string }> {
+  const font = normalizePathFont(source);
   const runs: Array<{ font: FontkitFont; text: string }> = [];
   for (const cluster of splitGraphemes(text)) {
     const clusterFont = pickTextFont(font, cluster) ?? font.primary;

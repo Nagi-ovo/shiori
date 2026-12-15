@@ -56,7 +56,8 @@ export function deletionGapAdjustment(edit: RunEdit, state: ShowTextState): numb
   return Math.abs(gapPt) > 1e-7 ? gapPt * 1000 / (state.fontSize * state.advanceVector.x) : 0;
 }
 export function compileSpanItem(original: Uint8Array, font: ResolvedRunFont, state: ShowTextState,
-  edits: readonly RunEdit[], plan: RunPlan, glyphs: readonly GlyphPlacement[], rejoins: ReadonlyMap<number, number>) {
+  edits: readonly RunEdit[], plan: RunPlan, glyphs: readonly GlyphPlacement[], rejoins: ReadonlyMap<number, number>,
+  remainingGrowth: ReadonlyMap<string, number>) {
   if (codes(original, font.bytesPerCode).some(c => !font.unicodeByCode.has(c))) throw new RunCompileError('original code missing ToUnicode','font-unavailable');
   const scale = Math.hypot(state.advanceVector.x, state.advanceVector.y);
   if (!scale || state.fontSize <= 0) throw new RunCompileError('unsupported text advance direction','unsupported-matrix');
@@ -94,8 +95,12 @@ export function compileSpanItem(original: Uint8Array, font: ResolvedRunFont, sta
     // after another line can still occupy the replacement's forward slot.
     const prefixAdvance = advance(original.slice(0,edit.byteStart), font, state) * state.fontSize / 1000;
     const start = { x: state.origin.x + prefixAdvance * state.advanceVector.x, y: state.origin.y + prefixAdvance * state.advanceVector.y };
-    // A word rejoin moves the retained suffix; the planner proved its room.
-    if (!edit.closeUpThrough || !edit.replacement) for (const glyph of glyphs) {
+    // A fitting split word has one proved end. Its last fragment has
+    // already moved with the preceding letters, so its original slot (which
+    // can end in a kerned space) is no longer a bound on that fragment.
+    const sharedFit = word && 'growthPt' in word && word.splitWord &&
+      (remainingGrowth.get(word.splitWord) ?? -Infinity) >= -1e-7;
+    if (!sharedFit && (!edit.closeUpThrough || !edit.replacement)) for (const glyph of glyphs) {
       const addressed = glyph.opIndex === edit.opIndex && glyph.arrayItemIndex === edit.itemIndex &&
         glyph.byteOffset >= edit.byteStart && glyph.byteOffset < edit.byteEnd;
       if (addressed) continue;
@@ -104,7 +109,11 @@ export function compileSpanItem(original: Uint8Array, font: ResolvedRunFont, sta
       const across = Math.abs(dx * state.advanceVector.y - dy * state.advanceVector.x) / scale;
       if (across <= .01 && along >= -1e-7) availablePt = Math.min(availablePt, Math.max(0,along));
     }
-    if (word && 'growthPt' in word) availablePt += Math.max(0, word.growthPt);
+    if (word && 'growthPt' in word) {
+      // A wider letter can use space freed by a narrower one in another
+      // show of this word. Keep fixed caps and ordinary overflow reporting.
+      availablePt += Math.max(0, sharedFit ? (newAdvance - oldAdvance) * factor : word.growthPt);
+    }
     availablePt = Math.min(availablePt, edit.availablePt ?? Infinity);
     const neededPt = Math.max(0, newAdvance * factor);
     if (neededPt > availablePt + 1e-7 && !overflow) {

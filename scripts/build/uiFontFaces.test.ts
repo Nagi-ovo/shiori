@@ -90,13 +90,12 @@ describe("uiFontFaces", () => {
         return [parseInt(from!, 16), parseInt(to ?? from!, 16)] as const;
       }),
     );
-    const missing = new Set<string>();
+    // Coverage depends only on the scalar. Rechecking the same letters in
+    // every label against thousands of ranges can time out the full suite.
+    const characters = new Set<string>();
     const visit = (value: unknown): void => {
       if (typeof value === "string") {
-        for (const ch of value) {
-          const cp = ch.codePointAt(0)!;
-          if (cp > 0x20 && !ranges.some(([from, to]) => cp >= from && cp <= to)) missing.add(ch);
-        }
+        for (const ch of value) characters.add(ch);
       } else if (value && typeof value === "object") {
         Object.values(value).forEach(visit);
       }
@@ -104,6 +103,10 @@ describe("uiFontFaces", () => {
     for (const lang of ["en", "zh", "ja"]) {
       visit(JSON.parse(readFileSync(new URL(`../../src/i18n/locales/${lang}.json`, import.meta.url), "utf8")));
     }
-    expect([...missing]).toEqual([]);
+    const missing = [...characters].filter((ch) => {
+      const cp = ch.codePointAt(0)!;
+      return cp > 0x20 && !ranges.some(([from, to]) => cp >= from && cp <= to);
+    });
+    expect(missing).toEqual([]);
   });
 });

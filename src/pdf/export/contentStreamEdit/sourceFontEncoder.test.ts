@@ -85,4 +85,13 @@ describe("source font encoder", () => {
     const broken = "1 beginbfchar\n<41>\nendbfrange\n";
     expect(createSourceFontEncoder(await makeSimpleFont(broken))).toBeNull();
   });
+
+  test.each([
+    ["one code labeled both A and B", "2 beginbfchar <41> <0041> <41> <0042> endbfchar"],
+    ["a truncated range", "1 beginbfrange <41> <42> [<0042>] endbfrange"],
+    ["a wrong entry count", "1 beginbfchar <41> <0041> <42> <0042> endbfchar"],
+  ])("does not draw B from an ambiguous map (%s)", async (_label, cmap) => {
+    const encoder = createSourceFontEncoder(await makeSimpleFont(cmap));
+    expect(encoder?.encodeLine("B") ?? null).toBeNull();
+  });
 });

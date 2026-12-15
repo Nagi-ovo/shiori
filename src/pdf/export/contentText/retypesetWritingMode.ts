@@ -12,8 +12,8 @@ export function verticalRetypesetFonts(page:PDFPage){
  for(const [name,value]of fonts?.entries()??[]){
   const raw=fonts!.context.lookup(value);if(!(raw instanceof PDFDict))continue;
   const child=raw.lookupMaybe(PDFName.of('DescendantFonts'),PDFArray)?.lookup(0,PDFDict),enc=raw.lookup(PDFName.of('Encoding'));
-  const input=fontInputFromDict(raw);
-  if(input.subtype==='Type1'&&input.program)try{
+  const input=raw.lookup(PDFName.of('Subtype'))===PDFName.of('Type1')?fontInputFromDict(raw):undefined;
+  if(input?.program)try{
    const lexer=new Type1Lexer(type1Container(input).clear);
    for(let t=lexer.next();t;t=lexer.next())if(t.kind==='name'&&t.value==='WMode'){
     const value=lexer.next(),def=lexer.next();

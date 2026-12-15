@@ -1,5 +1,5 @@
-// Conservative CMap subset for surgical edits. Unlike the legacy overlay
-// encoder, validate counts, source widths, Unicode scalars and duplicate codes.
+// Conservative CMap subset for surgical edits and same-face redraws.
+// Validate counts, source widths, Unicode scalars and duplicate codes.
 // ToUnicode establishes encoding only; outline coverage is a separate seam.
 import { codeInCodespace } from '../fontCoverage/codespace';
 

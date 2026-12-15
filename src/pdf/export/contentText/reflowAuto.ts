@@ -14,6 +14,7 @@ import {RunCompileError} from '../contentStreamEdit/runRefusal';
 import {tokenizeContentStream} from '../contentStreamEdit/tokenizer';
 import {walkTextPlacements} from '../contentStreamEdit/textState';
 import {proveGlyphRegion} from './regionProof/glyphRegion';
+import {reflowShowOwners} from './reflowShows';
 import {visualLineEnd} from './regionProof/visualGroups';
 import {proveSuffixGlueScene} from './regionProof/suffixGlue';
 const normalize=(s:string)=>s.replace(/\r\n?/g,'\n');
@@ -88,7 +89,6 @@ export function explainProvedStreamReflow(e:StreamReflowEvidence,fonts:readonly 
   for(const t of old){const row=t.original!.line-old[0]!.original!.line;sourceLines[row]=(sourceLines[row]??'')+t.unicode;}
   // Exact whitespace too: an inferred PDFium space cannot become a byte span.
   if(original!==sourceLines.join('\n')&&!(original.indexOf('\n')<0&&original===sourceLines.join('')))return no('source-text-mismatch');
-  const state=e.trace.shows.get(`${first.source!.opIndex}:${first.source!.itemIndex}`)!.before;
   const sourceFont=fonts.find(f=>f.resourceName===first.fontResource)!;
   // Prepared resources must already be measurable at this page boundary.
   // Installing a new substitute resource remains the substitution caller's
@@ -97,18 +97,22 @@ export function explainProvedStreamReflow(e:StreamReflowEvidence,fonts:readonly 
   if(!font||old.some(t=>t.fontObject!==sourceFont.objectId)||Math.abs(overlay.fontSize-first.em)>.05)return no('mixed-font-or-size');
   const substituted=font.objectId!==sourceFont.objectId;
   const replacement:ReflowCodeCluster[]=[];
-  for(const {segment}of new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(replacementText)){
+  const segments=Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(replacementText),s=>s.segment);
+  const owners=reflowShowOwners(old.map(t=>t.unicode),segments.filter(s=>s!=='\n'));
+  for(const segment of segments){
    if(segment==='\n'){
     if(!replacement.length||replacement.at(-1)!.hardAfter)return no('hard-break');
     replacement.at(-1)!.hardAfter=true;continue;
    }
+   const home=old[owners[replacement.length]!]!;
+   const state=e.trace.shows.get(`${home.source!.opIndex}:${home.source!.itemIndex}`)!.before;
    const encoded=encodeRun(segment,font,substituted?new Uint8Array():Uint8Array.from(old.flatMap(t=>[...t.code])));
    if(!encoded.ok||encoded.codes.length!==1)return no('encode-failed',`${JSON.stringify(segment)}: ${encoded.ok?'multi-code cluster':encoded.reason}`);
    const code=font.bytesPerCode===1?encoded.bytes[0]!:encoded.bytes[0]!*256+encoded.bytes[1]!;
    const measured=e.ink(font.resourceName,code,state);if(!measured)return no('replacement-ink-unproved',JSON.stringify(segment));
    const scale=linear(state)[0]!*state.tz/100;
    const advance=(font.widthOf(code)*state.size/1000+state.tc+(font.bytesPerCode===1&&code===32?state.tw:0))*scale;
-   replacement.push({...first,homeOp:first.source!.opIndex,fontResource:font.resourceName,fontObject:font.objectId,unicode:segment,advance,ink:measured.box,code:encoded.bytes,source:undefined,original:undefined,glyph:measured.glyph,
+   replacement.push({...home,homeOp:home.source!.opIndex,fontResource:font.resourceName,fontObject:font.objectId,unicode:segment,advance,ink:measured.box,code:encoded.bytes,source:undefined,original:undefined,glyph:measured.glyph,
     wordSpace:font.bytesPerCode===1&&code===32,fullEmHan:font.widthOf(code)===1000,gap:0,hardAfter:false});
   }
   if(!replacement.length||replacement.at(-1)!.hardAfter)return no('hard-break');

@@ -46,8 +46,9 @@ export type RunEdit = {
   closeUpThrough?: { opIndex: number; itemIndex: number; byteEnd: number; gapPt: number };
   /** Ordinary replacement in running text: room proved after its word for
    * growth, or why a width change cannot be absorbed (it then refuses).
-   * Absent means an explicit fixed-slot edit. */
-  wordBoundary?: { growthPt: number } | { unproved: string };
+   * splitWord identifies consecutive pieces by their last edited glyph's
+   * source address. Absent wordBoundary means a fixed-slot edit. */
+  wordBoundary?: { growthPt: number; splitWord?: string } | { unproved: string };
 };
 export type RunPlan = RunEnvironment & {
   allowExistingCodePermutation?:boolean;
@@ -162,6 +163,9 @@ export function replaceRuns(content: Uint8Array, fonts: readonly ResolvedRunFont
       grouped.set(key, group);
       return group;
     };
+    // The planner splits a single word across shows. Measure every piece
+    // with the actual encoded fonts before checking the net growth in pt.
+    const remainingGrowth = new Map<string, number>();
     let overflow: Overflow | undefined;
     for (const edit of plan.edits) {
       const key = `${edit.opIndex}:${edit.itemIndex}`;
@@ -187,8 +191,16 @@ export function replaceRuns(content: Uint8Array, fonts: readonly ResolvedRunFont
       font.assertSource?.(Array.from({length:edit.expected.length/font.bytesPerCode},(_,i)=>
         edit.expected.slice(i*font.bytesPerCode,(i+1)*font.bytesPerCode)));
       const rejoin = edit.closeUpThrough;
+      const word = edit.replacement && edit.wordBoundary && 'growthPt' in edit.wordBoundary ? edit.wordBoundary : undefined;
+      const changePt = word && (rejoin || word.splitWord)
+        ? spanAdvanceChange(item.bytes, font, state, edit, plan) * state.fontSize * state.advanceVector.x / 1000
+        : 0;
+      if (word?.splitWord) {
+        const remaining = remainingGrowth.get(word.splitWord) ?? 0;
+        remainingGrowth.set(word.splitWord, remaining + word.growthPt - changePt);
+      }
       if (rejoin) {
-        const replaces = !!edit.replacement && !!edit.wordBoundary && 'growthPt' in edit.wordBoundary;
+        const replaces = !!word;
         const last = walk.glyphs.find(g => g.opIndex === rejoin.opIndex && g.arrayItemIndex === rejoin.itemIndex &&
           g.byteOffset + g.byteLength === rejoin.byteEnd && (replaces || g.fontName === edit.fontResource));
         const rejoinState = states.get(`${rejoin.opIndex}:${rejoin.itemIndex}`);
@@ -201,8 +213,7 @@ export function replaceRuns(content: Uint8Array, fonts: readonly ResolvedRunFont
           return refuse('invalid deletion rejoin');
         }
         // TJ units scale with the show's font size, which may change in the word.
-        const value = replaces ? spanAdvanceChange(item.bytes, font, state, edit, plan) * state.fontSize * state.advanceVector.x /
-            (rejoinState.fontSize * rejoinState.advanceVector.x) :
+        const value = replaces ? changePt * 1000 / (rejoinState.fontSize * rejoinState.advanceVector.x) :
           glyphs.filter(g => g.byteOffset >= edit.byteStart && g.byteOffset < edit.byteEnd)
             .reduce((sum, g) => sum - g.tjCompensation, 0) - deletionGapAdjustment(edit, state);
         const { rejoins } = groupAt(rejoin.opIndex, rejoin.itemIndex);
@@ -220,7 +231,7 @@ export function replaceRuns(content: Uint8Array, fonts: readonly ResolvedRunFont
       if (item.kind !== 'string') return refuse('stale string item address','stale-source');
       const state = states.get(`${opIndex}:${itemIndex}`)!;
       const font = byName.get(state.fontName)!;
-      const compiled = compileSpanItem(item.bytes, font, state, edits, plan, walk.glyphs, rejoins);
+      const compiled = compileSpanItem(item.bytes, font, state, edits, plan, walk.glyphs, rejoins, remainingGrowth);
       overflow ??= compiled.overflow;
       if (compiled.overflow && !plan.allowOverflow) return { ...refuse('replacement overflows available space','overflow'), overflow: compiled.overflow, overflowSlot: compiled.overflowSlot };
       if (!compiled.changed) continue;

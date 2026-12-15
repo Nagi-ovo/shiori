@@ -16,7 +16,7 @@ import type { DisplayRect, TextRunDisplayBounds } from "./highlightRects";
 
 // Distance thresholds use PDF points and are converted by the display scale.
 export const PARAGRAPH_DETECT = {
-  // Same-line: |baseline delta| <= max(floorPt, ratio × median font size).
+  // Same-line: scale with the page median or a shared larger font size.
   sameLineFloorPt: 1.5,
   sameLineFontRatio: 0.25,
   // Block continuation: gap within [min, max] × the block's median pitch.
@@ -166,16 +166,21 @@ function groupRunsIntoLines(
     .map((run) => run.fontSizePt)
     .filter((size): size is number => typeof size === "number" && size > 0);
   const medianFontPt = fontSizes.length > 0 ? median(fontSizes) : 10;
-  const tolerance =
-    Math.max(
-      PARAGRAPH_DETECT.sameLineFloorPt,
-      PARAGRAPH_DETECT.sameLineFontRatio * medianFontPt,
-    ) * scale;
 
   const sorted = [...usable].sort((a, b) => a.baselineY! - b.baselineY!);
   const groups: TextRunDisplayBounds[][] = [];
   for (const run of sorted) {
     const current = groups[groups.length - 1];
+    // In a large heading a shifted letter (the E in TeX) can exceed the
+    // body-text tolerance. Only enlarge it between like-sized runs, never
+    // for a smaller reference or subscript next to the heading.
+    const size = run.fontSizePt && run.fontSizePt === current?.[0]?.fontSizePt
+      ? Math.max(medianFontPt, run.fontSizePt)
+      : medianFontPt;
+    const tolerance = Math.max(
+      PARAGRAPH_DETECT.sameLineFloorPt,
+      PARAGRAPH_DETECT.sameLineFontRatio * size,
+    ) * scale;
     if (
       current &&
       Math.abs(run.baselineY! - current[0]!.baselineY!) <= tolerance

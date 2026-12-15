@@ -3,11 +3,24 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {join} from 'node:path';
+import { openCoreDocument, resolveCoreFiles } from '../../cli/src/coreEngine';
 import { checkNativeEvidence } from './checkNativeEvidence';
 import { openPdfium,NATIVE_PDFIUM_LIBRARY} from './nativePdfium';
 import { readSavedGlyphs } from './oracleGlyphs';
 const library = NATIVE_PDFIUM_LIBRARY;
 const nativeTest = test.skipIf(process.platform !== 'linux' || process.arch !== 'x64' || !existsSync(library));
+
+test.skipIf(!existsSync(library) || !existsSync(resolveCoreFiles().addon))('closing a native oracle leaves the app reader able to reopen a PDF', async () => {
+  const bytes = await readFile(new URL('./fixtures/happy.pdf', import.meta.url));
+  const read = () => {
+    const doc = openCoreDocument(bytes);
+    try { return doc.glyphs(0).map(g => g.text).join(''); } finally { doc.close(); }
+  };
+  expect(read()).toContain('Hello World');
+  const oracle = openPdfium(library);
+  try { expect(oracle.inspectPage(bytes).text).toContain('Hello World'); } finally { oracle.close(); }
+  expect(read()).toContain('Hello World');
+});
 nativeTest('native self-check rejects an inked .notdef with forged positive GID for the specific native reason', async () => {
   const out = await mkdtemp(join(tmpdir(), 'shiori-notdef-'));
   try {

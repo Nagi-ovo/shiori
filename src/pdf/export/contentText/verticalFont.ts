@@ -1,7 +1,8 @@
 import {PDFArray,PDFDict,PDFName,PDFNumber,PDFStream,type PDFPage} from 'pdf-lib';
 import type {ContentFontInfo} from '../contentStreamEdit/glyphWidths';
 import {contentFontInfo} from '../contentStreamEdit/glyphWidths';
-import {fontCoverageFromDict,fontInputFromDict,streamBytes} from '../fontCoverage/pdfLibAdapter';
+import {createFontCoverage} from '../fontCoverage/coverage';
+import {fontInputFromDict,streamBytes} from '../fontCoverage/pdfLibAdapter';
 import {readProgram} from '../fontCoverage/program';
 import {cffHulls} from '../fontCoverage/cffHulls';
 import {parseCMap} from '../fontCoverage/cmap';
@@ -67,7 +68,7 @@ export function readVerticalFont(raw:PDFDict,resourceName:string):VerticalFont{
  shadow.delete(PDFName.of('WMode'));shadowChild.delete(PDFName.of('WMode'));
  shadow.set(PDFName.of('Encoding'),PDFName.of('Identity-H'));shadow.set(PDFName.of('DescendantFonts'),raw.context.obj([shadowChild]));
  const horizontal=contentFontInfo(shadow);if(!horizontal.ok)fail(`metrics: ${horizontal.reason}`);
- const h=horizontal as ContentFontInfo,metrics=verticalMetrics(child,h.widthOf),coverage=fontCoverageFromDict(raw),input=fontInputFromDict(raw);
+ const h=horizontal as ContentFontInfo,metrics=verticalMetrics(child,h.widthOf),input=fontInputFromDict(raw),coverage=createFontCoverage(input);
  let hull:((gid:number)=>PdfRect|undefined)|undefined;
  try{const p=readProgram(input);if(p.kind==='fontkit')hull=p.cff?cffHulls(input.program!):p.inkBox;}catch{ /* Placement remains possible; output still requires proved ink. */ }
  return {...h,resourceName,raw,widthOf:code=>{const cid=cidOf(code);return cid===undefined?NaN:h.widthOf(cid);},

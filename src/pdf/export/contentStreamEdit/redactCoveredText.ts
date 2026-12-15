@@ -33,6 +33,7 @@ import type { GlyphPlacement, InlineImageUse, XObjectUse } from "./textState";
 import type { RectFontAttribution, RenameProperties } from "./removeGlyphs";
 import { coalesceContentStreams, tokenizeContentStream } from "./tokenizer";
 import { walkTextPlacements } from "./textState";
+import { type3RemovalInfo } from "./type3Removal";
 import { contentFontInfo } from "./glyphWidths";
 import { quadIntersectsRect, removeCoveredGlyphs } from "./removeGlyphs";
 
@@ -275,10 +276,14 @@ export function redactCoveredTextOnPage(
       PDFDict,
     );
     const xObjectDict = resources?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+    const fullBoxFonts = new Set<string>();
     const walk = walkTextPlacements(ops, {
       resolveFont: (name) => {
         const font = fontDict?.lookupMaybe(PDFName.of(name), PDFDict);
-        return font ? contentFontInfo(font) : null;
+        if (!font) return null;
+        const stencil = type3RemovalInfo(font);
+        if (stencil) fullBoxFonts.add(name);
+        return stencil ?? contentFontInfo(font);
       },
       extGStateSetsFont: (name) => {
         const state = extGStateDict?.lookupMaybe(PDFName.of(name), PDFDict);
@@ -295,6 +300,7 @@ export function redactCoveredTextOnPage(
       walk.glyphs,
       coverRects,
       properties.rename,
+      fullBoxFonts,
     );
     const cleanRects = walk.unplacedText
       ? coverRects.map(() => false)

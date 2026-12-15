@@ -34,22 +34,24 @@ function rendered(bytes: Uint8Array) {
   try { return native.inspectPage(bytes, 0, true); } finally { native.close(); }
 }
 
-/** Pixels (2x render, BGRA) inside a PDF-space box matching `test`. */
-function countPixels(page: ReturnType<typeof rendered>, box: { x: number; y: number; w: number; h: number },
-  test: (b: number, g: number, r: number) => boolean) {
+/** Sum pixel coverage (2x render, BGRA) inside a PDF-space box. */
+function coverage(page: ReturnType<typeof rendered>, box: { x: number; y: number; w: number; h: number },
+  weight: (b: number, g: number, r: number) => number) {
   const w = Math.round(page.width * 2), pixels = page.pixels!;
   let count = 0;
   for (let y = Math.floor((page.height - box.y - box.h) * 2); y < Math.ceil((page.height - box.y) * 2); y++) {
     for (let x = Math.floor(box.x * 2); x < Math.ceil((box.x + box.w) * 2); x++) {
       const o = (y * w + x) * 4;
-      if (test(pixels[o]!, pixels[o + 1]!, pixels[o + 2]!)) count++;
+      count += weight(pixels[o]!, pixels[o + 1]!, pixels[o + 2]!);
     }
   }
   return count;
 }
 const TEXT_BOX = { x: 45, y: 92, w: 60, h: 22 };
-const ink = (b: number, g: number, r: number) => Math.min(b, g, r) < 160;
-const red = (b: number, g: number, r: number) => r > 180 && g < 90 && b < 90;
+// Black on white. Count antialiased edges proportionally so a one-level
+// change in a grey pixel cannot add or remove a whole pixel of ink.
+const ink = (b: number, g: number, r: number) => 1 - (b + g + r) / (3 * 255);
+const red = (b: number, g: number, r: number) => Number(r > 180 && g < 90 && b < 90);
 
 describe("refused content-text edits fall back to drawing over the source", () => {
   for (const mode of modes) {
@@ -69,9 +71,9 @@ describe("refused content-text edits fall back to drawing over the source", () =
       const edit = overlay({ text: "ABCDE", color: "#ff0000", sourceStyle });
       const result = await exportPdf(before, model([edit]), { mode });
       expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: "unsupported", reason: "style-change" });
-      expect(countPixels(rendered(before), TEXT_BOX, red)).toBe(0);
+      expect(coverage(rendered(before), TEXT_BOX, red)).toBe(0);
       const page = rendered(result.bytes);
-      expect(countPixels(page, TEXT_BOX, red)).toBeGreaterThan(20);
+      expect(coverage(page, TEXT_BOX, red)).toBeGreaterThan(20);
       expect(page.text.trim()).toBe("ABCDE");
     });
 
@@ -82,7 +84,7 @@ describe("refused content-text edits fall back to drawing over the source", () =
       expect(result.contentTextOutcomes?.[0]).toMatchObject({ mode: "unsupported", reason: "style-change" });
       const page = rendered(result.bytes);
       expect(page.text.trim()).toBe("ABCDE");
-      expect(countPixels(page, TEXT_BOX, ink)).toBeGreaterThan(countPixels(rendered(before), TEXT_BOX, ink) * 1.15);
+      expect(coverage(page, TEXT_BOX, ink)).toBeGreaterThan(coverage(rendered(before), TEXT_BOX, ink) * 1.15);
     });
   }
 

@@ -1,5 +1,6 @@
 import { Type1Error, rejectType1 } from './type1Support';
 import type { Type1Options } from './type1Support';
+import { strFromU8 } from 'fflate';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream } from 'pdf-lib';
 import { createFontCoverage } from './coverage';
 import type { FontCoverage, FontInput } from './types';
@@ -15,7 +16,8 @@ export function streamBytes(stream:unknown):Uint8Array {
   if(stream instanceof PDFStream)return stream.getContents();
   throw new Error('expected PDF stream');
 }
-const streamText=(v:unknown):string=>Array.from(streamBytes(v),b=>String.fromCharCode(b)).join('');
+// CMap syntax needs byte-for-byte text. TextDecoder('latin1') remaps C1 bytes.
+const streamText=(v:unknown):string=>strFromU8(streamBytes(v),true);
 export function readFontEncoding(font:PDFDict):FontInput['encoding'] {
   const enc=lookup(font,'Encoding');
   if(enc===undefined)return undefined;

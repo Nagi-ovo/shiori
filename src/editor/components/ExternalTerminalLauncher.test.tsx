@@ -144,9 +144,8 @@ describe("ExternalTerminalLauncher", () => {
 
   test("closes on Escape and outside pointer input", async () => {
     const view = renderLauncher({ terminals: [ghostty, wezterm] });
-    const chooser = await view.findByRole("button", {
-      name: "Choose external terminal",
-    });
+    await view.findByRole("button", { name: "Open in Ghostty" });
+    const chooser = view.getByRole("button", { name: "Choose external terminal" });
 
     fireEvent.click(chooser);
     expect(view.getByRole("menu")).toBeTruthy();
@@ -162,9 +161,8 @@ describe("ExternalTerminalLauncher", () => {
 
   test("supports arrow-key entry and menu navigation", async () => {
     const view = renderLauncher({ terminals: [ghostty, wezterm] });
-    const chooser = await view.findByRole("button", {
-      name: "Choose external terminal",
-    });
+    await view.findByRole("button", { name: "Open in Ghostty" });
+    const chooser = view.getByRole("button", { name: "Choose external terminal" });
 
     chooser.focus();
     fireEvent.keyDown(chooser, { key: "ArrowDown" });

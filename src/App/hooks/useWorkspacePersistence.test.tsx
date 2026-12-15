@@ -1,6 +1,7 @@
 import "../../test/setupDom";
-import { act, render } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { fakeClock } from "../../test/fakeClock";
 import Dexie from "dexie";
 import {
   IDBKeyRange as FakeIDBKeyRange,
@@ -12,7 +13,8 @@ import type { WorkspaceTabMeta } from "../../storage/workspace";
 Dexie.dependencies.indexedDB = fakeIndexedDB as unknown as IDBFactory;
 Dexie.dependencies.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
 // Loaded after the fake is wired: Dexie binds its IndexedDB at construction.
-const { loadWorkspaceState } = await import("../../storage/workspace");
+const workspace = await import("../../storage/workspace");
+const { loadWorkspaceState } = workspace;
 const { useWorkspacePersistence } = await import("./useWorkspacePersistence");
 const { createDraftProtection } = await import("../../storage/draftProtection");
 const { draftIdFor } = await import("../../storage/draftIdentity");
@@ -69,8 +71,38 @@ function Harness({ tabs }: { tabs: WorkspaceTabMeta[] }) {
   return null;
 }
 
+// Advance the debounce deterministically, then await the real IndexedDB
+// work it started. A timer firing does not mean an eviction has finished.
+function persistenceClock() {
+  const clock = fakeClock();
+  const { setTimeout, clearTimeout } = window;
+  const sweeps = spyOn(workspace, "cleanupWorkspaceSources");
+  Object.assign(window, { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  return {
+    advance: (ms: number) => act(async () => {
+      clock.advance(ms);
+      await Promise.all(sweeps.mock.results.map(result => result.value));
+    }),
+    restore() {
+      sweeps.mockRestore();
+      Object.assign(window, { setTimeout, clearTimeout });
+    },
+  };
+}
+
 describe("workspace persistence scheduling", () => {
-  beforeEach(() => localStorage.clear());
+  let time: ReturnType<typeof persistenceClock>;
+  beforeEach(() => {
+    localStorage.clear();
+    time = persistenceClock();
+  });
+  afterEach(() => {
+    try {
+      cleanup();
+    } finally {
+      time.restore();
+    }
+  });
 
   test("coalesces rapid tab updates into the latest metadata write", async () => {
     const view = render(<Harness tabs={[baseTab]} />);
@@ -78,7 +110,7 @@ describe("workspace persistence scheduling", () => {
     view.rerender(<Harness tabs={[{ ...baseTab, updatedAt: 3 }]} />);
 
     expect(loadWorkspaceState().tabs).toHaveLength(0);
-    await act(() => Bun.sleep(300));
+    await time.advance(300);
     expect(loadWorkspaceState().tabs[0]?.updatedAt).toBe(3);
   });
 
@@ -101,7 +133,7 @@ describe("workspace persistence scheduling", () => {
     });
     const cacheId = opening.cacheId!;
     const view = render(<Harness tabs={[baseTab]} />);
-    await act(() => Bun.sleep(1100));
+    await time.advance(1100);
     expect(await getWorkspaceSource(cacheId)).toBeDefined();
 
     // Once the finished tab references the row, the reservation is spent:
@@ -114,9 +146,9 @@ describe("workspace persistence scheduling", () => {
       source: { type: "cache", id: cacheId },
     };
     view.rerender(<Harness tabs={[baseTab, opened]} />);
-    await act(() => Bun.sleep(1100));
+    await time.advance(1100);
     view.rerender(<Harness tabs={[baseTab]} />);
-    await act(() => Bun.sleep(1100));
+    await time.advance(1100);
     expect(await getWorkspaceSource(cacheId)).toBeUndefined();
     view.unmount();
   });
@@ -133,7 +165,7 @@ describe("workspace persistence scheduling", () => {
     const releaseA = windowA.protectOpenDrafts(() => [pending]);
     const view = render(<Harness tabs={[baseTab]} />);
     try {
-      await act(() => Bun.sleep(1100));
+      await time.advance(1100);
       expect(await getWorkspaceSource(pending)).toBeDefined();
 
       // Once A closes, the next sweep here reclaims it.
@@ -145,7 +177,7 @@ describe("workspace persistence scheduling", () => {
         source: { type: "cache", id: "another-row" },
       };
       view.rerender(<Harness tabs={[baseTab, another]} />);
-      await act(() => Bun.sleep(1100));
+      await time.advance(1100);
       expect(await getWorkspaceSource(pending)).toBeUndefined();
     } finally {
       releaseA();
@@ -179,7 +211,7 @@ describe("workspace persistence scheduling", () => {
     const held: WorkspaceTabMeta = { ...baseTab, kind: "pdf", source: { type: "cache", id: "held-row" } };
     const view = render(<Harness tabs={[held]} />);
     try {
-      await act(() => Bun.sleep(1100));
+      await time.advance(1100);
       expect(await getWorkspaceSource("orphan-row")).toBeUndefined();
       expect(await getWorkspaceSource("row-b")).toBeDefined();
     } finally {

@@ -14,7 +14,8 @@ import type {
 import type { AnnotationFonts } from "./annotations";
 import type { ExportMode, ExportOptions } from "./exportPdf";
 import { hasCjkText, hasKana, hasNonAscii } from "./textScripts";
-import type { PathTextFont } from "./vectorText";
+import { pathTextLostChars, type PathTextFont } from "./vectorText";
+import { loadBundledFallbackFont } from "./contentStreamEdit/fallbackAssets";
 
 export type FontSet = {
   helv: PDFFont;
@@ -36,6 +37,7 @@ export type FontSet = {
   unicodeJpFont: PDFFont | null;
   unicodeJpBoldFont: PDFFont | null;
   unicodeJpPathFont: FontkitFont | null;
+  editPathFonts?: ReadonlyMap<ContentTextOverlay, PathTextFont>;
 };
 
 export async function loadExportFonts(
@@ -171,10 +173,55 @@ async function loadUnicodeFonts(exportedOverlays: Overlay[], mode: ExportMode, o
 
 /** Fill the CJK faces `fonts` lacks for text drawn after the first load:
  * original-text edits the content-stream writers refused (contentTextFallback.ts). */
-export async function addFallbackFonts(fonts: FontSet, overlays: Overlay[], options: ExportOptions): Promise<void> {
+export async function addFallbackFonts(fonts: FontSet, overlays: ContentTextOverlay[], options: ExportOptions): Promise<void> {
   const extra = await loadUnicodeFonts(overlays, "flatten", options);
   fonts.unicodePathFont ??= extra.unicodePathFont;
   fonts.unicodeJpPathFont ??= extra.unicodeJpPathFont;
+  fonts.editPathFonts = await editPathFonts(fonts, overlays, options);
+}
+
+// Choose faces for each queued original-text edit independently. Prefer
+// weight-matched regional outlines, then the same regular faces the rest of
+// the export uses. Only request additional fonts while coverage is missing.
+async function editPathFonts(fonts: FontSet, edits: ContentTextOverlay[], options: ExportOptions) {
+  const load = options.inPlaceFallback?.loadFont ?? loadBundledFallbackFont;
+  const faces = new Map<string, FontkitFont | null>([
+    ["NotoSansSC-Regular.otf", fonts.unicodePathFont],
+    ["NotoSansJP-Regular.otf", fonts.unicodeJpPathFont],
+  ]);
+  const paths = new Map<ContentTextOverlay, PathTextFont>();
+  for (const edit of edits) {
+    const { text, bold, fontFamily } = edit;
+    const hangul = /\p{Script=Hangul}/u.test(text);
+    const jp = fontFamily === "notoSansJp" || hasKana(text);
+    const sc = fontFamily === "notoSansSc";
+    if (!hangul && !(bold && (jp || sc || hasCjkText(text)))) continue;
+
+    const primary = jp ? "JP" : sc || !hangul ? "SC" : "KR";
+    const regions = new Set([primary, ...(hangul ? ["KR"] : []), "SC", "JP"]);
+    const needed = text.replace(/[\r\n]/gu, "");
+    const weights = bold ? ["Bold", "Regular"] : ["Regular"];
+    const names = weights.flatMap(weight => Array.from(regions, region => `NotoSans${region}-${weight}.otf`));
+    const selected: FontkitFont[] = [];
+    for (const name of names) {
+      if (!faces.has(name)) {
+        try {
+          faces.set(name, fontkit.create(await load(name)));
+        } catch {
+          // Offline or unavailable. Preserve any readable regular glyphs
+          // and let the normal loss accounting report uncovered text.
+          faces.set(name, null);
+        }
+      }
+      const face = faces.get(name);
+      if (!face) continue;
+      selected.push(face);
+      const path = { primary: selected[0]!, fallbacks: selected.slice(1) };
+      paths.set(edit, path);
+      if (!pathTextLostChars(path, needed)) break;
+    }
+  }
+  return paths;
 }
 
 

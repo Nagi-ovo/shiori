@@ -5,7 +5,8 @@ import { decodePDFRawStream, PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream
 import type {RunEnvironment} from './textSafety';
 import { coalesceContentStreams } from './tokenizer';
 import { contentFontInfo } from './glyphWidths';
-import { fontCoverageFromDict, fontInputFromDict } from '../fontCoverage/pdfLibAdapter';
+import { createFontCoverage } from '../fontCoverage/coverage';
+import { fontInputFromDict } from '../fontCoverage/pdfLibAdapter';
 import { stage5Type1, type Type1Options } from '../fontCoverage/type1Support';
 import { assertType1Source, surgicalType1Encoder } from '../fontCoverage/type1Surgical';
 import { pageRunPlan, type PageRunPlan } from './pageRunPlan';
@@ -43,16 +44,16 @@ export function resolveRunFonts(page: PDFPage, options: Type1Options = {}): Reso
     // placement, including untargeted fonts before the addressed show.
     const info = checked.ok ? checked : contentFontInfo(font,{sourceReuse:false,standard14Afm:options.standard14Afm});
     if (!info.ok) return [];
-    const raw = font.lookup(PDFName.of('ToUnicode'));
-    // Source labels may be recovered independently of replacement coverage.
-    // Rewritten text still requires the original font's ToUnicode proof.
-    const mapping = raw instanceof PDFRawStream
-      ? runToUnicode(new TextDecoder('latin1').decode(decoded(raw)), info.bytesPerCode)
-      : new Map<number, string>();
-
     let encoding = encodingByObject.get(font);
     if (!encoding) {
-      const coverage = fontCoverageFromDict(font, options);
+      // Source labels may be recovered independently of replacement coverage.
+      // Rewritten text still requires the original font's ToUnicode proof.
+      const raw = font.lookup(PDFName.of('ToUnicode'));
+      const mapping = raw instanceof PDFRawStream
+        ? runToUnicode(new TextDecoder('latin1').decode(decoded(raw)), info.bytesPerCode)
+        : new Map<number, string>();
+      const input = fontInputFromDict(font);
+      const coverage = createFontCoverage(input, options);
       // Global parser failures have no source proof. Keep their legacy
       // unverified encoder so opting in cannot block bundled-font fallback.
       // Parsed per-code failures still guard identity/metrics before reuse.
@@ -67,7 +68,7 @@ export function resolveRunFonts(page: PDFPage, options: Type1Options = {}): Reso
         sourceEncoding.canEncode = text => ({ ok: false, reason, firstMissing: new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next().value?.segment ?? '', offset: 0 });
       }
       encoding = {
-        ...recoverRunUnicode(fontInputFromDict(font), info.bytesPerCode, mapping, sourceEncoding, options),
+        ...recoverRunUnicode(input, info.bytesPerCode, mapping, sourceEncoding, options),
         ...(coverage.failures?.some(failure => failure.code === 'font-program-missing') ? { substituteOnly: true } : {}),
       };
       encodingByObject.set(font, encoding);

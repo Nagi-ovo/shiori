@@ -21,19 +21,30 @@ export function retypesetSourceOwnership(page:PDFPage,native:readonly {text:stri
  let prefix=0;const replacement=Array.from(first.text);
  while(prefix<first.glyphs.length&&prefix<replacement.length&&first.glyphs[prefix]!.text===replacement[prefix])prefix++;
  const anchor=first.glyphs[Math.min(prefix,first.glyphs.length-1)]!;
- const occurrence=streams.nodes.find(n=>pageFormGlyphs(n).some(g=>Math.hypot(g.x-anchor.origin[0]!,g.y-anchor.origin[1]!)<=.01));
- const projected=occurrence?pageFormGlyphs(occurrence,false):[];
- const at=projected.find(g=>Math.hypot(g.x-anchor.origin[0]!,g.y-anchor.origin[1]!)<=.01);
- const target=occurrence?.read.glyphs.find(g=>at&&address(g.glyph)===address(at.glyph));
- assert(target,'retypeset native span has no source glyph');
- const {group}=paragraphGroups(occurrence!.read.glyphs,occurrence!.ops,target);assert(group,'retypeset source paragraph missing');
+ // A lowered letter can occupy another baseline within the same word.
+ // Locate every selected native glyph in the original stream, independently
+ // of the writer. A second possible address is not permission to edit both.
+ const visible=streams.nodes.flatMap(node=>pageFormGlyphs(node).map(g=>({node,g})));
+ const locate=(glyph:typeof anchor)=>{
+  const matches=visible.filter(({g})=>Math.hypot(g.x-glyph.origin[0]!,g.y-glyph.origin[1]!)<=.01&&
+   (g.text===undefined||g.text.includes(glyph.text)));
+  assert.equal(matches.length,1,'retypeset native glyph missing or ambiguous in source');
+  return matches[0]!;
+ };
+ const {node:occurrence,g:at}=locate(anchor);
+ const addresses=new Set(spans.flatMap(s=>s.glyphs).map(glyph=>{
+  const match=locate(glyph);
+  assert(match.node===occurrence,'retypeset native span crosses source occurrences');
+  return address(match.g.glyph);
+ }));
+ const target=occurrence.read.glyphs.find(g=>address(g.glyph)===address(at.glyph))!;
+ const {group}=paragraphGroups(occurrence.read.glyphs,occurrence.ops,target);assert(group,'retypeset source paragraph missing');
  const line=group.lines.findIndex(l=>l.glyphs.some(g=>address(g.glyph)===address(target.glyph)));
- // Explicitly include every source line an optional bounded tail reflow may
- // rewrite. Earlier lines and other groups keep their independent identities;
- // neither a writer claim nor the coarse paragraph box can enlarge this set.
- return group.lines.slice(line).flatMap(l=>l.glyphs.map(g=>{
-  const p=projected.find(t=>address(t.glyph)===address(g.glyph))!;
-  return{origin:[p.glyph.coreQuad[0].x,p.glyph.coreQuad[0].y],text:g.text,sourceKey:`${occurrence!.key}:${address(g.glyph)}`};
+ // Only the anchor's paragraph grants tail reflow. A selected letter in
+ // another band adds its own address, never that entire band's neighbours.
+ for(const l of group.lines.slice(line))for(const g of l.glyphs)addresses.add(address(g.glyph));
+ return pageFormGlyphs(occurrence,false).filter(g=>addresses.has(address(g.glyph))).map(g=>({
+  origin:[g.glyph.coreQuad[0].x,g.glyph.coreQuad[0].y],text:g.text,sourceKey:`${occurrence.key}:${address(g.glyph)}`,
  }));
 }
 
