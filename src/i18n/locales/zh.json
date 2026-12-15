@@ -48,6 +48,9 @@
     "restore": "向下还原"
   },
   "nav": {
+    "documentTools": "文档工具",
+    "moreTools": "更多工具",
+    "readerModeShort": "纯净阅读",
     "thumbnails": "缩略图",
     "outline": "大纲",
     "find": "查找",

@@ -48,6 +48,9 @@
     "restore": "Restore down"
   },
   "nav": {
+    "documentTools": "Document tools",
+    "moreTools": "More tools",
+    "readerModeShort": "Reader mode",
     "thumbnails": "Thumbnails",
     "outline": "Outline",
     "find": "Find",

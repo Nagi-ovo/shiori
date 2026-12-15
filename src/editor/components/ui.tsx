@@ -25,6 +25,7 @@ type IconBtnProps = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "aria-controls" | "aria-expanded" | "aria-label"
 > & {
+  "data-tool"?: string;
   onClick?: (e: React.MouseEvent) => void;
   onMouseDown?: (e: React.MouseEvent) => void;
   title?: string;
@@ -47,6 +48,7 @@ export function IconBtn({
   "aria-controls": ariaControls,
   "aria-expanded": ariaExpanded,
   "aria-label": ariaLabel,
+  "data-tool": tool,
 }: IconBtnProps) {
   const [hover, setHover] = useState(false);
   const baseStyle: CSSProperties = {
@@ -89,11 +91,8 @@ export function IconBtn({
   return (
     <button
       type="button"
-      // `disabled` used to drive only the styling and the click guard, leaving
-      // the button focusable: keyboard users tabbed onto a dead control, screen
-      // readers never announced it as unavailable, and the modal focus trap
-      // counted it as a landing spot (its selector excludes `[disabled]`).
-      // `MiniIconBtn` has always passed it through — this matches.
+      data-tool={tool}
+      // Keep unavailable commands out of the tab order and modal focus trap.
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
       onMouseDown={disabled ? undefined : onMouseDown}

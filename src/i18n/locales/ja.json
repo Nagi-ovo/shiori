@@ -48,6 +48,9 @@
     "restore": "元に戻す (縮小)"
   },
   "nav": {
+    "documentTools": "文書ツール",
+    "moreTools": "その他のツール",
+    "readerModeShort": "リーダーモード",
     "thumbnails": "サムネイル",
     "outline": "アウトライン",
     "find": "検索",
