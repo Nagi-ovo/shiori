@@ -55,21 +55,17 @@ describe("paletteForTheme", () => {
     ] as const;
 
     for (const [theme, effective, base] of themes) {
-      for (const seed of ["#000000", "#ffffff", ...THEME_COLOR_SWATCHES]) {
+      for (const seed of [null, "#000000", "#ffffff", ...THEME_COLOR_SWATCHES]) {
         const palette = paletteForTheme(theme, effective, seed);
-        const ghostAlpha = effective === "dark" ? 0.09 : 0.06;
+        const washes = effective === "dark" ? [0.09, 0.18] : [0.06, 0.12];
         for (const surface of [palette.paper, palette.cream, palette.surface]) {
           expect(
             contrastRatio(palette.accentText, surface),
           ).toBeGreaterThanOrEqual(4.5);
-          const selectedSurface = mixHexColors(
-            surface,
-            palette.accent,
-            ghostAlpha,
-          );
-          expect(
-            contrastRatio(palette.accentText, selectedSurface),
-          ).toBeGreaterThanOrEqual(4.5);
+          for (const alpha of washes) {
+            const tint = mixHexColors(surface, palette.accent, alpha);
+            expect(contrastRatio(palette.accentText, tint)).toBeGreaterThanOrEqual(4.5);
+          }
         }
         expect(
           contrastRatio(palette.onAccent, palette.accent),
@@ -83,7 +79,7 @@ describe("paletteForTheme", () => {
         expect(palette.accentGhost).toEndWith(
           effective === "dark" ? ",0.09)" : ",0.06)",
         );
-        expect(palette.accent).toBe(seed.toLowerCase());
+        if (seed !== null) expect(palette.accent).toBe(seed.toLowerCase());
       }
       expect(paletteForTheme(theme, effective)).toBe(base);
     }

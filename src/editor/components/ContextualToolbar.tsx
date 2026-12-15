@@ -78,6 +78,7 @@ import {
   StampKindPicker,
 } from "./InspectorPickers";
 import { SelectionControls } from "./SelectionControls";
+import "./ContextualToolbar.css";
 
 
 /**
@@ -386,6 +387,7 @@ export function ContextualToolbar() {
           <button
             key={tl.id}
             type="button"
+            className="shioriPdfTool"
             aria-pressed={active}
             title={
               isMarkupButton
@@ -410,10 +412,6 @@ export function ContextualToolbar() {
               borderRadius: 6,
               border: "1px solid transparent",
               cursor: "pointer",
-              // Quiet selection: the armed tool is operational state, not a
-              // headline. The old solid-ink fill was the darkest block in
-              // the whole window; a brand-blue tint says "current" in the
-              // same language as the navigator and rail selections.
               background: active ? T.accentSoft : "transparent",
               color: active ? T.accentText : T.ink2,
               font: `${active ? 600 : 500} 12.5px/1 ${T.sans}`,

@@ -276,6 +276,7 @@ function deriveAccentTokens(
   const accentTextSurfaces = [
     ...surfaces,
     ...surfaces.map((surface) => mixHexColors(surface, accent, ghostAlpha)),
+    ...surfaces.map((surface) => mixHexColors(surface, accent, softAlpha)),
   ];
   const safeTextForeground = contrastingTextColor(
     foundation.paper,
@@ -286,7 +287,8 @@ function deriveAccentTokens(
     accentSeed,
     accentTextSurfaces,
     safeTextForeground,
-    4.5,
+    // Allow for rounding when the browser composites translucent fills.
+    4.6,
   ).color;
   // Brand marks should read as white by default. Unlike small button labels,
   // the solid glyph only needs the WCAG non-text/UI contrast threshold; switch
