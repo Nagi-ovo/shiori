@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { DocumentKind } from "../documents/types";
 import {
   canReopenRecent,
   forgetRecent,
@@ -14,6 +15,10 @@ import {
 } from "./recentDocs";
 
 const RECENT_KEY = "shiori:recent:v1";
+
+const mobile = { nativePaths: false, webFileHandles: false, workspaceSourceCache: true };
+const desktop = { ...mobile, nativePaths: true };
+const web = { ...mobile, webFileHandles: true };
 
 class MemoryStorage implements Storage {
   private readonly data = new Map<string, string>();
@@ -249,7 +254,7 @@ describe("Recent documents", () => {
     // exact merged hash instead of opening the original and missing its draft.
     const merged = getRecent().find((entry) => entry.hash === "merged-1");
     expect(merged?.cacheId).toBe("merged-cache-1");
-    expect(canReopenRecent(merged ?? {}, false, true)).toBe(true);
+    expect(canReopenRecent({ entry: merged ?? {}, access: web })).toBe(true);
     expect(getRecent().some((entry) => entry.path === "/papers/paper.pdf")).toBe(
       true,
     );
@@ -328,14 +333,35 @@ describe("Recent documents", () => {
     expect(recentEntryKey({ name: "x.pdf" })).toBe("x.pdf");
   });
 
-  test("canReopenRecent matches the current platform anchor", () => {
-    expect(canReopenRecent({ path: "/x.pdf" }, true)).toBe(true);
-    expect(canReopenRecent({ webFileHandleId: "handle-x" }, false)).toBe(true);
-    expect(canReopenRecent({ cacheId: "cache-x" }, false, true)).toBe(true);
-    expect(canReopenRecent({ webFileHandleId: "handle-x" }, true)).toBe(false);
-    expect(canReopenRecent({ path: "/x.pdf" }, false)).toBe(false);
-    expect(canReopenRecent({ cacheId: "cache-x" }, false)).toBe(false);
-    expect(canReopenRecent({}, false)).toBe(false);
+  test("a recent needs a readable source on this device", () => {
+    const path = { path: "/x.pdf" };
+    const handle = { webFileHandleId: "handle-x" };
+    expect(canReopenRecent({ entry: path, access: desktop })).toBe(true);
+    expect(canReopenRecent({ entry: handle, access: web })).toBe(true);
+    expect(canReopenRecent({ entry: handle, access: desktop })).toBe(false);
+    expect(canReopenRecent({ entry: handle, access: mobile })).toBe(false);
+    expect(canReopenRecent({ entry: path, access: web })).toBe(false);
+    for (const access of [web, desktop, mobile]) {
+      expect(canReopenRecent({ entry: { cacheId: "copy" }, access })).toBe(true);
+      expect(canReopenRecent({ entry: {}, access })).toBe(false);
+    }
+  });
+
+  test("require the actual copy instead of substituting an available original", () => {
+    const fromWeb = { webFileHandleId: "original", cacheId: "edit" };
+    const fromDisk = { path: "/notes.md", cacheId: "edit" };
+    const originalOnly = { ...desktop, workspaceSourceCache: false };
+    const kinds: DocumentKind[] = ["markdown", "html", "docx"];
+    for (const kind of kinds) {
+      expect(canReopenRecent({ entry: { ...fromWeb, kind }, access: mobile })).toBe(true);
+      expect(canReopenRecent({ entry: { ...fromDisk, kind }, access: mobile })).toBe(true);
+      expect(canReopenRecent({ entry: { ...fromDisk, kind }, access: originalOnly }))
+        .toBe(false);
+    }
+    expect(canReopenRecent({ entry: fromWeb, access: mobile })).toBe(false);
+    expect(canReopenRecent({ entry: { ...fromWeb, kind: "pdf" }, access: mobile }))
+      .toBe(false);
+    expect(canReopenRecent({ entry: { ...fromWeb, kind: "pdf" }, access: web })).toBe(true);
   });
 
   test("recentMatchesFile prefers hashes and falls back to name plus size", () => {

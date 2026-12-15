@@ -162,6 +162,9 @@ export const CAPABILITIES = {
   embeddedBrowserDesktop: IS_TAURI_DESKTOP,
   embeddedBrowserTablet: IS_TABLET,
   nativePaths: IS_TAURI_DESKTOP,
+  // A saved browser handle still identifies the original file when the
+  // picker is temporarily unavailable. Native apps use paths or local copies.
+  webFileHandles: !IS_TAURI,
   // One dialog that returns both files and directories. macOS NSOpenPanel can
   // do this (setCanChooseFiles + setCanChooseDirectories); Windows'
   // IFileOpenDialog and the GTK/portal chooser are one or the other, with no

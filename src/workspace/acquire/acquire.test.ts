@@ -237,8 +237,9 @@ describe("a tab whose file could not be restored", () => {
 });
 
 describe("reopening a recent document", () => {
-  const recentPdf = (overrides: Partial<RecentEntry> = {}) =>
-    ({ name: "paper.pdf", pages: 3, size: 1, savedAt: 1, ...overrides }) as RecentEntry;
+  const recentPdf = (overrides: Partial<RecentEntry> = {}): RecentEntry => ({
+    name: "paper.pdf", pages: 3, size: 1, savedAt: 1, ...overrides,
+  });
 
   test("a desktop file that moved drops its row and says so", async () => {
     const { acquire, forgotten, notices } = setup("desktop", {
@@ -303,6 +304,44 @@ describe("reopening a recent document", () => {
 
     expect(ok).toBe(true);
     expect(opened.map((entry) => entry.name)).toEqual(["notes.md|/n/notes.md|copy-1"]);
+  });
+
+  test("a cached file keeps its original browser identity if the picker goes away", async () => {
+    const local = new TextEncoder().encode("Local edit");
+    const loaded: LoadedDocumentPayload[] = [];
+    const { acquire } = setup("web", {
+      webHandles: { canUse: () => false },
+      getCachedSource: async (id) => ({
+        id, name: "notes.md", kind: "markdown", size: local.length, bytes: local, savedAt: 1,
+      }),
+      open: {
+        document: async (payload) => { loaded.push(payload); },
+        pdf: async () => {},
+      },
+    });
+    const entry = recentPdf({
+      name: "notes.md", kind: "markdown", cacheId: "edit", webFileHandleId: "original",
+    });
+
+    expect(await acquire.reopenRecent(entry)).toBe(true);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]).toMatchObject({
+      bytes: local, cacheId: "edit", webFileHandleId: "original", kind: "markdown",
+    });
+  });
+
+  test("an incompatible cache never silently opens the older browser file", async () => {
+    const { acquire, opened, notices } = setup("web", {
+      getCachedSource: async (id) => ({
+        id, kind: "pdf", name: "other.pdf", size: 1, bytes, savedAt: 1,
+      }),
+    });
+    const entry = recentPdf({
+      name: "draft.html", kind: "html", cacheId: "edit", webFileHandleId: "original",
+    });
+    expect(await acquire.reopenRecent(entry)).toBe(false);
+    expect(opened).toEqual([]);
+    expect(notices).toEqual([{ kind: "workingCopyMissing", name: "draft.html" }]);
   });
 
   test("a recent Markdown whose working copy is gone drops its row", async () => {

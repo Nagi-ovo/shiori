@@ -5,7 +5,12 @@
 // store a small IndexedDB handle separately and keep only its ID here.
 // Entries with neither path nor webFileHandleId nor cacheId cannot be reopened.
 
-import { detectDocumentKind, type DocumentKind } from "../documents/types";
+import {
+  detectDocumentKind,
+  sourceForPayload,
+  type DocumentKind,
+  type DocumentSource,
+} from "../documents/types";
 
 const KEY = "shiori:recent:v1";
 const MAX = 8;
@@ -47,14 +52,34 @@ export function recentEntryKey(
   return entry.path ?? entry.webFileHandleId ?? entry.cacheId ?? entry.name;
 }
 
-export function canReopenRecent(
-  entry: Pick<RecentEntry, "path" | "webFileHandleId" | "cacheId">,
-  supportsNativePaths: boolean,
-  supportsCachedSources: boolean = false,
-): boolean {
-  if (supportsNativePaths && entry.path) return true;
-  if (!supportsNativePaths && entry.webFileHandleId) return true;
-  return supportsCachedSources && Boolean(entry.cacheId);
+type RecentLocation = Pick<RecentEntry, "kind" | "path" | "webFileHandleId" | "cacheId">;
+
+// The file used for identity and write-back can be older than its local edits.
+// A PDF (including a legacy untyped entry) still opens from its original source.
+export function recentByteSource(entry: RecentLocation): DocumentSource {
+  if (entry.kind && entry.kind !== "pdf" && entry.cacheId) {
+    return { type: "cache", id: entry.cacheId };
+  }
+  return sourceForPayload(entry);
+}
+
+export function canReopenRecent({
+  entry,
+  access,
+}: {
+  entry: RecentLocation;
+  access: {
+    nativePaths: boolean;
+    webFileHandles: boolean;
+    workspaceSourceCache: boolean;
+  };
+}): boolean {
+  switch (recentByteSource(entry).type) {
+    case "cache": return access.workspaceSourceCache;
+    case "path": return access.nativePaths;
+    case "webFileHandle": return access.webFileHandles;
+    case "ephemeral": return false;
+  }
 }
 
 export function recentMatchesFile(

@@ -168,12 +168,7 @@ export function createAppIntake() {
     },
     recents: {
       list: getRecent,
-      canReopen: (entry) =>
-        canReopenRecent(
-          entry,
-          CAPABILITIES.nativePaths,
-          CAPABILITIES.workspaceSourceCache,
-        ),
+      canReopen: (entry) => canReopenRecent({ entry, access: CAPABILITIES }),
       record: (entry) => void recordRecent(entry),
       replace: (previous, entry) => void replaceRecent(previous, entry),
       forget: forgetRecent,

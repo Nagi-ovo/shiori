@@ -37,14 +37,7 @@ function recentEntryForDocumentTab(
  */
 export function recordTextRecent(tab: WorkspaceRuntimeTab): boolean {
   const recentEntry = recentEntryForDocumentTab(tab);
-  if (
-    !recentEntry ||
-    !canReopenRecent(
-      recentEntry,
-      CAPABILITIES.nativePaths,
-      CAPABILITIES.workspaceSourceCache,
-    )
-  ) {
+  if (!recentEntry || !canReopenRecent({ entry: recentEntry, access: CAPABILITIES })) {
     return true;
   }
   if (recordRecent(recentEntry)) return true;

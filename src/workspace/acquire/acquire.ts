@@ -7,7 +7,11 @@ import {
   type DocumentKind,
   type LoadedDocumentPayload,
 } from "../../documents/types";
-import { recentMatchesFile, type RecentEntry } from "../../editor/recentDocs";
+import {
+  recentByteSource,
+  recentMatchesFile,
+  type RecentEntry,
+} from "../../editor/recentDocs";
 import { isPlatformPdfOpenError } from "../../platform";
 import {
   isWebFileHandleOpenError,
@@ -373,8 +377,9 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
     try {
       // A text working copy is newer than its origin. Open it, carrying the
       // origin forward so relative images and document identity still work.
-      if (entry.cacheId) {
-        const source = await ports.getCachedSource(entry.cacheId);
+      const location = recentByteSource(entry);
+      if (location.type === "cache") {
+        const source = await ports.getCachedSource(location.id);
         if (source && source.kind === entry.kind && source.kind !== "pdf") {
           await ports.open.document({
             kind: source.kind,
@@ -436,9 +441,10 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
    */
   async function reopenRecent(entry: RecentEntry): Promise<boolean> {
     if (entry.kind && entry.kind !== "pdf") return reopenTextRecent(entry);
-    if (entry.path && platform.nativePaths) {
+    const location = recentByteSource(entry);
+    if (location.type === "path" && platform.nativePaths) {
       try {
-        const payload = await platform.readPdfAtPath(entry.path);
+        const payload = await platform.readPdfAtPath(location.path);
         if (payload) {
           await ports.open.pdf({
             name: payload.name,
@@ -452,23 +458,23 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
         ports.forgetRecent(entry);
         webHandles.forget(entry.webFileHandleId);
         if (isPlatformPdfOpenError(error) && error.code === "unavailable") {
-          ports.notify({ kind: "recentMissing", detail: entry.path });
+          ports.notify({ kind: "recentMissing", detail: location.path });
         } else {
-          ports.notify({ kind: "openFailed", error, name: entry.name, detail: entry.path });
+          ports.notify({ kind: "openFailed", error, name: entry.name, detail: location.path });
         }
         return false;
       }
-      forgetMissing(entry, entry.path);
+      forgetMissing(entry, location.path);
       return false;
     }
-    if (entry.webFileHandleId && !platform.isTauri) {
+    if (location.type === "webFileHandle" && !platform.isTauri) {
       try {
-        const payload = await webHandles.readPdf(entry.webFileHandleId);
+        const payload = await webHandles.readPdf(location.id);
         await ports.open.pdf({
           name: payload.name,
           size: payload.size,
           bytes: payload.bytes,
-          webFileHandleId: entry.webFileHandleId,
+          webFileHandleId: location.id,
         });
         return true;
       } catch (error) {
@@ -476,9 +482,9 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
         return false;
       }
     }
-    if (entry.cacheId) {
+    if (location.type === "cache") {
       try {
-        const source = await ports.getCachedSource(entry.cacheId);
+        const source = await ports.getCachedSource(location.id);
         if (!source || source.kind !== "pdf") throw new Error("recent-cache-missing");
         await ports.open.pdf({
           name: source.name,

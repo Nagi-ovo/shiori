@@ -24,7 +24,7 @@ describe("Landing recent documents", () => {
 
   afterEach(() => {
     cleanup();
-    delete (window as Window & { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    Reflect.deleteProperty(window, "showOpenFilePicker");
   });
 
   test("keeps a failed web recent visible and marks it as needing access", async () => {
@@ -73,7 +73,7 @@ describe("Landing recent documents", () => {
 
   test("does not show web recents in browsers that cannot reopen them", async () => {
     seedWebRecent();
-    delete (window as Window & { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    Reflect.deleteProperty(window, "showOpenFilePicker");
 
     const view = renderLanding();
 
@@ -83,6 +83,33 @@ describe("Landing recent documents", () => {
         "This browser cannot reopen recent documents automatically. Use Open file to pick the same file again — your annotations are saved on this device and come right back.",
       ),
     ).toBeTruthy();
+  });
+
+  test("offers the edited copy if its original file picker is unavailable", () => {
+    Reflect.deleteProperty(window, "showOpenFilePicker");
+    const notes = {
+      name: "notes.md",
+      pages: 0,
+      size: 162,
+      kind: "markdown",
+      webFileHandleId: "original",
+      cacheId: "local-edit",
+      textPreview: "Call at noon.",
+    } satisfies Omit<RecentEntry, "savedAt">;
+    recordRecent(notes);
+    recordRecent({ ...seedWebRecent(), cacheId: "older-pdf" });
+    const opened: RecentEntry[] = [];
+    const view = renderLanding({
+      onReopen: async (entry) => {
+        opened.push(entry);
+        return true;
+      },
+    });
+
+    expect(findRecentRowSync(view.container)).toBeNull();
+    fireEvent.click(requiredElement(view.container, '[aria-label="notes.md"]'));
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject(notes);
   });
 
   test("shows an app-local Markdown recent on desktop and web", async () => {
@@ -118,7 +145,7 @@ describe("Landing responsive structure and controls", () => {
       configurable: true,
       value: defaultMatchMedia,
     });
-    delete (window as Window & { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    Reflect.deleteProperty(window, "showOpenFilePicker");
   });
 
   test("keeps quote and footer as descendants of the recent scroll panel", () => {
@@ -306,7 +333,7 @@ async function findRecentRow(container: HTMLElement): Promise<HTMLElement> {
   await waitFor(() => {
     expect(findRecentRowSync(container)).toBeTruthy();
   });
-  return findRecentRowSync(container)!;
+  return requiredElement(container, '[aria-label="paper.pdf"]');
 }
 
 function findRecentRowSync(container: HTMLElement): HTMLElement | null {
@@ -338,7 +365,8 @@ describe("Landing drop handling", () => {
         getAsFile: () => null,
       })),
     ];
-    const surface = view.container.firstElementChild as HTMLElement;
+    const surface = view.container.firstElementChild;
+    if (!surface) throw new Error("Expected a drop surface");
     fireEvent.drop(surface, { dataTransfer: { files, items } });
   }
 
@@ -356,7 +384,7 @@ describe("Landing drop handling", () => {
       const view = render(
         <Landing
           onOpen={() => undefined}
-          onReopen={() => undefined}
+          onReopen={async () => false}
           onOpenChangelog={() => undefined}
         />,
       );
@@ -375,11 +403,12 @@ describe("Landing drop handling", () => {
     const opened: string[] = [];
     const view = render(
       <Landing
-        onOpen={async (file: File) => {
+        onOpen={async (file) => {
+          if (!file) throw new Error("Expected a dropped file");
           if (file.name === "broken.pdf") throw new Error("unreadable");
           opened.push(file.name);
         }}
-        onReopen={() => undefined}
+        onReopen={async () => false}
         onOpenChangelog={() => undefined}
       />,
     );
