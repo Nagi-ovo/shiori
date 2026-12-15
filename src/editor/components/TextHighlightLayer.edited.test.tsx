@@ -1,7 +1,9 @@
 import '../../test/setupDom';
 import '../../i18n';
-import {act,cleanup,render,waitFor} from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,test} from 'bun:test';
+import { FindPanel } from './FindPanel';
 import {TextHighlightLayer} from './TextHighlightLayer';
 import {ShioriTextLayer} from '../../pdf/render/textLayer';
 import {ContentTextPreviewSurface} from './ContentTextPreviewSurface';
@@ -204,4 +206,32 @@ test('Find keeps the full range when an ActualText label differs from the painte
   const rect = view.container.querySelector('svg rect')!;
   expect(Number(rect.getAttribute('x'))).toBeCloseTo(50);
   expect(Number(rect.getAttribute('width'))).toBeCloseTo(30);
+});
+
+test('Find reveals a line once and repaints it without moving a remounted page', async () => {
+  const pages = model([]).pages;
+  const page = pages[0];
+  if (!page) throw new Error('Expected one fixture page');
+  const editor = (mountId: number) => (
+    <>
+      <FindPanel doc={measuredDoc} pages={pages} open onClose={() => undefined} />
+      <div data-testid="page">
+        <TextHighlightLayer key={mountId} doc={measuredDoc} page={page} pageIndex={0} scale={1} layerScale={1} />
+      </div>
+    </>
+  );
+  const view = render(editor(1));
+  // The match lies outside the scrollport, as it does
+  // when scrolling back to a page that just entered the overscan range.
+  view.container.style.overflowY = "auto";
+  view.container.getBoundingClientRect = () => new DOMRect(0, 900, 500, 300);
+  const input = await view.findByPlaceholderText("Find in document");
+  await userEvent.setup().type(input, 'W');
+  await waitFor(() => expect(useEditorStore.getState().pageJump?.offsetY).toBeGreaterThan(0));
+  act(() => useEditorStore.setState({ pageJump: null }));
+  view.rerender(editor(2));
+  await waitFor(() => expect(view.getByTestId('page').querySelector('svg rect')).not.toBeNull());
+  expect(useEditorStore.getState().pageJump).toBeNull();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(useEditorStore.getState().pageJump?.offsetY).toBeGreaterThan(0));
 });

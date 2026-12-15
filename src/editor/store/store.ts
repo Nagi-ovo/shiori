@@ -52,6 +52,7 @@ import { pdfFontRegistry } from "./pdfFontRegistry";
 import { openDocumentActions } from "./openDocument";
 import { cloneModel, mergeModel } from "./modelClone";
 import { pageActions, type FlowChainActions } from "./pageActions";
+import { initialSearch, searchActions, type SearchActions, type SearchState } from "./searchSelection";
 
 export type OpenedPdf = {
   fileName: string;
@@ -230,7 +231,7 @@ export type AnnotationDefaults = {
   calloutColor: string;
 };
 
-type State = {
+type State = SearchState & {
   opened: OpenedPdf | null;
   model: DocumentModel;
   tool: ToolId;
@@ -240,7 +241,6 @@ type State = {
   activePageId: string | null;
   pageJump: PageJump | null;
   outlineSelection: { pageId: string; pdfTop: number } | null;
-  searchMatchHighlight: { pageId: string; charStart: number; charEnd: number } | null;
   editingOverlayId: string | null;
   // Per-document presentation only. Collapsing a note or a callout must never
   // dirty the PDF, enter Undo history, or affect exports.
@@ -323,7 +323,7 @@ type AppState = {
   errorInfo: ErrorInfo | null;
 };
 
-type Actions = {
+type Actions = SearchActions & {
   setOpened: (
     opened: Omit<OpenedPdf, "sourcePages">,
     pages: PageModel[],
@@ -354,9 +354,6 @@ type Actions = {
   consumePageJump: (jump: PageJump) => void;
   setOutlineSelection: (
     selection: { pageId: string; pdfTop: number } | null,
-  ) => void;
-  setSearchMatchHighlight: (
-    highlight: { pageId: string; charStart: number; charEnd: number } | null,
   ) => void;
   selectOnly: (id: string | null) => void;
   toggleSelected: (id: string) => void;
@@ -931,7 +928,7 @@ const EDITOR_INIT_STATE: State = {
   activePageId: null,
   pageJump: null,
   outlineSelection: null,
-  searchMatchHighlight: null,
+  ...initialSearch,
   editingOverlayId: null,
   collapsedNoteIds: [],
   collapsedCalloutIds: [],
@@ -1009,6 +1006,7 @@ export function createPdfEditorStore(): PdfEditorStoreApi {
 
   ...openDocumentActions(set, get, cloneModel),
   ...pageActions(set, get),
+  ...searchActions({ set, get }),
 
   activatePendingOverlayReveals: (overlayIds) => {
     if (overlayIds.length === 0) return;
@@ -1087,11 +1085,11 @@ export function createPdfEditorStore(): PdfEditorStoreApi {
     set({
       activePageId: pageId,
       pageJump: { pageId, index, offsetY },
+      pendingSearchReveal: null,
     }),
   consumePageJump: (jump) =>
     set((state) => (state.pageJump === jump ? { pageJump: null } : {})),
   setOutlineSelection: (selection) => set({ outlineSelection: selection }),
-  setSearchMatchHighlight: (highlight) => set({ searchMatchHighlight: highlight }),
   selectOnly: (id) => {
     set({ selectedIds: id ? [id] : [] });
   },
@@ -1813,6 +1811,7 @@ export function restorePdfEditorSession(
     outlineSelection: session.outlineSelection
       ? { ...session.outlineSelection }
       : null,
+    ...initialSearch,
     searchMatchHighlight: session.searchMatchHighlight
       ? { ...session.searchMatchHighlight }
       : null,

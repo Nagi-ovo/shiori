@@ -67,6 +67,51 @@ describe("FindPanel navigation", () => {
     useEditorStore.setState(initialSnapshot, true);
   });
 
+  test("the named search field announces results even without a visible excerpt", async () => {
+    const view = render(
+      <FindPanel doc={fakeDoc(["alpha", "beta", "alpha"])} pages={pages} open onClose={() => undefined} />,
+    );
+    const user = userEvent.setup();
+    const input = view.getByRole("textbox", { name: "Find in document" });
+    const status = () => view.getByRole("status").textContent;
+    await user.type(input, "alpha");
+    await waitFor(() => expect(status()).toBe("1 / 2 matches"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(status()).toBe("2 / 2 matches"));
+    await user.type(input, "z");
+    await waitFor(() => expect(status()).toBe("No matches"));
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    await waitFor(() => expect(status()).toBe("Type to search this PDF"));
+  });
+
+  test("stepping from the query keeps the caret while Tab reaches all three buttons", async () => {
+    const view = render(
+      <FindPanel doc={fakeDoc(["alpha", "alphabet", "omega"])} pages={pages} open onClose={() => undefined} />,
+    );
+    const user = userEvent.setup();
+    const input = await view.findByPlaceholderText("Find in document");
+    await user.type(input, "alpha");
+    await view.findByText("1 / 2 matches");
+    const previous = view.getByRole("button", { name: "Previous match" });
+    const next = view.getByRole("button", { name: "Next match" });
+    await user.click(next);
+    await view.findByText("2 / 2 matches");
+    expect(document.activeElement === input).toBe(true);
+    await user.keyboard("bet");
+    await view.findByText("1 / 1 matches");
+    expect(view.getByDisplayValue("alphabet") === input).toBe(true);
+    await user.click(previous);
+    expect(document.activeElement === input).toBe(true);
+    await user.tab();
+    expect(document.activeElement === previous).toBe(true);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement === previous).toBe(true);
+    await user.tab();
+    expect(document.activeElement === next).toBe(true);
+    await user.tab();
+    expect(document.activeElement === view.getByRole("button", { name: "Close find" })).toBe(true);
+  });
+
   test("adding and undoing a highlight preserve Find progress on a corrected PDF", async () => {
     useEditorStore.setState({ model: { pages, overlays: [overlay({ pageId: "p3" })] } });
     const doc = fakeDoc(["alpha", "needle", "omega"]);
@@ -150,6 +195,7 @@ describe("FindPanel navigation", () => {
         <FindPanel doc={doc} pages={pages} open={false} onClose={() => undefined} />,
       );
     });
+    act(() => useEditorStore.setState({ activePageId: "p3", pageJump: null }));
     await act(async () => {
       view.rerender(
         <FindPanel doc={doc} pages={pages} open onClose={() => undefined} />,
@@ -157,13 +203,65 @@ describe("FindPanel navigation", () => {
     });
 
     const reopened = await view.findByPlaceholderText("Find in document");
-    expect((reopened as HTMLInputElement).value).toBe("needle");
+    expect(view.getByDisplayValue("needle")).toBe(reopened);
     await waitFor(() => {
       expect(useEditorStore.getState().searchMatchHighlight).toMatchObject({
         pageId: "p2",
       });
     });
     expect(pageTextCalls).toBe(callsAfterFirstIndex);
+    expect(useEditorStore.getState().pageJump).toBeNull();
+    expect(useEditorStore.getState().activePageId).toBe("p3");
+    fireEvent.keyDown(reopened, { key: "Enter" });
+    await view.findByText("2 / 2 matches");
+    expect(useEditorStore.getState().pageJump?.pageId).toBe("p3");
+    fireEvent.keyDown(reopened, { key: "Enter", shiftKey: true });
+    expect(useEditorStore.getState().pageJump?.pageId).toBe("p2");
+  });
+
+  test("each explicit step brings the only match back after a manual jump", async () => {
+    const doc = fakeDoc(["alpha", "needle", "omega"]);
+    const view = render(<FindPanel doc={doc} pages={pages} open onClose={() => undefined} />);
+    const input = await view.findByPlaceholderText("Find in document");
+    await userEvent.setup().type(input, "needle");
+    await view.findByText("1 / 1 matches");
+    const steps = [
+      () => fireEvent.keyDown(input, { key: "Enter" }),
+      () => fireEvent.keyDown(input, { key: "Enter", shiftKey: true }),
+      () => fireEvent.keyDown(input, { key: "F3" }),
+      () => fireEvent.keyDown(input, { key: "g", ctrlKey: true }),
+      () => fireEvent.keyDown(input, { key: "ArrowUp" }),
+      () => fireEvent.click(view.getByRole("button", { name: "Next match" })),
+      () => fireEvent.click(view.getByRole("button", { name: "Previous match" })),
+    ];
+    for (const step of steps) {
+      act(() => useEditorStore.setState({ pageJump: null, activePageId: "p3" }));
+      step();
+      expect(useEditorStore.getState().pageJump?.pageId).toBe("p2");
+      expect(view.queryByText("1 / 1 matches")).not.toBeNull();
+    }
+  });
+
+  test("scrolling the document while Find indexes leaves navigation to the reader", async () => {
+    const pending = Promise.withResolvers<void>();
+    pageText = async (doc, index) => {
+      if (index === 1) await pending.promise;
+      return textOf(doc, index);
+    };
+    const scroller = document.createElement("div");
+    scroller.dataset.shioriPdfScroller = "";
+    document.body.append(scroller);
+    const doc = fakeDoc(["alpha", "needle", "omega"]);
+    const view = render(<FindPanel doc={doc} pages={pages} open onClose={() => undefined} />);
+    const input = await view.findByPlaceholderText("Find in document");
+    await userEvent.setup().type(input, "needle");
+    await view.findByText("Indexing 1 / 3 pages");
+    fireEvent.wheel(scroller, { deltaY: 470 });
+    await act(async () => pending.resolve());
+    await view.findByText("1 / 1 matches");
+    expect(useEditorStore.getState().pageJump).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(useEditorStore.getState().pageJump?.pageId).toBe("p2");
   });
 
   test("undo restores the matches when the text edit is still indexing", async () => {

@@ -104,6 +104,7 @@ function inBaselineFrame(
 }
 
 type VisualTextLine = {
+  firstItemIndex: number;
   first: RuntimeTextItem;
   last: RuntimeTextItem;
   /** Along the first item's baseline direction `dir`. */
@@ -131,17 +132,19 @@ export function classifySoftLineContinuationStarts(
 ): WeakSet<RuntimeTextItem> {
   const lines: Array<VisualTextLine | null> = [];
   let pending: RuntimeTextItem[] = [];
+  let firstItemIndex = 0;
   const flush = () => {
     if (pending.length === 0) return;
-    lines.push(visualTextLine(pending));
+    lines.push(visualTextLine(pending, firstItemIndex));
     pending = [];
   };
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     if (!isTextItem(item)) continue;
     const previousOnLine = pending.at(-1);
     if (previousOnLine && !textItemsShareVisualLine(previousOnLine, item)) {
       flush();
     }
+    if (!pending.length) firstItemIndex = index;
     pending.push(item);
     if (item.hasEOL) flush();
   }
@@ -180,7 +183,113 @@ export function classifySoftLineContinuationStarts(
       /^(?:\p{L}|\p{N})/u.test(current.text.trimStart());
     if (fillsLocalLine || explicitHyphenWrap) softStarts.add(current.first);
   }
+  if (lines.length >= 3) markVerticalContinuations(lines, softStarts);
   return softStarts;
+}
+
+const COLUMN_LETTER = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]\p{M}*$/u;
+const COLUMN_PUNCTUATION = /^[、。・ー「」『』〈〉《》（）！？︑︒]$/u;
+
+type ColumnEnds = { top: VisualTextLine; bottom: VisualTextLine };
+
+// A two-character byline alone looks just like two table cells. Accept it
+// only *between* confirmed columns, beside or just below the preceding text.
+// Do not bridge the gap to either neighbor.
+function isShortColumn({ before, pair, after }: {
+  before: ColumnEnds;
+  pair: ColumnEnds;
+  after: VisualTextLine;
+}): boolean {
+  const { top, bottom } = pair;
+  const em = top.height;
+  const leftStep = (before.top.left - top.left) / em;
+  const nextStep = (top.left - after.left) / em;
+  const downStep = (before.bottom.baselineY - top.baselineY) / em;
+  const beside = leftStep >= 1.2 && leftStep <= 3 &&
+    Math.abs(before.top.baselineY - top.baselineY) <= 0.1 * em;
+  const below = Math.abs(leftStep) <= 0.1 && downStep >= 1.1 && downStep <= 1.5;
+  return (beside || below) && nextStep >= 1.2 && nextStep <= 3 &&
+    top.firstItemIndex === before.bottom.firstItemIndex + 1 &&
+    after.firstItemIndex === bottom.firstItemIndex + 1 &&
+    Math.abs(top.baselineY - bottom.baselineY - em) <= 0.06 * em &&
+    Math.abs(before.top.baselineY - after.baselineY) <= 0.1 * em &&
+    Math.abs(before.top.height - em) <= 0.05 * em &&
+    Math.abs(after.height - em) <= 0.05 * em;
+}
+
+// Upright vertical setting often arrives as one horizontal "line" per
+// glyph. Only offer joins to Find, never change text or selection offsets.
+// Keep complete lines so the last cell of a horizontal row cannot qualify.
+function markVerticalContinuations(
+  lines: readonly (VisualTextLine | null)[],
+  softStarts: WeakSet<RuntimeTextItem>,
+): void {
+  const column: VisualTextLine[] = [];
+  let letters = 0;
+  let pitch = 0;
+  let before: ColumnEnds | undefined;
+  let pair: ColumnEnds | undefined;
+  const finish = () => {
+    const top = column[0];
+    const bottom = column.at(-1);
+    if (!top || !bottom) return;
+    if (letters >= 2 && column.length >= (top.first.hasEOL ? 6 : 3)) {
+      if (before && pair && isShortColumn({ before, pair, after: top })) {
+        softStarts.add(pair.bottom.first);
+      }
+      for (const cell of column) {
+        if (cell !== top) softStarts.add(cell.first);
+      }
+      before = { top, bottom };
+    }
+    pair = column.length === 2 && letters === 2 && !top.first.hasEOL && bottom.first.hasEOL
+      ? { top, bottom }
+      : undefined;
+    column.length = 0;
+    letters = 0;
+  };
+  for (const line of lines) {
+    if (
+      !line || line.first !== line.last || line.first.dir === "rtl" ||
+      line.dir.x <= 0 || Math.abs(line.dir.y) > 0.001 ||
+      (line.first.transform[3] ?? 0) <= 0 || maybeActualText(line.first) !== null ||
+      line.first.width < 0.3 * line.height || line.first.width > 1.35 * line.height
+    ) {
+      if (column.length) finish();
+      continue;
+    }
+    const letter = COLUMN_LETTER.test(line.text);
+    if (!letter && !COLUMN_PUNCTUATION.test(line.text)) {
+      if (column.length) finish();
+      continue;
+    }
+    const first = column[0];
+    const previous = column.at(-1);
+    if (first && previous) {
+      // Subset font names can change per glyph. Measure em size and pitch
+      // instead. Some producers mark *every* glyph EOL. Require a longer,
+      // tightly set series in that case; an isolated EOL stops a column.
+      const em = first.height;
+      const step = (previous.baselineY - line.baselineY) / em;
+      const perGlyphEol = first.first.hasEOL;
+      if (
+        line.firstItemIndex !== previous.firstItemIndex + 1 ||
+        previous.first.hasEOL !== perGlyphEol ||
+        line.first.dir !== first.first.dir ||
+        Math.abs(line.left - first.left) > 0.1 * em ||
+        Math.abs(line.height - em) > 0.05 * em ||
+        step < (perGlyphEol ? 0.97 : 0.9) || step > (perGlyphEol ? 1.06 : 1.3) ||
+        (column.length > 1 && Math.abs(step - pitch) > 0.055)
+      ) {
+        finish();
+      } else if (column.length === 1) {
+        pitch = step;
+      }
+    }
+    column.push(line);
+    if (letter) letters += 1;
+  }
+  finish();
 }
 
 function textItemsShareVisualLine(
@@ -214,7 +323,7 @@ function textItemsShareVisualLine(
   );
 }
 
-function visualTextLine(items: RuntimeTextItem[]): VisualTextLine | null {
+function visualTextLine(items: RuntimeTextItem[], firstItemIndex: number): VisualTextLine | null {
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
   let height = 0;
@@ -250,6 +359,7 @@ function visualTextLine(items: RuntimeTextItem[]): VisualTextLine | null {
     return null;
   }
   return {
+    firstItemIndex,
     first: items[0]!,
     last: items[items.length - 1]!,
     left,

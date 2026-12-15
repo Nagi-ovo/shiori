@@ -1,10 +1,57 @@
 import { rotatedSize } from "../../pdf/geometry/coords";
 import type { PageModel } from "../../pdf/model/types";
-import type { Store } from "../store/store";
+import {
+  searchRevealTarget,
+  searchViewportForElement,
+} from "../search/navigation";
+import type { PdfEditorStoreApi, Store } from "../store/store";
 import { clientRectsToDisplayRects, type DisplayRect } from "../textSelection/highlightRects";
 import { glyphRangeRects, type MarkupTextGeometry } from "../textSelection/markupSelection";
 import { semanticRangeToUnitOffsets, semanticUnitsToSearchIndex } from "../textSelection/semanticText";
 import { rangeForSemanticUnit, type SemanticCopyLayerModel } from "./textHighlightGeometry";
+
+/** The virtual page can mount after a jump to its page number. Only the
+ * outstanding request gets to refine that jump when its line is ready. */
+export function revealSearchLine({
+  editorStore, match, pageIndex, displayRects, root, rootRect,
+}: {
+  editorStore: PdfEditorStoreApi;
+  match: NonNullable<Store["searchMatchHighlight"]>;
+  pageIndex: number;
+  displayRects: DisplayRect[];
+  root: HTMLElement;
+  rootRect: DOMRect;
+}) {
+  const state = editorStore.getState();
+  if (state.pendingSearchReveal !== match) return;
+  const viewport = searchViewportForElement(root);
+  const { scroller, viewportTop } = viewport;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
+  const target = searchRevealTarget({
+    displayRects,
+    pageRect: rootRect,
+    viewportRect: viewport,
+    viewportTop,
+    scrollTop: scroller?.scrollTop ?? 0,
+    scrollLeft,
+    maxScrollLeft: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+    panel: findPanelBounds(root.ownerDocument),
+  });
+  if (!target) return;
+  state.finishSearchReveal(target.edge);
+  if (scroller && target.scrollLeft !== scrollLeft) scroller.scrollLeft = target.scrollLeft;
+  if (target.offsetY !== null) {
+    state.goToPage(match.pageId, pageIndex, target.offsetY);
+  }
+}
+
+function findPanelBounds(doc: Document) {
+  const panel = doc.querySelector("[data-shiori-find-panel]");
+  const area = panel?.parentElement?.getBoundingClientRect();
+  if (!panel || !area) return null;
+  const { left, right, height } = panel.getBoundingClientRect();
+  return { left, right, height, top: area.top, bottom: area.bottom };
+}
 
 export function searchHighlightDisplayRects(
   match: NonNullable<Store["searchMatchHighlight"]>,

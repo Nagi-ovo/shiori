@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
 import type { ContentTextOverlay, PageModel } from "../../pdf/model/types";
@@ -8,6 +8,7 @@ import type { PdfDocument } from "../../pdf/engine/types";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
 import { IconBtn } from "./ui";
+import { FindPanelFrame } from "./FindPanelFrame";
 import { SearchTextLimitError } from "../search/findMatches";
 import {
   findLayoutSearchMatches,
@@ -52,22 +53,56 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const goToPage = useEditorStore((s) => s.goToPage);
   const setSearchMatchHighlight = useEditorStore((s) => s.setSearchMatchHighlight);
+  const revealSearchMatch = useEditorStore((s) => s.revealSearchMatch);
+  const cancelSearchReveal = useEditorStore((s) => s.cancelSearchReveal);
   const [query, setQuery] = useState("");
   const [indexedPages, setIndexedPages] = useState<LayoutSearchPageText[]>([]);
   const [loadedCount, setLoadedCount] = useState(0);
   const [status, setStatus] = useState<IndexStatus>("idle");
-  const [requestedMatchIndex, setRequestedMatchIndex] = useState(0);
+  // A repeated step is a new request even when there's just one result.
+  const [cursor, setCursor] = useState({ index: 0 });
+  const revealRequested = useRef(false);
 
   useEffect(() => {
     if (!open) return;
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const el = inputRef.current;
       el?.focus();
       // The query survives close/reopen; select it so typing replaces the
       // old search while Enter still steps through the kept matches.
       el?.select();
     }, 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    // A wheel or drag can happen while indexing, or between a jump to a
+    // virtual page and the arrival of its text. Give the reader priority.
+    const cancel = () => {
+      revealRequested.current = false;
+      cancelSearchReveal();
+    };
+    const onInput = (event: Event) => {
+      if (event.target instanceof window.Element && event.target.closest("[data-shiori-pdf-scroller]")) {
+        cancel();
+      }
+    };
+    // Scrollbars, keys and assistive tools can scroll without a wheel.
+    // Once a jump starts its own scroll events must not cancel refinement.
+    const onScroll = (event: Event) => {
+      if (revealRequested.current) onInput(event);
+    };
+    window.addEventListener("wheel", onInput, { capture: true, passive: true });
+    window.addEventListener("pointerdown", onInput, true);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("wheel", onInput, true);
+      window.removeEventListener("pointerdown", onInput, true);
+      window.removeEventListener("scroll", onScroll, true);
+      cancel();
+    };
+  }, [open, doc, cancelSearchReveal]);
 
   // Keep a completed index across close/reopen. History shares the pages
   // array, so text edits also need their own revision.
@@ -196,36 +231,50 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const effectiveStatus: IndexStatus = matchResult.failed ? "error" : status;
   const activeMatchIndex =
     query.trim() && matches.length > 0
-      ? Math.min(requestedMatchIndex, matches.length - 1)
+      ? Math.min(cursor.index, matches.length - 1)
       : -1;
 
   useEffect(() => {
-    if (!open || !query.trim() || activeMatchIndex < 0) {
+    const index = indexedForRef.current;
+    if (
+      !open || effectiveStatus !== "ready" || index?.doc !== doc ||
+      index.pages !== pages || index.sourceBytes !== sourceBytes || index.textRevision !== textRevision
+    ) {
       setSearchMatchHighlight(null);
       return;
     }
+    const reveal = revealRequested.current;
+    revealRequested.current = false;
     const match = matches[activeMatchIndex];
     if (!match) {
       setSearchMatchHighlight(null);
       return;
     }
-    const pageJump = pageJumpForOffscreenSearchMatch(match, pages);
-    if (pageJump) {
-      goToPage(pageJump.pageId, pageJump.index);
-    }
-    setSearchMatchHighlight({
+    const highlight = {
       pageId: match.pageId,
       charStart: match.index,
       charEnd: match.end,
-    });
+    };
+    if (!reveal) {
+      setSearchMatchHighlight(highlight);
+      return;
+    }
+    const jump = pageJumpForOffscreenSearchMatch(match, pages);
+    if (jump) goToPage(jump.pageId, jump.index);
+    revealSearchMatch(highlight);
   }, [
     activeMatchIndex,
+    cursor,
+    doc,
+    effectiveStatus,
     goToPage,
     matches,
     open,
     pages,
-    query,
+    revealSearchMatch,
     setSearchMatchHighlight,
+    sourceBytes,
+    textRevision,
   ]);
 
   useEffect(
@@ -238,9 +287,10 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
   const go = useCallback(
     (delta: -1 | 1) => {
       if (matches.length === 0) return;
-      setRequestedMatchIndex((current) => {
-        const base = current < 0 ? 0 : current;
-        return (base + delta + matches.length) % matches.length;
+      revealRequested.current = true;
+      setCursor((current) => {
+        const base = Math.min(current.index, matches.length - 1);
+        return { index: (base + delta + matches.length) % matches.length };
       });
     },
     [matches.length],
@@ -310,47 +360,24 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
     matchResult.truncated ? `${matches.length}+` : matches.length,
     activeMatchIndex,
   );
-  const counterText = activeMatch
-    ? t("find.count", {
-        current: activeMatchIndex + 1,
-        total: matchResult.truncated ? `${matches.length}+` : matches.length,
-      })
-    : null;
+  // Continue editing after a pointer step. Keyboard users can still tab
+  // to the buttons and stay on the one they activate.
+  const keepQueryFocus = (event: MouseEvent) => {
+    if (event.currentTarget.ownerDocument.activeElement === inputRef.current) event.preventDefault();
+  };
 
   return (
-    <div
-      className="shioriPrintHide"
-      style={{
-        position: "fixed",
-        top: "calc(58px + var(--shiori-safe-top, 0px))",
-        right: "calc(18px + var(--shiori-safe-right, 0px))",
-        width:
-          "min(420px, calc(100vw - 36px - var(--shiori-safe-left, 0px) - var(--shiori-safe-right, 0px)))",
-        zIndex: 35,
-        background: T.cream,
-        border: `1px solid ${T.rule}`,
-        borderRadius: 4,
-        boxShadow:
-          "0 18px 48px rgba(20,16,10,0.18), 0 1px 3px rgba(20,16,10,0.08)",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: 10,
-          borderBottom: `1px solid ${T.ruleSoft}`,
-        }}
-      >
+    <FindPanelFrame>
+      <div className="shioriFindControls" data-has-match={Boolean(activeMatch)}>
         <Ic.search />
         <input
           ref={inputRef}
           value={query}
           onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            setRequestedMatchIndex(0);
+            const value = e.currentTarget.value;
+            revealRequested.current = value.trim().length > 0;
+            setQuery(value);
+            setCursor({ index: 0 });
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
@@ -360,32 +387,27 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
             }
           }}
           placeholder={t("find.placeholder")}
+          aria-label={t("find.placeholder")}
           style={{
-            flex: 1,
             minWidth: 0,
-            height: 30,
             border: `1px solid ${T.rule}`,
             borderRadius: 4,
             background: T.surface,
             color: T.ink,
             padding: "0 9px",
-            outline: "none",
-            font: `13px/1 ${T.sans}`,
           }}
         />
-        {counterText ? (
-          <span
-            style={{
-              font: `500 11px/1 ${T.mono}`,
-              color: T.dim,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {counterText}
-          </span>
-        ) : null}
+        <span
+          className="shioriFindStatus"
+          role="status"
+          aria-live={effectiveStatus === "loading" ? "off" : "polite"}
+          style={{ color: effectiveStatus === "error" ? T.rect : T.dim }}
+        >
+          {statusText}
+        </span>
         <IconBtn
           title={t("find.previous")}
+          onMouseDown={keepQueryFocus}
           onClick={() => go(-1)}
           disabled={matches.length === 0}
         >
@@ -393,6 +415,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
         </IconBtn>
         <IconBtn
           title={t("find.next")}
+          onMouseDown={keepQueryFocus}
           onClick={() => go(1)}
           disabled={matches.length === 0}
         >
@@ -402,8 +425,8 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
           <Ic.x />
         </IconBtn>
       </div>
-      <div style={{ padding: "9px 12px 11px" }}>
-        {activeMatch ? (
+      {activeMatch ? (
+        <div className="shioriFindExcerpt">
           <div
             style={{
               display: "flex",
@@ -427,12 +450,7 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
             >
               {t("find.pageShort", { page: activeMatch.pageNumber })}
             </span>
-            <span
-              style={{
-                minWidth: 0,
-                overflowWrap: "break-word",
-              }}
-            >
+            <span className="shioriFindSnippet">
               {activeMatch.snippet.before}
               <span style={{ color: T.accentText, fontWeight: 700 }}>
                 {activeMatch.snippet.match}
@@ -440,20 +458,9 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
               {activeMatch.snippet.after}
             </span>
           </div>
-        ) : (
-          <div
-            style={{
-              font: `500 11px/1 ${T.mono}`,
-              letterSpacing: ".04em",
-              textTransform: "uppercase",
-              color: effectiveStatus === "error" ? T.rect : T.dim,
-            }}
-          >
-            {statusText}
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : null}
+    </FindPanelFrame>
   );
 }
 
