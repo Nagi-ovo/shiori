@@ -1,3 +1,4 @@
+import { createFontHost, type PdfiumFontApi } from "./fontHost";
 import createPdfiumModule from "./generated/pdfium.mjs";
 import initCore, * as core from "./generated/shiori_core_wasm.js";
 
@@ -40,11 +41,9 @@ export type WasmCoreAssets = {
   require?: unknown;
 };
 
-type PdfiumModule = Record<string, unknown> & {
-  HEAPU8: Uint8Array;
+type PdfiumModule = Record<string, unknown> & PdfiumFontApi & {
   addFunction(fn: (...args: number[]) => number, signature: string): number;
   removeFunction(index: number): void;
-  _free(ptr: number): void;
   _FPDF_SaveAsCopy(doc: number, writer: number, flags: number): number;
   _FPDF_GetSecurityHandlerRevision(doc: number): number;
   _FPDF_GetDocPermissions(doc: number): number;
@@ -54,7 +53,6 @@ type PdfiumModule = Record<string, unknown> & {
     writeFile(path: string, data: Uint8Array): void;
     createLazyFile(parent: string, name: string, url: string, read: boolean, write: boolean): void;
   };
-  _malloc(size: number): number;
   _FPDF_InitLibraryWithConfig(config: number): void;
 };
 
@@ -92,7 +90,7 @@ export async function loadWasmCore(assets: WasmCoreAssets): Promise<WasmCore> {
   if (!core.initialize_pdfium_render(pdfium, coreExports, false)) {
     throw new Error("PDFium's module is missing what pdfium-render needs");
   }
-  core.bindPdfium();
+  core.bindPdfium(createFontHost(pdfium));
   return {
     ...core,
     decryptedCopy: (doc) => decryptedCopy(pdfium, doc.pdfiumHandle()),

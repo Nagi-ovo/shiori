@@ -10,6 +10,7 @@ use crate::{CoreError, Document, Lib, TextPage, MAX_FORM_DEPTH, PDF_FONT_FLAGS};
 
 mod id;
 mod own_cmap;
+mod probe;
 mod reach;
 mod seen;
 use id::font_identity;
@@ -185,14 +186,92 @@ fn json_string(text: &str) -> String {
     out
 }
 
+/// Font transfers and frequently repeated probe operations on the worker's
+/// PDFium module. Handles are addresses in PDFium's heap. Borrowed slices
+/// point into the core's heap and cannot be retained by the host.
+#[cfg(target_arch = "wasm32")]
+pub trait WasmFontHost {
+    /// Fill the origin, loose box, matrix and raw character information
+    /// (Unicode, hyphen, map error, generated, text object, font). Return
+    /// the point size. Failed geometry calls preserve the supplied defaults.
+    fn measure_character(
+        &self,
+        text: usize,
+        index: i32,
+        origin: &mut [f32; 2],
+        bounds: &mut [f32; 4],
+        matrix: &mut [f32; 6],
+        info: &mut [u32; 6],
+    ) -> f32;
+    /// The nominal text-space advance, or None if either measurement failed.
+    fn character_width(&self, object: usize, font: usize, unicode: u32) -> Option<f32>;
+    /// The advance, path and number of segments (-1 for no path).
+    fn glyph(&self, font: usize, unicode: u32, size: f32) -> (f32, usize, i32);
+    /// Groups of segment type, x, y and closure. A missing point has NaN type.
+    fn glyph_segments(&self, glyph: usize, first: i32, out: &mut [[f32; 4]]);
+    /// Text object (zero for skipped units), Unicode and map-error flag.
+    fn probe_units(
+        &self,
+        text: usize,
+        first: i32,
+        include_map_errors: bool,
+        units: &mut [[u32; 3]],
+    );
+    /// Insert a row of the font's character codes into a scratch page.
+    fn insert_codes(
+        &self,
+        document: usize,
+        page: usize,
+        font: usize,
+        size: f32,
+        y: f64,
+        codes: &[u32],
+    ) -> usize;
+    fn font_data_size(&self, font: usize) -> usize;
+    fn load_font(&self, document: usize, program: &[u8], font_type: i32, cid: i32) -> usize;
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static FONT_HOST: std::cell::OnceCell<Box<dyn WasmFontHost>> = const { std::cell::OnceCell::new() };
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn with_font_host<T>(f: impl FnOnce(&dyn WasmFontHost) -> T) -> T {
+    // bindPdfium installs this once before opening the first document.
+    FONT_HOST.with(|slot| {
+        f(slot
+            .get()
+            .expect("worker must bind the font host before reading")
+            .as_ref())
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+impl crate::Core {
+    /// Install the worker's font operations when binding PDFium.
+    pub fn bind_font_host(&self, host: impl WasmFontHost + 'static) {
+        FONT_HOST.with(|slot| {
+            slot.get_or_init(|| Box::new(host));
+        });
+    }
+}
+
 /// The program a font embeds, as the file stores it (decoded), or None for
 /// a font the file does not embed.
 pub(crate) unsafe fn font_program(lib: &Lib, font: FPDF_FONT) -> Option<Vec<u8>> {
     if lib.FPDFFont_GetIsEmbedded(font) != 1 {
         return None;
     }
-    let mut size = 0;
-    lib.FPDFFont_GetFontData(font, std::ptr::null_mut(), 0, &mut size);
+    #[cfg(target_arch = "wasm32")]
+    let mut size =
+        FONT_HOST.with(|slot| slot.get().map(|host| host.font_data_size(font as usize)))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut size = {
+        let mut size = 0;
+        lib.FPDFFont_GetFontData(font, std::ptr::null_mut(), 0, &mut size);
+        size
+    };
     if size == 0 {
         return None;
     }

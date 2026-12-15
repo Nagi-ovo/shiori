@@ -1,0 +1,4 @@
+[test]
+# Importing the platform can construct Dexie databases before a test's
+# beforeAll runs. Give them the same IndexedDB regardless of file order.
+preload = ["fake-indexeddb/auto"]

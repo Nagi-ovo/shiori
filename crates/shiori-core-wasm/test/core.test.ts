@@ -21,12 +21,22 @@ let pdfiumMemory: WebAssembly.Memory | undefined;
 
 beforeAll(async () => {
   const instantiate = WebAssembly.instantiate;
-  WebAssembly.instantiate = (async (...args: Parameters<typeof instantiate>) => {
-    const result = await instantiate(...args);
-    const { exports } = result instanceof WebAssembly.Instance ? result : result.instance;
-    if ("FPDF_LoadMemDocument64" in exports && exports.memory instanceof WebAssembly.Memory) pdfiumMemory = exports.memory;
-    return result;
-  }) as typeof instantiate;
+  // Preserve both overloads. Bytes return an instance and module together,
+  // while an already compiled module returns the instance directly.
+  WebAssembly.instantiate = new Proxy(instantiate, {
+    async apply(target, receiver: unknown, args: unknown[]) {
+      const result: unknown = await Reflect.apply(target, receiver, args);
+      const instance = result && typeof result === "object" && "instance" in result
+        ? result.instance : result;
+      if (instance instanceof WebAssembly.Instance) {
+        const { exports } = instance;
+        if ("FPDF_LoadMemDocument64" in exports && exports.memory instanceof WebAssembly.Memory) {
+          pdfiumMemory = exports.memory;
+        }
+      }
+      return result;
+    },
+  });
   try {
     wasm = await loadWasmCore({
       pdfium: readFileSync(join(GENERATED, "pdfium.wasm")),
@@ -40,6 +50,43 @@ beforeAll(async () => {
 });
 
 describe("shiori-core in wasm", () => {
+  test("reads text and the full embedded CJK font before opening another document", async () => {
+    // A full cmap triggers heap growth while reloading the font.
+    const program = readFileSync(join(ROOT, "src/assets/fonts/NotoSansSC-Regular.otf"));
+    const pdf = await PDFDocument.create();
+    pdf.registerFontkit(fontkit);
+    const font = await pdf.embedFont(program);
+    pdf.addPage([300, 200]).drawText("大海", { x: 50, y: 100, size: 20, font });
+    const bytes = await pdf.save();
+
+    for (const textFirst of [true, false]) {
+      const doc = wasm.CoreDocument.open(bytes, undefined);
+      try {
+        const first = textFirst ? doc.pageText(0) : undefined;
+        const [embedded] = decodeEmbeddedFonts(doc.embeddedFonts(0));
+        if (!embedded?.id) throw new Error("Missing embedded font");
+        expect(program.equals(embedded.data)).toBe(true);
+        const raw = first ?? doc.pageText(0);
+        const text: unknown = JSON.parse(raw);
+        expect(text).toMatchObject({
+          glyphs: [{ text: "大", fontId: embedded.id }, { text: "海", fontId: embedded.id }],
+        });
+        expect(doc.pageText(0)).toBe(raw);
+        expect(doc.render(0, 0, 1, 0, 0, 300, 200, false).some((value) => value < 128)).toBe(true);
+      } finally {
+        doc.free();
+      }
+    }
+
+    const next = wasm.CoreDocument.open(FIXTURE, undefined);
+    try {
+      const text: unknown = JSON.parse(next.pageText(0));
+      expect(text).toMatchObject({ glyphs: Array.from("Shiori", (letter) => ({ text: letter })) });
+    } finally {
+      next.free();
+    }
+  }, 120_000);
+
   test("reads every page as the native core does", () => {
     const fromWasm = wasm.CoreDocument.open(FIXTURE, undefined);
     const native = openCoreDocument(FIXTURE);
@@ -97,7 +144,9 @@ describe("shiori-core in wasm", () => {
     const native = openCoreDocument(bytes);
     try {
       for (const scale of [1, 2.5]) {
-        const args = [0, 0, scale, 0, 0, Math.floor(240 * scale), Math.floor(160 * scale)] as const;
+        const args: Parameters<typeof fromWasm.render> = [
+          0, 0, scale, 0, 0, Math.floor(240 * scale), Math.floor(160 * scale), false,
+        ];
         expect(Buffer.from(fromWasm.render(...args)).equals(Buffer.from(native.render(...args)))).toBe(true);
       }
     } finally {
@@ -121,7 +170,7 @@ describe("shiori-core in wasm", () => {
     page.node.set(PDFName.of("Contents"), ctx.register(ctx.stream(`BT /F1 40 Tf 20 40 Td <${hex}> Tj ET`)));
     const doc = wasm.CoreDocument.open(await pdf.save(), undefined);
     try {
-      const rgba = doc.render(0, 0, 1, 0, 0, 300, 120);
+      const rgba = doc.render(0, 0, 1, 0, 0, 300, 120, false);
       let ink = 0;
       for (let i = 0; i < rgba.length; i += 4) if (rgba[i]! < 128) ink += 1;
       // Four 40 pt characters; without the font folder PDFium draws none.
@@ -227,6 +276,22 @@ describe("shiori-core in wasm", () => {
     // Reading every code of three whole fonts, in wasm and natively, can
     // take longer than bun's 5 s.
   }, 30_000);
+
+  test("keeps distinct fonts when two presentation forms both read back as alef", () => {
+    const bytes = readFileSync(join(ROOT, "crates/shiori-core/tests/fixtures/shared-program-presentation.pdf"));
+    const doc = wasm.CoreDocument.open(bytes, undefined);
+    const native = openCoreDocument(bytes);
+    try {
+      const glyphs = native.glyphs(0).map(({ text, fontId }) => ({ text, fontId }));
+      const alefs = glyphs.filter((g) => g.text === "ا");
+      expect(new Set(alefs.map((g) => g.fontId)).size).toBe(2);
+      const result: unknown = JSON.parse(doc.pageText(0));
+      expect(result).toMatchObject({ glyphs });
+    } finally {
+      doc.free();
+      native.close();
+    }
+  }, 15_000);
 
   // The same two dictionaries giving U+1F600, read back as a UTF-16 pair:
   // their ids part, and both still load as they are, as unicode-math and

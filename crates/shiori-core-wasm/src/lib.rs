@@ -10,6 +10,9 @@ use shiori_core::{
 };
 use wasm_bindgen::prelude::*;
 
+mod font_host;
+use font_host::FontHost;
+
 fn js_error(error: CoreError) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
@@ -120,10 +123,11 @@ fn outline(items: Vec<OutlineItem>) -> Vec<Outline> {
         .collect()
 }
 
-/// Checks that PDFium was handed over and initialises it; open calls it too.
+/// Initialise PDFium and bind the worker's font operations.
 #[wasm_bindgen(js_name = bindPdfium)]
-pub fn bind_pdfium() -> Result<(), JsValue> {
-    core().map(|_| ())
+pub fn bind_pdfium(host: FontHost) -> Result<(), JsValue> {
+    core()?.bind_font_host(host);
+    Ok(())
 }
 
 #[wasm_bindgen]

@@ -4,11 +4,9 @@
 //! (Tauri commands) and the web build (WASM) are meant to sit on this one crate
 //! so a PDF reads the same everywhere.
 //!
-//! pdfium-render supplies only the FFI: loading the library, the C types and a
-//! call table that serialises every call (PDFium is not thread-safe). The
-//! semantics are written here against the PDFium C API, because the wrapper's
-//! own types hide handles that glyph widths, clipped form drawing and
-//! annotation flags need.
+//! We use pdfium-render's C bindings directly. Its higher-level types hide
+//! handles needed for glyph widths, clipped forms and annotation flags.
+//! On wasm the worker also handles font transfers between the two heaps.
 //!
 //! Coordinates are PDF user space, in points, y up, before the page's own
 //! rotation — the space `src/pdf/geometry/coords.ts` calls PDF space.
@@ -25,6 +23,8 @@ mod xref;
 
 pub use document::Document;
 use encryption::EncryptionError;
+#[cfg(target_arch = "wasm32")]
+pub use fonts::WasmFontHost;
 pub use fonts::{
     encode_embedded_fonts, encode_font_outlines, EmbeddedFont, FontFormat, FontOutlines,
     GlyphOutline,

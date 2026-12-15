@@ -19,6 +19,7 @@
 
 use pdfium_render::prelude::FPDF_FONT;
 
+use super::probe;
 use super::reach::Reach;
 use super::GLYPH_PATH_SCALE;
 use crate::Lib;
@@ -110,14 +111,17 @@ pub(crate) unsafe fn font_identity(
     hash.bytes(program);
     hash.int(lib.FPDFFont_GetFlags(font));
     for unicode in PROBE.iter().cloned().flatten() {
-        let mut advance = 0f32;
-        lib.FPDFFont_GetGlyphWidth(font, unicode, 1000.0, &mut advance);
-        hash.int(advance.round() as i32);
-        glyph_shape(lib, font, unicode, &mut hash);
+        let glyph = probe::glyph(lib, font, unicode);
+        hash.int(glyph.advance);
+        glyph_shape(lib, glyph, &mut hash);
     }
     let none = answer(lib, font, UNMAPPED);
     for &unicode in &reach.beyond {
-        let (advance, shape) = answer(lib, font, unicode);
+        let (advance, shape) = reach
+            .answers
+            .get(&unicode)
+            .copied()
+            .unwrap_or_else(|| answer(lib, font, unicode));
         if (advance, shape) != none {
             hash.int(unicode as i32);
             hash.int(advance);
@@ -134,33 +138,25 @@ pub(crate) unsafe fn font_identity(
 /// The advance (whole 1/1000 em) and the outline's hash (`glyph_shape`) of
 /// the glyph `font` draws for `unicode`.
 pub(super) unsafe fn answer(lib: &Lib, font: FPDF_FONT, unicode: u32) -> (i32, u64) {
-    let mut advance = 0f32;
-    lib.FPDFFont_GetGlyphWidth(font, unicode, 1000.0, &mut advance);
+    let glyph = probe::glyph(lib, font, unicode);
+    let advance = glyph.advance;
     let mut hash = Fnv::new();
-    glyph_shape(lib, font, unicode, &mut hash);
-    (advance.round() as i32, hash.0)
+    glyph_shape(lib, glyph, &mut hash);
+    (advance, hash.0)
 }
 
-/// The outline of the glyph `font` draws for `unicode`: its segment count
-/// (-1 for none), then each segment's type, point and closure.
-pub(super) unsafe fn glyph_shape(lib: &Lib, font: FPDF_FONT, unicode: u32, hash: &mut Fnv) {
-    let glyph = lib.FPDFFont_GetGlyphPath(font, unicode, 1000.0);
-    let count = if glyph.is_null() {
-        -1
-    } else {
-        lib.FPDFGlyphPath_CountGlyphSegments(glyph)
-    };
-    hash.int(count);
-    for i in 0..count.max(0) {
-        let segment = lib.FPDFGlyphPath_GetGlyphPathSegment(glyph, i);
-        let (mut x, mut y) = (0f32, 0f32);
-        if segment.is_null() || lib.FPDFPathSegment_GetPoint(segment, &mut x, &mut y) == 0 {
+/// Hash the same sequence on both platforms, including a marker for each
+/// segment whose point PDFium could not read.
+unsafe fn glyph_shape(lib: &Lib, glyph: probe::Glyph, hash: &mut Fnv) {
+    hash.int(glyph.count);
+    probe::segments(lib, glyph, |segment| {
+        let Some((kind, x, y, close)) = segment else {
             hash.int(-1);
-            continue;
-        }
-        hash.int(lib.FPDFPathSegment_GetType(segment));
+            return;
+        };
+        hash.int(kind);
         hash.int((x * GLYPH_PATH_SCALE).round() as i32);
         hash.int((y * GLYPH_PATH_SCALE).round() as i32);
-        hash.int(lib.FPDFPathSegment_GetClose(segment));
-    }
+        hash.int(close);
+    });
 }
