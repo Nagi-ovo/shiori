@@ -91,6 +91,27 @@ async function switchTabs(a: PdfEditorStoreApi, b: PdfEditorStoreApi) {
   return view;
 }
 
+function pdfScroller(container: HTMLElement): HTMLElement {
+  const scroller = container.querySelector<HTMLElement>("[data-shiori-pdf-scroller]");
+  if (!scroller) throw new Error("No PDF scroller");
+  return scroller;
+}
+
+// Supply the geometry happy-dom cannot measure. Only the second sheet
+// intersects the viewport, and the scroll event still goes through Canvas.
+async function readSecondPage(scroller: HTMLElement) {
+  const pages = scroller.querySelectorAll<HTMLElement>("[data-shiori-page-id]");
+  const second = pages[1];
+  if (!second) throw new Error("The second page is not mounted");
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 700 });
+  second.getBoundingClientRect = () => new window.DOMRect(0, 20, 612, 792);
+  await act(async () => {
+    scroller.scrollTop = 840;
+    scroller.dispatchEvent(new window.Event("scroll"));
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+  });
+}
+
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
@@ -125,6 +146,55 @@ describe("PDF canvas after a tab switch", () => {
     // (800px column − 160px gutter) / 612pt.
     expect(b.getState().scale).toBe(1.046);
     expect(a.getState().scale).toBe(1);
+  });
+
+  test("a jump in the second tab leaves the first on its own page", async () => {
+    const a = tabStore("a", "none");
+    const b = tabStore("b", "none");
+    a.getState().setActivePage("a-page-1");
+    await switchTabs(a, b);
+
+    await act(async () => b.getState().goToPage("b-page-2", 2));
+
+    expect(b.getState().activePageId).toBe("b-page-2");
+    expect(a.getState().activePageId).toBe("a-page-1");
+  });
+
+  test("scrolling a new tab updates only the visible document", async () => {
+    const a = tabStore("a", "none");
+    const b = tabStore("b", "none");
+    const view = await switchTabs(a, b);
+
+    await readSecondPage(pdfScroller(view.container));
+
+    expect(b.getState().activePageId).toBe("b-page-1");
+    expect(a.getState().activePageId).toBe("a-page-0");
+  });
+
+  test("a replacement PDF in the same tab can scroll during an old jump", async () => {
+    const editor = tabStore("original", "none");
+    const view = render(
+      <EditorStoreContext.Provider value={editor}>
+        <Canvas doc={fakePdfDocument()} />
+      </EditorStoreContext.Provider>,
+    );
+    const scroller = pdfScroller(view.container);
+    // The browser has accepted a smooth jump but has not moved yet.
+    Object.defineProperty(scroller, "scrollTo", { value: () => undefined });
+    await act(async () => editor.getState().goToPage("original-page-2", 2));
+
+    const { model, activePageId } = tabStore("replacement", "none").getState();
+    await act(async () => {
+      editor.setState({ model, activePageId });
+      view.rerender(
+        <EditorStoreContext.Provider value={editor}>
+          <Canvas doc={fakePdfDocument()} />
+        </EditorStoreContext.Provider>,
+      );
+    });
+    await readSecondPage(pdfScroller(view.container));
+
+    expect(editor.getState().activePageId).toBe("replacement-page-1");
   });
 
   test("a pinch zooms the tab it switched to and leaves the first alone", async () => {

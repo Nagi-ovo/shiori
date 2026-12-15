@@ -1,3 +1,6 @@
+import type { PdfEditorStoreApi } from "../store/store";
+import type { ViewportController } from "./viewportController";
+
 /**
  * Which page the reader is on, derived from what the viewport shows, and the
  * one entry point for scrolling the column to a page.
@@ -87,6 +90,71 @@ export function createPageTracker(ports: PageTrackerPorts): PageTracker {
       const distance = Math.abs(ports.scrollTop() - top);
       gate = smooth && distance > 1 ? { pageId, top, distance } : null;
       ports.scrollTo(top, smooth);
+    },
+  };
+}
+
+/**
+ * Bind one loaded PDF to an already positioned column. The editor, jump
+ * in flight and pending scroll frame share a lifetime, even when another
+ * PDF reuses this same DOM node.
+ */
+export function bindPageTracker({
+  scroller,
+  editor,
+  viewport,
+  syncRange,
+}: {
+  scroller: HTMLElement;
+  editor: Pick<PdfEditorStoreApi, "getState">;
+  viewport: Pick<ViewportController, "onScroll" | "isGesturing">;
+  syncRange(): void;
+}): PageTracker & { detach(): void } {
+  const tracker = createPageTracker({
+    viewportHeight: () => scroller.clientHeight,
+    scrollTop: () => scroller.scrollTop,
+    pageBoxes() {
+      const top = scroller.getBoundingClientRect().top;
+      const boxes: PageBox[] = [];
+      const pages = scroller.querySelectorAll<HTMLElement>("[data-shiori-page-id]");
+      for (const node of pages) {
+        const id = node.dataset.shioriPageId;
+        if (!id) continue;
+        const rect = node.getBoundingClientRect();
+        boxes.push({ id, top: rect.top - top, bottom: rect.bottom - top });
+      }
+      return boxes;
+    },
+    activePageId: () => editor.getState().activePageId,
+    setActivePage: (id) => editor.getState().setActivePage(id),
+    scrollTo: (top, smooth) =>
+      scroller.scrollTo({ top, behavior: smooth ? "smooth" : "auto" }),
+  });
+
+  let frame: number | null = null;
+  const measure = () => {
+    if (!viewport.isGesturing()) tracker.measure();
+  };
+  const measureFrame = () => {
+    frame = null;
+    measure();
+  };
+  const onScroll = () => {
+    viewport.onScroll();
+    // Always mount the visible range during a gesture. Gating this on
+    // Android left the reader on blank paper after a stuck pinch in 26.9.8.
+    syncRange();
+    if (frame === null) frame = window.requestAnimationFrame(measureFrame);
+  };
+
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+  return {
+    measure,
+    navigate: tracker.navigate,
+    detach() {
+      scroller.removeEventListener("scroll", onScroll);
+      if (frame !== null) window.cancelAnimationFrame(frame);
     },
   };
 }

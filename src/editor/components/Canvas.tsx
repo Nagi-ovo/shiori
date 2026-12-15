@@ -44,7 +44,7 @@ import {
   containsEventTarget,
 } from "./documentViewerGestures";
 import { appPdfEngine } from "../../pdf/engine/appEngine";
-import { createPageTracker, type PageTracker } from "../viewport/pageTracker";
+import { bindPageTracker } from "../viewport/pageTracker";
 import { systemClock } from "../viewport/clock";
 import {
   createViewportController,
@@ -663,48 +663,30 @@ export function Canvas({ doc }: Props) {
 
   useCanvasKeyboard({ editorStore, scrollerRef, setSpacePan, setPanning, panRef });
 
-  // The active page follows what the viewport shows; every programmatic
-  // scroll to a page goes through the tracker, which holds the pages a
-  // smooth scroll passes from taking over (see pageTracker.ts). Built on
-  // first use since its ports read DOM refs.
-  const pageTrackerRef = useRef<PageTracker | null>(null);
-  const pageTracker = useCallback(
-    (): PageTracker =>
-      (pageTrackerRef.current ??= createPageTracker({
-        viewportHeight: () => scrollerRef.current?.clientHeight ?? 0,
-        scrollTop: () => scrollerRef.current?.scrollTop ?? 0,
-        pageBoxes: () => {
-          const scroller = scrollerRef.current;
-          const container = containerRef.current;
-          if (!scroller || !container) return [];
-          const viewportTop = scroller.getBoundingClientRect().top;
-          return Array.from(
-            container.querySelectorAll<HTMLElement>("[data-shiori-page-id]"),
-            (node) => {
-              const rect = node.getBoundingClientRect();
-              return {
-                id: node.dataset.shioriPageId ?? "",
-                top: rect.top - viewportTop,
-                bottom: rect.bottom - viewportTop,
-              };
-            },
-          );
-        },
-        activePageId: () => editorStore.getState().activePageId,
-        setActivePage: (id) => editorStore.getState().setActivePage(id),
-        scrollTo: (top, smooth) =>
-          scrollerRef.current?.scrollTo({
-            top,
-            behavior: smooth ? "smooth" : "auto",
-          }),
-      })),
-    [editorStore],
-  );
+  // Attach after land() restores the active page, and cancel the previous
+  // PDF's measurements before a reused canvas can show another document.
+  const pageTracker = useRef<ReturnType<typeof bindPageTracker> | null>(null);
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const binding = bindPageTracker({
+      scroller,
+      editor: editorStore,
+      viewport: viewport(),
+      syncRange,
+    });
+    pageTracker.current = binding;
+    return () => {
+      pageTracker.current = null;
+      binding.detach();
+    };
+  }, [doc, editorStore, syncRange, viewport]);
 
   const scrollToPdfLinkTarget = useCallback(
     (target: PdfLinkTarget) => {
       const page = pages[target.pageIndex];
-      if (!page || !scrollerRef.current) return;
+      const tracker = pageTracker.current;
+      if (!page || !tracker) return;
       const y = target.destination
         ? destinationDisplayY(
             target.destination,
@@ -712,7 +694,7 @@ export function Canvas({ doc }: Props) {
             editorStore.getState().scale,
           )
         : null;
-      pageTracker().navigate({
+      tracker.navigate({
         pageId: page.id,
         top: pdfPageScrollTop(
           layout,
@@ -722,19 +704,19 @@ export function Canvas({ doc }: Props) {
         smooth: y != null,
       });
     },
-    [editorStore, layout, pageTracker, pages],
+    [editorStore, layout, pages],
   );
 
   useEffect(() => {
     if (!pageJump) return;
     const page = pages[pageJump.index];
-    const scroller = scrollerRef.current;
-    if (!page || page.id !== pageJump.pageId || !scroller) {
+    const tracker = pageTracker.current;
+    if (!page || page.id !== pageJump.pageId || !tracker) {
       consumePageJump(pageJump);
       return;
     }
     const offsetY = pageJump.offsetY;
-    pageTracker().navigate({
+    tracker.navigate({
       pageId: page.id,
       top: pdfPageScrollTop(
         layout,
@@ -744,54 +726,13 @@ export function Canvas({ doc }: Props) {
       smooth: true,
     });
     consumePageJump(pageJump);
-  }, [consumePageJump, layout, pageJump, pageTracker, pages]);
+  }, [consumePageJump, layout, pageJump, pages]);
 
-
-  // Active-page detection runs on every scroll frame: viewport overlap of
-  // the mounted page nodes, read from the DOM under rAF. The same listener
-  // keeps the mounted range in step with the scroll position.
+  // A long scroll can outrun the mounted range. Measure again when the
+  // requested pages reach the DOM, even if no further scroll event fires.
   useEffect(() => {
-    const scroller = scrollerRef.current;
-    const container = containerRef.current;
-    if (!scroller || !container) return;
-
-    let frame: number | null = null;
-
-    const measure = () => {
-      frame = null;
-      if (viewport().isGesturing()) return;
-      pageTracker().measure();
-    };
-
-    const onScroll = () => {
-      viewport().onScroll();
-      // Never gate this on the gesture flag. Mounting a page mid-gesture
-      // paints it at the base scale beside the zoomed ones for a frame,
-      // which is cosmetic; skipping the re-range when the flag is stuck
-      // leaves the mounted window behind the scroll position and the reader
-      // looking at blank paper, which is not. 26.9.8 shipped the gate and
-      // did exactly that on Android.
-      syncRange();
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(measure);
-    };
-
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-    };
-  }, [docKey, pageTracker, pages, syncRange, viewport]);
-
-  // A long scroll lands on pages its own frame could not see: the browser
-  // measures before React mounts the range the scroll asked for, and no
-  // further scroll event comes. Measure again once that range is in the
-  // DOM (after paint, so a layout landing has already moved the scroller).
-  useEffect(() => {
-    if (viewport().isGesturing()) return;
-    pageTracker().measure();
-  }, [pageTracker, range, viewport]);
+    pageTracker.current?.measure();
+  }, [pages, range]);
 
   return (
     <ScrollerContext.Provider value={scrollerRef}>
