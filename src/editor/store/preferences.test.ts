@@ -51,6 +51,34 @@ function withStorageFailure({
   }
 }
 
+describe("interface headings", () => {
+  test("new and legacy profiles start with the same upright sans headings", () => {
+    expect(loadInitialPrefs().serifHeadings).toBe(false);
+    for (const serifAccents of [true, false]) {
+      write({ serifAccents, pageMargin: "Roomy", accentColor: "#3f7d55" });
+      expect(loadInitialPrefs()).toMatchObject({
+        serifHeadings: false,
+        pageMargin: "Roomy",
+        accentColor: "#3f7d55",
+      });
+    }
+  });
+
+  test("only an explicit choice enables serif headings, and it can be undone", () => {
+    write({ serifHeadings: "true", serifAccents: true });
+    expect(loadInitialPrefs().serifHeadings).toBe(false);
+    write({ serifHeadings: true, serifAccents: false });
+    const reader = createAppStore().getState();
+    expect(reader.prefs.serifHeadings).toBe(true);
+    reader.setPrefs({ colorMode: "Dark" });
+    expect(loadInitialPrefs().serifHeadings).toBe(true);
+    reader.setPrefs({ serifHeadings: false });
+    expect(loadInitialPrefs().serifHeadings).toBe(false);
+    reader.setPrefs({ serifHeadings: true });
+    expect(loadInitialPrefs().serifHeadings).toBe(true);
+  });
+});
+
 describe("reader preferences across windows", () => {
   test("a damaged color list cannot stop highlighting or recording a new swatch", () => {
     for (const recentColors of [null, {}, "red", 32]) {

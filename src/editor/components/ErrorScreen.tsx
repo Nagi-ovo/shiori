@@ -144,7 +144,7 @@ export function ErrorScreen({ info, onRetry, onDismiss }: Props) {
           </div>
           <div
             style={{
-              font: `${T.displayStyle} 32px/1.1 ${T.serif}`,
+              font: T.screenTitle,
               color: T.ink,
               letterSpacing: "-.01em",
               marginBottom: 12,

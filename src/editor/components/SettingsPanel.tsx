@@ -199,18 +199,19 @@ function SettingsPanelView({
           }}
         >
           <div style={{ flex: 1 }}>
-            <div
+            <h2
               id={titleId}
               style={{
-                font: `${T.displayStyle} 22px/1.15 ${T.serif}`,
+                margin: 0,
+                font: T.title,
                 color: T.ink,
               }}
             >
               {t("settings.title")}
-            </div>
+            </h2>
             <div
               style={{
-                font: `12.5px/1.4 ${T.sans}`,
+                font: T.hint,
                 color: T.dim,
                 marginTop: 4,
               }}
@@ -350,13 +351,13 @@ function SettingsPanelView({
               </>
             ) : null}
             <SettingRow
-              name={t("settings.serifAccents")}
-              hint={t("settings.serifAccentsHint")}
+              name={t("settings.serifHeadings")}
+              hint={t("settings.serifHeadingsHint")}
             >
               <Switch
-                on={prefs.serifAccents}
-                ariaLabel={t("settings.serifAccents")}
-                onChange={(v) => setPrefs({ serifAccents: v })}
+                on={prefs.serifHeadings}
+                ariaLabel={t("settings.serifHeadings")}
+                onChange={(v) => setPrefs({ serifHeadings: v })}
               />
             </SettingRow>
             <SettingRow

@@ -4,7 +4,7 @@ import "./i18n";
 import App from "./App";
 import { BetaDisclaimerDialog } from "./editor/components/BetaDisclaimerDialog";
 import { WindowCaption } from "./editor/components/WindowCaption";
-import { applyDisplayStyle, applyTheme, resolveEffectiveTheme } from "./design/theme";
+import { applyHeadingFont, applyTheme, resolveEffectiveTheme } from "./design/theme";
 import { installAndroidShellSync } from "./platform/androidShell";
 import { CAPABILITIES } from "./platform";
 import { markScrollbarStyle } from "./platform/scrollbars";
@@ -24,7 +24,7 @@ applyTheme(
   initialPrefs.theme,
   initialPrefs.accentColor,
 );
-applyDisplayStyle(initialPrefs.serifAccents);
+applyHeadingFont(initialPrefs.serifHeadings);
 markScrollbarStyle(document.documentElement);
 // After the boot theme: the Android shell mirrors the colour scheme into the
 // system bars and fills the safe-area variables the layout reads.

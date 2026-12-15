@@ -37,13 +37,13 @@ export function SettingRow({
           since CJK has no word breaks the label collapses into a
           one-character-per-line stack. */}
       <div style={{ flex: stacked ? "0 0 auto" : "1 1 150px" }}>
-        <div style={{ font: `500 13.5px/1.3 ${T.sans}`, color: T.ink }}>
+        <div style={{ font: T.label, color: T.ink }}>
           {name}
         </div>
         {hint ? (
           <div
             style={{
-              font: `12.5px/1.45 ${T.sans}`,
+              font: T.hint,
               color: T.dim,
               marginTop: 2,
             }}
@@ -52,7 +52,7 @@ export function SettingRow({
           </div>
         ) : null}
       </div>
-      <div style={{ flex: "0 0 auto", width: stacked ? "100%" : undefined }}>
+      <div style={{ flex: "0 0 auto", maxWidth: "100%", width: stacked ? "100%" : undefined }}>
         {children}
       </div>
     </div>

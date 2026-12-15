@@ -306,10 +306,7 @@ function deriveAccentTokens(
   };
 }
 
-export function applyDisplayStyle(serifAccents: boolean): void {
+export function applyHeadingFont(serifHeadings: boolean): void {
   if (typeof document === "undefined") return;
-  document.documentElement.style.setProperty(
-    "--opx-displayStyle",
-    serifAccents ? "italic" : "normal",
-  );
+  document.documentElement.toggleAttribute("data-serif-headings", serifHeadings);
 }

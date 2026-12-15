@@ -6,10 +6,14 @@ import en from "./locales/en.json";
 import zh from "./locales/zh.json";
 import ja from "./locales/ja.json";
 
-export const SUPPORTED_LANGUAGES = ["en", "zh", "ja"] as const;
-export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+import {
+  DEFAULT_LANGUAGE,
+  resolveLanguage,
+  SUPPORTED_LANGUAGES,
+  type SupportedLanguage,
+} from "./languages";
 
-export const DEFAULT_LANGUAGE: SupportedLanguage = "en";
+export { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, type SupportedLanguage };
 
 const STORAGE_KEY = "shiori:lang:v1";
 
@@ -33,7 +37,7 @@ void i18n
       ja: { translation: ja },
     },
     fallbackLng: DEFAULT_LANGUAGE,
-    supportedLngs: SUPPORTED_LANGUAGES as readonly string[] as string[],
+    supportedLngs: [...SUPPORTED_LANGUAGES],
     load: "languageOnly",
     nonExplicitSupportedLngs: true,
     detection: {
@@ -49,11 +53,7 @@ void i18n
   })
   .then(() => syncDocumentLang());
 
-// Keep `<html lang>` pinned to the resolved UI language so the CSS
-// variable overrides in app.css (`html[lang^="zh"]`, `html[lang^="ja"]`)
-// can swap the font stack, and so WebKit's per-glyph CJK fallback picks
-// the right regional glyph variants (Han characters render differently
-// on Chinese vs Japanese fonts — 说 vs 說 vs 説).
+// Regional font fallback and screen readers both need the resolved UI language.
 function syncDocumentLang(): void {
   if (typeof document === "undefined") return;
   document.documentElement.lang = currentLanguage();
@@ -66,11 +66,7 @@ export function changeLanguage(lng: SupportedLanguage): Promise<unknown> {
 }
 
 export function currentLanguage(): SupportedLanguage {
-  const raw = i18n.resolvedLanguage ?? i18n.language ?? DEFAULT_LANGUAGE;
-  const base = raw.split("-")[0] as SupportedLanguage;
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(base)
-    ? (base as SupportedLanguage)
-    : DEFAULT_LANGUAGE;
+  return resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
 }
 
 export default i18n;

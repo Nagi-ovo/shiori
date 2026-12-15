@@ -23,7 +23,7 @@ export type Prefs = {
   terminalColorMode: PrefsColorMode;
   terminalTheme: PrefsTerminalTheme;
   preferredExternalTerminalId: PrefsExternalTerminalId | null;
-  serifAccents: boolean;
+  serifHeadings: boolean;
   pageMargin: PrefsMargin;
   pdfPaperTone: PrefsPdfPaperTone;
   pdfPaperCustomColor: string;
@@ -56,7 +56,7 @@ const DEFAULT_PREFS: Prefs = {
   terminalColorMode: "Auto",
   terminalTheme: "Auto",
   preferredExternalTerminalId: null,
-  serifAccents: true,
+  serifHeadings: false,
   pageMargin: "Comfortable",
   pdfPaperTone: "Original",
   pdfPaperCustomColor: "#efebd4",
@@ -142,10 +142,8 @@ function parsePrefsV1(raw: string): Prefs {
     recentMarkdownFonts: normalizeRecentMarkdownFonts(
       parsed.recentMarkdownFonts,
     ),
-    serifAccents:
-      typeof parsed.serifAccents === "boolean"
-        ? parsed.serifAccents
-        : DEFAULT_PREFS.serifAccents,
+    // v1 saved the old italic default even when users never chose it.
+    serifHeadings: parsed.serifHeadings === true,
     pageMargin:
       pageMargin === "Tight" || pageMargin === "Comfortable" || pageMargin === "Roomy"
         ? pageMargin

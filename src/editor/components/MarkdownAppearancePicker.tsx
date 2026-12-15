@@ -359,7 +359,7 @@ export function MarkdownAppearancePicker({
           background: open ? T.surface : "transparent",
           color: hasOverride ? T.accentText : T.ink2,
           cursor: "pointer",
-          font: `600 14px/1 ${T.serif}`,
+          font: `600 14px/1 ${T.sans}`,
           letterSpacing: "-0.04em",
           transition:
             "background 120ms ease, color 120ms ease, border-color 120ms ease, transform 90ms ease",

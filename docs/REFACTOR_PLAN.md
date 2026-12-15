@@ -37,7 +37,7 @@
 
 以下按 skill 是"失分项"，但对一个有设计身份的 PDF 文档 app 是**合理选择**——写进计划是为了明确"不做"，避免以后有人误判为 bug：
 
-- **chrome 用 web 字体**（Inter Tight / Instrument Serif / JetBrains Mono，`app.css:16-21`）：品牌身份的一部分，且 CJK 已回落系统字体。保留。
+- **界面字体（已更新）**：默认使用系统无衬线字体，按界面语言选择中日文字形。标题可单独启用衬线字体。文档、终端和品牌标识保留各自的字体。
 - **窗口无 vibrancy、纯不透明背景**（`app.css:94-100`）：PDF 阅读要稳定的实心画布，材质透过来反而干扰内容。保留。
 - **accent 用自选品牌色，不跟系统强调色**：app 有自己的视觉语言，`prefs.accentColor` 是特性不是缺陷。保留。
 - **对话框是 DOM 模态**（Export/Password/GoToPage…）：Export 这类需要富交互，原生 sheet 反而受限。保留；仅在"纯确认"类可选择性原生化，非必须。

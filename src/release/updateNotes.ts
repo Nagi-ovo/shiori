@@ -8,29 +8,31 @@
 // way.
 
 import {
-  normalizeLanguage,
-  type MarkdownLanguage,
-} from "../editor/components/markdownLang";
+  resolveLanguage,
+  SUPPORTED_LANGUAGES,
+  type SupportedLanguage,
+} from "../i18n/languages";
 
-// Locale chain: requested → en → first available. A Japanese-locale user
-// still sees notes when a fast-follow release published only zh/en.
-function pickLocalized(record: unknown, lang: MarkdownLanguage): string | null {
-  if (!record || typeof record !== "object") return null;
-  const values = record as Record<string, unknown>;
-  for (const value of [values[lang], values.en, ...Object.values(values)]) {
-    if (typeof value === "string" && value) return value;
-  }
-  return null;
+export type ReleaseNotes = { language: SupportedLanguage; markdown: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Markdown for the update notice from a fetched notes file, or null. */
-export function notesMarkdownFor(data: unknown, language: string | undefined): string | null {
-  if (!data || typeof data !== "object") return null;
-  const lang = normalizeLanguage(language);
-  const markdown = pickLocalized((data as { markdown?: unknown }).markdown, lang);
-  if (markdown) return markdown;
-  const plain = pickLocalized(data, lang);
-  return plain ? notesToMarkdown(plain) : null;
+// Prefer a translated plain note to a richer one the reader may not
+// understand. Keep the language with the content for speech and CJK glyphs.
+export function notesMarkdownFor(data: unknown, locale: string | undefined): ReleaseNotes | null {
+  if (!isRecord(data)) return null;
+  const rich = isRecord(data.markdown) ? data.markdown : {};
+  for (const language of new Set([resolveLanguage(locale), ...SUPPORTED_LANGUAGES])) {
+    const markdown = rich[language];
+    if (typeof markdown === "string" && markdown.trim()) return { language, markdown };
+    const plain = data[language];
+    if (typeof plain === "string" && plain.trim()) {
+      return { language, markdown: notesToMarkdown(plain) };
+    }
+  }
+  return null;
 }
 
 // The plain-text notes — section labels on their own line, "•" bullets

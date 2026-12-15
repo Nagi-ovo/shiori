@@ -884,10 +884,8 @@ export function SegButtons<V extends string>({
   value: V;
   onChange?: (v: V) => void;
 }) {
-  // On mobile the row stacks the control under its label, so stretch to fill
-  // the width with equal-width segments (a deliberate, tappable bar) instead
-  // of floating compact at the left with dead space beside it. Desktop keeps
-  // the inline pill that reads as a control next to its label.
+  // Let the text determine each segment's width before sharing spare room.
+  // At large text sizes a whole choice can move to the next line.
   const isMobile = useIsMobile();
   const mobileGrid = isMobile && options.length > 3;
   return (
@@ -896,14 +894,16 @@ export function SegButtons<V extends string>({
         display: mobileGrid ? "grid" : isMobile ? "flex" : "inline-flex",
         gridTemplateColumns: mobileGrid ? "repeat(2, minmax(0, 1fr))" : undefined,
         width: isMobile ? "100%" : undefined,
-        gap: 0,
+        maxWidth: "100%",
+        flexWrap: "wrap",
+        gap: 1,
         border: `1px solid ${T.rule}`,
         borderRadius: 6,
-        background: T.surface,
+        background: T.rule,
         overflow: "hidden",
       }}
     >
-      {options.map((o, i) => (
+      {options.map((o) => (
         <button
           key={o}
           type="button"
@@ -913,19 +913,15 @@ export function SegButtons<V extends string>({
           // nothing to say which one is in effect.
           aria-pressed={o === value}
           style={{
-            flex: isMobile && !mobileGrid ? "1 1 0" : undefined,
+            flex: "1 1 auto",
             minWidth: 0,
+            maxWidth: "100%",
+            overflowWrap: "anywhere",
             padding: isMobile ? "7px 6px" : "4px 10px",
-            font: `500 12px/1.15 ${T.sans}`,
-            background: o === value ? T.ink : "transparent",
+            font: T.control,
+            background: o === value ? T.ink : T.surface,
             color: o === value ? T.cream : T.ink2,
-            borderLeft:
-              i === 0 || (mobileGrid && i % 2 === 0)
-                ? "none"
-                : `1px solid ${T.rule}`,
-            borderTop: mobileGrid && i > 1 ? `1px solid ${T.rule}` : "none",
-            borderRight: "none",
-            borderBottom: "none",
+            border: "none",
             cursor: "pointer",
             whiteSpace: "normal",
           }}
@@ -1180,7 +1176,7 @@ export function FontPicker<V extends string>({
   );
 }
 
-// ────── Section (uppercase mono label + stacked children)
+// ────── Section
 export function Section({
   label,
   children,
@@ -1190,17 +1186,9 @@ export function Section({
 }) {
   return (
     <div style={{ marginBottom: 18 }}>
-      <div
-        style={{
-          font: `500 11px/1 ${T.mono}`,
-          color: T.dim,
-          letterSpacing: ".08em",
-          textTransform: "uppercase",
-          marginBottom: 10,
-        }}
-      >
+      <h3 style={{ font: T.section, color: T.ink, margin: "0 0 6px" }}>
         {label}
-      </div>
+      </h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {children}
       </div>
@@ -1387,24 +1375,15 @@ export function Modal({
             flex: "0 0 auto",
           }}
         >
-          <div
-            id={titleId}
-            style={{
-              font: `${T.displayStyle} 22px/1.15 ${T.serif}`,
-              color: T.ink,
-              letterSpacing: "-.01em",
-            }}
-          >
+          <h2 id={titleId} style={{ font: T.title, color: T.ink, margin: 0 }}>
             {title}
-          </div>
+          </h2>
           {subtitle ? (
             <div
               style={{
-                font: `500 11.5px/1 ${T.mono}`,
+                font: T.hint,
                 color: T.dim,
-                letterSpacing: ".04em",
-                textTransform: "uppercase",
-                marginTop: 6,
+                marginTop: 4,
               }}
             >
               {subtitle}
