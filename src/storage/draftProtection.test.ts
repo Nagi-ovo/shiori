@@ -39,7 +39,12 @@ function memoryStorage(): Storage {
 function world({ webLocks = true } = {}) {
   let now = 1_000_000;
   const storage = memoryStorage();
-  const windows: ReturnType<typeof makeWindow>[] = [];
+  type WindowClock = {
+    timers: Map<number, { due: number; run: () => void }>;
+    crashed: boolean;
+    frozen: boolean;
+  };
+  const windows: WindowClock[] = [];
   const held = new Map<string, { crashed: boolean }>();
   function lockManager(owner: () => { crashed: boolean }) {
     return {
@@ -56,7 +61,7 @@ function world({ webLocks = true } = {}) {
     };
   }
   function makeWindow(sessionId: string) {
-    const timers = new Map<number, { due: number; run: () => void }>();
+    const timers: WindowClock["timers"] = new Map();
     let next = 1;
     const target = new window.EventTarget();
     // A hidden, throttled tab runs its timers late: no sooner than this.
@@ -81,7 +86,7 @@ function world({ webLocks = true } = {}) {
   function advance(ms: number) {
     const until = now + ms;
     for (;;) {
-      let due: { win: (typeof windows)[number]; handle: number; at: number } | null = null;
+      let due: { win: WindowClock; handle: number; at: number } | null = null;
       for (const win of windows) {
         if (win.crashed || win.frozen) continue;
         for (const [handle, timer] of win.timers) {
@@ -242,6 +247,51 @@ describe("draft protection across windows", () => {
     expect(b.protection.isDraftProtected("open-in-a")).toBe(false);
     a.target.dispatchEvent(new Event("pageshow"));
     expect(b.protection.isDraftProtected("open-in-a")).toBe(true);
+  });
+
+  test.each(["unload", "page cache"])("a page stays withdrawn after %s until shown", (reason) => {
+    const persisted = reason === "page cache";
+    const w = world();
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    let open = ["old"];
+    const stop = a.protection.protectOpenDrafts(() => open);
+    try {
+      a.target.dispatchEvent(Object.assign(new Event("pagehide"), { persisted }));
+      a.target.dispatchEvent(new Event("visibilitychange"));
+      expect(b.protection.isDraftOpen("old")).toBe(false);
+      open = ["changed"];
+      a.target.dispatchEvent(new Event("blur"));
+      a.protection.republishOpenDrafts();
+      w.advance(HEARTBEAT_MS * 2);
+      expect(b.protection.isDraftOpen("changed")).toBe(false);
+
+      a.target.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+      expect(b.protection.isDraftOpen("changed")).toBe(true);
+      expect(b.protection.isDraftOpen("old")).toBe(false);
+      open = ["later"];
+      w.advance(HEARTBEAT_MS);
+      expect(b.protection.isDraftOpen("later")).toBe(true);
+      expect(b.protection.isDraftOpen("changed")).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+
+  test("a new registration after navigation publishes immediately, even without Web Locks", () => {
+    const w = world({ webLocks: false });
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    const stop = a.protection.protectOpenDrafts(() => ["closed"]);
+    a.target.dispatchEvent(new Event("pagehide"));
+    stop();
+    const next = a.protection.protectOpenDrafts(() => ["current"]);
+    expect(b.protection.isDraftOpen("closed")).toBe(false);
+    expect(b.protection.isDraftOpen("current")).toBe(true);
+    next();
+    a.target.dispatchEvent(new Event("pageshow"));
+    w.advance(HEARTBEAT_MS);
+    expect(b.protection.isDraftOpen("current")).toBe(false);
   });
 
   test("unregistering stops protecting in every window", () => {

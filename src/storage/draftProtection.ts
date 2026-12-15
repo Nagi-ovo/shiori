@@ -79,7 +79,7 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   const keyPrefix = deps.keyPrefix ?? KEY_PREFIX;
   const ownKey = keyPrefix + deps.sessionId;
   let openDraftIds: () => Iterable<string> = () => [];
-  let registered = false;
+  let phase: "stopped" | "active" | "away" = "stopped";
   let timer: number | null = null;
   let releaseLock: (() => void) | null = null;
   // Keys whose window held its lock at the last query, and when that query
@@ -160,7 +160,7 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   }
 
   function publish(): void {
-    if (!registered) return;
+    if (phase !== "active") return;
     const store = storage();
     if (store) {
       try {
@@ -187,6 +187,8 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   }
 
   function withdraw(): void {
+    if (timer !== null) deps.clearTimeout(timer);
+    timer = null;
     try {
       storage()?.removeItem(ownKey);
     } catch {
@@ -195,11 +197,23 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   }
 
   function beat(): void {
+    if (phase !== "active") return;
     publish();
     timer = deps.setTimeout(beat, HEARTBEAT_MS);
   }
 
-  const onPageHide = () => withdraw();
+  // Chrome can deliver visibilitychange after pagehide on reload. A late
+  // publish would make the new page see a second owner until expiry.
+  function onPageHide() {
+    phase = "away";
+    withdraw();
+  }
+
+  function onPageShow() {
+    if (phase !== "away") return publish();
+    phase = "active";
+    beat();
+  }
 
   function listen(on: boolean): void {
     const t = deps.target;
@@ -207,15 +221,13 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
     const method = on ? t.addEventListener.bind(t) : t.removeEventListener.bind(t);
     method("blur", publish);
     method("visibilitychange", publish);
-    method("pageshow", publish);
+    method("pageshow", onPageShow);
     method("pagehide", onPageHide);
   }
 
   function stop(): void {
-    if (timer !== null) deps.clearTimeout(timer);
-    timer = null;
-    if (registered) listen(false);
-    registered = false;
+    if (phase !== "stopped") listen(false);
+    phase = "stopped";
     releaseLock?.();
     releaseLock = null;
     withdraw();
@@ -234,7 +246,7 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
     protectOpenDrafts(provider: () => Iterable<string>): () => void {
       stop();
       openDraftIds = provider;
-      registered = true;
+      phase = "active";
       holdLock();
       listen(true);
       beat();
