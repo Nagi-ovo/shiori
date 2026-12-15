@@ -48,6 +48,9 @@
     "restore": "元に戻す (縮小)"
   },
   "nav": {
+    "documentTools": "文書ツール",
+    "moreTools": "その他のツール",
+    "readerModeShort": "リーダーモード",
     "thumbnails": "サムネイル",
     "outline": "アウトライン",
     "find": "検索",
@@ -767,7 +770,6 @@
     "close": "閉じる",
     "sections": {
       "appearance": "外観",
-      "language": "言語",
       "privacy": "プライバシー",
       "performance": "パフォーマンス",
       "about": "情報"
@@ -810,8 +812,8 @@
     "terminalTheme": "ターミナルテーマ",
     "terminalThemeAuto": "アプリに合わせる",
     "terminalThemeHint": "自動ではアプリのテーマに合わせます。変更しても現在のシェルは再起動しません。",
-    "serifAccents": "セリフのアクセント",
-    "serifAccentsHint": "見出しやダイアログでセリフイタリックを使用。",
+    "serifHeadings": "見出しに明朝体を使う",
+    "serifHeadingsHint": "アプリの見出しだけに適用します。文書のフォントは変わりません。",
     "pageMargin": "ページ余白",
     "pageMarginHint": "開いた文書の周囲の余白。",
     "annotationAnimations": "注釈をアニメーション表示",
@@ -824,7 +826,6 @@
       "Roomy": "広い"
     },
     "language": "表示言語",
-    "languageHint": "UI の表示言語を切り替えます。",
     "languageOptions": {
       "en": "English",
       "zh": "中文",

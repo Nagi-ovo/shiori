@@ -118,3 +118,15 @@ Verify asset reuse after a build with:
 ```sh
 bun scripts/pdf-inplace/checkFallbackAssets.ts
 ```
+
+## Interface fallback
+
+The four `ui/Interface{SC,JP}-{Regular,Bold}.woff2` files are small subsets of
+the Simplified Chinese and Japanese OTFs above. The browser uses them for
+missing characters in localized controls on systems without CJK fonts.
+The source license remains [OFL 1.1](LICENSE-NotoSansCJK.txt).
+
+Run `bun scripts/subset-interface-fonts.ts` from the repository root to
+regenerate the files after adding a new character to the interface.
+`bun test scripts/build/interfaceFonts.test.ts` checks both weights
+against the actual translations. Export still uses the original files.

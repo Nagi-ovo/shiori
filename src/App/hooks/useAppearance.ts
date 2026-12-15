@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { applyDisplayStyle, applyTheme, type EffectiveTheme } from "../../design/theme";
+import { applyHeadingFont, applyTheme, type EffectiveTheme } from "../../design/theme";
 import { useEffectiveTheme } from "../../editor/hooks/useEffectiveTheme";
 import { syncImmersiveMode } from "../../platform/immersive";
 import { syncNativeTheme } from "../../platform/theme";
@@ -8,7 +8,7 @@ import { useAppStore, type PrefsTheme } from "../../editor/store/store";
 
 /**
  * Applies visual appearance to the DOM and native shell from user prefs:
- * the colour palette (theme + accent), the serif-accent display style, and
+ * the colour palette (theme + accent), the heading font, and
  * the reader-mode immersive toggle (hide the OS status/navigation bars).
  *
  * Extracted verbatim from the App God-component.
@@ -24,7 +24,7 @@ export function useAppearance(readerMode: boolean): {
   const prefsColorMode = useAppStore((s) => s.prefs.colorMode);
   const prefsTheme = useAppStore((s) => s.prefs.theme);
   const prefsAccentColor = useAppStore((s) => s.prefs.accentColor);
-  const prefsSerifAccents = useAppStore((s) => s.prefs.serifAccents);
+  const serifHeadings = useAppStore((s) => s.prefs.serifHeadings);
   const effectiveTheme = useEffectiveTheme(prefsColorMode);
 
   // Reapply the CSS palette whenever the effective mode or theme changes.
@@ -38,8 +38,8 @@ export function useAppearance(readerMode: boolean): {
   }, [effectiveTheme, prefsAccentColor, prefsTheme]);
 
   useEffect(() => {
-    applyDisplayStyle(prefsSerifAccents);
-  }, [prefsSerifAccents]);
+    applyHeadingFont(serifHeadings);
+  }, [serifHeadings]);
 
   // Android: reader mode should also hide the OS status/navigation bars —
   // in-app chrome removal alone leaves the battery bar visible on tablets.

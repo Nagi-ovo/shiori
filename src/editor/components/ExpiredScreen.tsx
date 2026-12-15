@@ -95,7 +95,7 @@ export function ExpiredScreen() {
         <div style={{ maxWidth: 520, textAlign: "center" }}>
           <div
             style={{
-              font: `${T.displayStyle} 32px/1.1 ${T.serif}`,
+              font: T.screenTitle,
               color: T.ink,
               letterSpacing: "-.01em",
               marginBottom: 12,

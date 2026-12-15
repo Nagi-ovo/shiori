@@ -310,13 +310,8 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
               <h1> directly. */}
           <h1
             style={{
-              font: `${T.displayStyle} ${
-                isMobile
-                  ? "clamp(34px, 9vw, 44px)"
-                  : "clamp(44px, 5.5vw, 80px)"
-              }/0.98 ${T.serif}`,
+              font: T.screenTitle,
               color: T.ink,
-              letterSpacing: "-.025em",
               margin: isMobile
                 ? "28px 0 18px"
                 : "clamp(44px, 5.5vw, 72px) 0 clamp(22px, 2.2vw, 28px)",
@@ -387,7 +382,7 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
               />
             </svg>
             <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-              <div style={{ font: `${T.displayStyle} 20px/1.2 ${T.serif}`, color: T.ink }}>
+              <div style={{ font: T.title, color: T.ink }}>
                 {dragging
                   ? t("landing.dropTitleActive")
                   : t("landing.dropTitleIdle")}

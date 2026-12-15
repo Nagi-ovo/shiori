@@ -51,8 +51,7 @@ describe("markdown appearance model", () => {
     ).toBe('"Instrument Serif", var(--opx-font-reading-serif)');
   });
 
-  // Only the chrome is set in the UI face (LXGW WenKai Screen, one upright
-  // weight); "Automatic" reads in the document stacks, which keep real bold.
+  // Interface preferences must not change the reading font.
   test("reads Automatic in the document font, not the UI font", () => {
     expect(markdownFontFamilyCss(null, "body")).toBe("var(--opx-font-reading-sans)");
   });

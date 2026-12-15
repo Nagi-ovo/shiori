@@ -13,7 +13,7 @@ import { Modal } from "./ui";
 import { Ic } from "./icons";
 import { SponsorModal } from "./SponsorModal";
 import { MarkdownView } from "./markdownView";
-import { normalizeLanguage, pickFonts } from "./markdownLang";
+import { currentLanguage } from "../../i18n";
 
 type Props = {
   onClose: () => void;
@@ -26,13 +26,9 @@ const changelogs = {
 } as const;
 
 export function ChangelogModal({ onClose }: Props) {
-  const { t, i18n } = useTranslation();
-  // Changelog language always tracks the active UI language. Switch
-  // language from the dedicated picker next to the version button —
-  // the modal never owns a separate language toggle of its own.
-  const language = normalizeLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const { t } = useTranslation();
+  const language = currentLanguage();
   const markdown = changelogs[language];
-  const fonts = pickFonts(language);
   const [showSponsor, setShowSponsor] = useState(false);
 
   return (
@@ -65,9 +61,7 @@ export function ChangelogModal({ onClose }: Props) {
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              font: `500 11px/1.4 ${T.mono}`,
-              letterSpacing: ".08em",
-              textTransform: "uppercase",
+              font: T.control,
               color: T.dim,
               cursor: "pointer",
             }}
@@ -84,7 +78,7 @@ export function ChangelogModal({ onClose }: Props) {
               color: T.surface,
               borderRadius: 4,
               padding: "8px 14px",
-              font: `600 13px/1 ${fonts.sans}`,
+              font: T.label,
               cursor: "pointer",
             }}
           >
@@ -93,17 +87,7 @@ export function ChangelogModal({ onClose }: Props) {
         </div>
       }
     >
-      {/* `lang` attribute hints the browser's per-character font
-          resolution so Simplified Chinese text picks SC variants and
-          Japanese text picks JP variants even when a single fallback
-          face covers both scripts. Works alongside our explicit
-          per-language font stacks below. The Modal body is the only
-          scroll container — wrapping the markdown in another
-          `overflowY: auto` div used to nest two scrollbars and pinch
-          the close button into a few invisible pixels at the bottom. */}
-      <div lang={language}>
-        <MarkdownView key={language} markdown={markdown} fonts={fonts} />
-      </div>
+      <MarkdownView key={language} language={language} markdown={markdown} />
     </Modal>
     {/* Sibling of the Modal, not a child — the changelog backdrop's
         backdrop-filter creates a containing block that would re-anchor

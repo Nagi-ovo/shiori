@@ -1,0 +1,156 @@
+.shioriCompactBar {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+}
+
+.shioriCompactTitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  container-type: inline-size;
+}
+
+.shioriCompactTitle button[data-tool="filename"],
+[data-shiori-file-name-row] button[data-tool="filename"] {
+  min-height: 28px;
+}
+
+.shioriCompactTitle > div > span,
+[data-shiori-file-name-row] > span {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Preserve the copy target in split views. The focused filename also
+   describes the page count and size when these no longer fit beside it. */
+@container (width < 10rem) {
+  .shioriCompactTitle > div > span,
+  [data-shiori-file-name-row] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+/* Keep the target larger than the visible button. */
+.shioriBarAction {
+  flex: none;
+  max-width: 100%;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  padding: 0;
+  background: transparent;
+  color: var(--opx-ink);
+  cursor: pointer;
+}
+
+.shioriBarAction > span {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.shioriBarAction[aria-expanded="true"] > span,
+.shioriBarAction:enabled:active > span {
+  background: var(--opx-tint);
+}
+
+@media (hover: hover) {
+  .shioriBarAction:enabled:hover > span,
+  .shioriBarMenu > button[aria-disabled="false"]:hover {
+    background: var(--opx-hoverTint);
+  }
+}
+
+.shioriBarAction[data-tool="export"] > span {
+  color: var(--opx-cream);
+  background: var(--opx-ink);
+}
+
+.shioriBarAction[data-tool="export"]:enabled:is(:hover, :active) > span {
+  background: var(--opx-ink2);
+}
+
+.shioriBarMark {
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: 7px;
+  height: 7px;
+  background: #f4d674;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #282219;
+}
+
+.shioriBarAction:disabled,
+.shioriBarMenu > button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Both layers stay above the floating pencil and below window dialogs. */
+.shioriBarDismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.shioriBarMenu {
+  position: fixed;
+  z-index: 81;
+  top: calc(50px + var(--shiori-safe-top, 0px));
+  right: calc(8px + var(--shiori-safe-right, 0px));
+  box-sizing: border-box;
+  width: min(264px, calc(100vw - 16px - var(--shiori-safe-left, 0px) - var(--shiori-safe-right, 0px)));
+  max-height: calc(100dvh - 58px - var(--shiori-safe-top, 0px) - var(--shiori-safe-bottom, 0px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--opx-rule);
+  color: var(--opx-ink);
+  background: var(--opx-paper);
+  box-shadow: 0 6px 22px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 13%);
+}
+
+.shioriBarMenu > button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  padding: 9px 12px;
+  width: 100%;
+  min-height: 44px;
+  font: 500 0.9375rem/1.45 var(--opx-font-sans);
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.shioriBarMenu > button > svg {
+  flex: none;
+}
+
+button.shioriBarAction:focus-visible,
+.shioriBarMenu > button:focus-visible {
+  outline: 2px solid var(--opx-accentText);
+  outline-offset: -3px;
+}
+
+.shioriBarMenu > button[aria-disabled="false"]:active {
+  background: var(--opx-tint);
+}

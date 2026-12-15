@@ -1,22 +1,39 @@
-/* Self-hosted UI webfonts. Loaded via npm packages so the woff2 files
-   ship with the app bundle — no network fetch at runtime. This keeps
-   Shiori's local-first promise and fixes Windows-specific jaggies from
-   falling through to Courier New when no monospace font matches the
-   system.
+/* Self-hosted webfonts for reading, code, numeric labels and brand artwork.
+   The interface uses native UI fonts with regional fallbacks in fontStacks.css. */
 
-   LXGW WenKai Screen sets every UI string, Latin and CJK alike
-   (`--opx-font-sans`, and the CJK fallback of the serif and mono stacks;
-   see fontStacks.css). Its ~250 unicode-range chunks load only for the
-   glyphs on screen. The package declares them at 400 and upright;
-   `scripts/build/uiFontFaces.ts` widens them to 400–700 and to italic
-   slopes, so the face's one real cut serves bold and italic UI text and
-   the browser synthesizes neither.
+/* Last resort on systems without installed CJK fonts. The subsets cover
+   translated UI strings. Keep document fonts and Latin metrics independent. */
+@font-face {
+  font-family: "Shiori UI SC";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/ui/InterfaceSC-Regular.woff2") format("woff2");
+  unicode-range: U+3000-30FF, U+3400-9FFF, U+FF00-FFEF;
+}
 
-   The other faces are Latin only; their `unicode-range` declarations
-   mirror Google Fonts' official split. Weights referenced by inline
-   `T.mono` styles: 400 (default) and 500 (numbers, labels, shortcut
-   chips). Add more weights here if any call-site starts using them. */
-@import "lxgw-wenkai-screen-web/lxgwwenkaiscreen/result.css";
+@font-face {
+  font-family: "Shiori UI SC";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/ui/InterfaceSC-Bold.woff2") format("woff2");
+  unicode-range: U+3000-30FF, U+3400-9FFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "Shiori UI JP";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/ui/InterfaceJP-Regular.woff2") format("woff2");
+  unicode-range: U+3000-30FF, U+3400-9FFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "Shiori UI JP";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/ui/InterfaceJP-Bold.woff2") format("woff2");
+  unicode-range: U+3000-30FF, U+3400-9FFF, U+FF00-FFEF;
+}
 
 /* Complete Nerd Fonts SymbolsOnly fallback for the embedded terminal.
    Keep this after JetBrains Mono in the xterm font stack: normal text uses
@@ -180,8 +197,7 @@
     U+A720-A7FF;
 }
 
-/* Instrument Serif is only used for display-sized Latin headings after
-   small serif labels were moved to `T.sans` / `T.bodySerif`. */
+/* Markdown readers can explicitly select Instrument Serif. */
 
 @font-face {
   font-family: "Instrument Serif";
@@ -231,7 +247,7 @@
     U+A720-A7FF;
 }
 
-/* Brand-only subsets. `T.klee` renders "Shiori"; `T.kanji` renders 栞.
+/* Brand-only subsets for the Shiori wordmark and 栞.
    The source TTFs live under ignored `src/assets/fonts/source/`; regenerate
    these committed woff2 files with `bun scripts/subset-brand-fonts.ts`. */
 

@@ -101,7 +101,7 @@ export function AboutCard({
       </div>
       <div
         style={{
-          font: `12.5px/1.55 ${T.sans}`,
+          font: T.hint,
           color: T.dim,
           marginTop: 10,
         }}
@@ -111,7 +111,7 @@ export function AboutCard({
       {showUpdater && CAPABILITIES.androidDirectUpdater ? (
         <div
           style={{
-            font: `12.5px/1.55 ${T.sans}`,
+            font: T.hint,
             color: T.dim,
             marginTop: 8,
           }}
@@ -121,7 +121,7 @@ export function AboutCard({
       ) : null}
       {showUpdater && updateCheckState === "uptodate" ? (
         <div
-          style={{ font: `12.5px/1.4 ${T.sans}`, color: T.dim, marginTop: 8 }}
+          style={{ font: T.hint, color: T.dim, marginTop: 8 }}
         >
           {t("settings.upToDate")}
         </div>
@@ -189,9 +189,7 @@ export function AboutCard({
             display: "inline-flex",
             alignItems: "center",
             gap: 6,
-            font: `500 11px/1.4 ${T.mono}`,
-            letterSpacing: ".08em",
-            textTransform: "uppercase",
+            font: T.control,
             color: T.dim,
             cursor: "pointer",
           }}
@@ -204,8 +202,6 @@ export function AboutCard({
   );
 }
 
-// Quiet text links in the Landing-footer idiom — uppercase mono, no
-// chrome. Used only inside the About card.
 function AboutLink({
   onClick,
   children,
@@ -221,9 +217,7 @@ function AboutLink({
         border: "none",
         background: "transparent",
         padding: 0,
-        font: `500 11px/1.4 ${T.mono}`,
-        letterSpacing: ".08em",
-        textTransform: "uppercase",
+        font: T.control,
         color: T.dim,
         cursor: "pointer",
       }}

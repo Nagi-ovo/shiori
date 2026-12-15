@@ -1,32 +1,54 @@
-/* Intentional native-feel trade-off (REFACTOR_PLAN A3): the chrome ships
-   its own webfonts rather than the system UI font. LXGW WenKai Screen sets
-   every UI string, Latin and CJK; Instrument Serif keeps display headings
-   and JetBrains Mono the labels and numbers. The typeface is part of
-   Shiori's identity — do not "correct" this to -apple-system/Segoe.
+/* Resolve type at each interface language boundary, including language
+   choices and fallback translations of release notes. Document fonts below
+   remain independent of interface settings. */
+:root,
+.shioriReleaseNotes,
+.shioriSettingOption[lang] {
+  --opx-cjk-sans: "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans",
+    "Yu Gothic UI", "Noto Sans CJK SC", "Noto Sans CJK JP", "Shiori UI SC", "Shiori UI JP";
+  --opx-font-sans: system-ui, -apple-system, "Segoe UI", var(--opx-cjk-sans), sans-serif;
+  --opx-latin-serif: Georgia, "Iowan Old Style", Charter, "Times New Roman",
+    "Liberation Serif", "DejaVu Serif";
+  --opx-font-book: var(--opx-latin-serif), var(--opx-cjk-sans), serif;
+  --opx-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo,
+    "Cascadia Mono", Consolas, var(--opx-cjk-sans), monospace;
+  --opx-font-heading: var(--opx-font-sans);
 
-   Font stacks are CSS variables so the UI follows the document language
-   without per-component wiring. Root defaults target Latin scripts; the
-   `html[lang^="zh"]` / `html[lang^="ja"]` overrides swap the system
-   fallbacks (Han glyph variants: 说 vs 說 vs 説).
+  --opx-type-screen-title: 600 clamp(1.625rem, 3vw, 2rem) / 1.25 var(--opx-font-heading);
+  --opx-type-title: 600 1.375rem / 1.25 var(--opx-font-heading);
+  --opx-type-section: 600 0.875rem / 1.4 var(--opx-font-sans);
+  --opx-type-label: 500 0.875rem / 1.4 var(--opx-font-sans);
+  --opx-type-hint: 400 0.8125rem / 1.5 var(--opx-font-sans);
+  --opx-type-control: 500 0.8125rem / 1.35 var(--opx-font-sans);
+}
 
-   `--opx-font-*` set the chrome. `--opx-font-reading-*` set what the user
-   reads and writes: Markdown on "Automatic" (and behind a chosen font), and
-   PDF text boxes. WenKai has one upright weight, so documents keep Inter
-   Tight and the system CJK faces, which have real bold.
+:is(:root, .shioriReleaseNotes, .shioriSettingOption[lang]):lang(zh) {
+  --opx-cjk-sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", "Shiori UI SC", "Shiori UI JP";
+  --opx-font-book: var(--opx-latin-serif), "Songti SC", "SimSun", "Noto Serif CJK SC",
+    "Source Han Serif SC", var(--opx-cjk-sans), serif;
+}
 
-   The values mirror `T.sans / T.serif / T.mono / T.readingSans /
-   T.readingMono / T.sansZh / T.serifZh / T.monoZh / T.sansJa / T.serifJa /
-   T.monoJa` in
-   `src/design/tokens.ts`. Keep in sync manually — we don't inject these
-   from TS to avoid a runtime dependency on the design tokens module at
-   first paint. */
+:is(:root, .shioriReleaseNotes, .shioriSettingOption[lang]):lang(ja) {
+  --opx-cjk-sans: "Hiragino Sans", "Yu Gothic UI", "Meiryo",
+    "Noto Sans CJK JP", "Source Han Sans JP", "Shiori UI JP", "Shiori UI SC";
+  --opx-font-book: var(--opx-latin-serif), "Hiragino Mincho ProN", "Yu Mincho",
+    "Noto Serif CJK JP", "Source Han Serif JP", var(--opx-cjk-sans), serif;
+}
+
+:root[data-serif-headings],
+:root[data-serif-headings] .shioriReleaseNotes {
+  --opx-font-heading: var(--opx-font-book);
+}
+
+.shioriReleaseNotes {
+  color: var(--opx-ink);
+  font: 0.875rem/1.6 var(--opx-font-sans);
+  overflow-wrap: anywhere;
+}
+
+/* Markdown and PDF text overlays. */
 :root {
-  --opx-font-sans: "LXGW WenKai Screen", -apple-system, "Helvetica Neue",
-    Helvetica, Arial, sans-serif;
-  --opx-font-serif: "Instrument Serif", "LXGW WenKai Screen", "Spectral",
-    Charter, "Iowan Old Style", Georgia, serif;
-  --opx-font-mono: "JetBrains Mono", "LXGW WenKai Screen", "IBM Plex Mono",
-    "SF Mono", Menlo, "Cascadia Code", "Cascadia Mono", Consolas, monospace;
   --opx-font-reading-sans: "Inter Tight", "Inter", -apple-system,
     "Helvetica Neue", Helvetica, Arial, sans-serif;
   --opx-font-reading-serif: "Instrument Serif", "Spectral", Charter,
@@ -36,14 +58,6 @@
 }
 
 html[lang^="zh"] {
-  --opx-font-sans: "LXGW WenKai Screen", "PingFang SC", "Heiti SC",
-    "Microsoft YaHei", "Source Han Sans SC", "Noto Sans SC", -apple-system,
-    Helvetica, Arial, sans-serif;
-  --opx-font-serif: "Instrument Serif", "LXGW WenKai Screen", "Songti SC",
-    "STSong", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
-  --opx-font-mono: "JetBrains Mono", "LXGW WenKai Screen", "SF Mono", Menlo,
-    "Cascadia Code", "Cascadia Mono", Consolas, "PingFang SC", "Heiti SC",
-    "Microsoft YaHei", monospace;
   --opx-font-reading-sans: "PingFang SC", "Heiti SC", "Microsoft YaHei",
     "Source Han Sans SC", "Noto Sans SC", "Inter Tight", "Inter", -apple-system,
     Helvetica, Arial, sans-serif;
@@ -56,16 +70,6 @@ html[lang^="zh"] {
 }
 
 html[lang^="ja"] {
-  --opx-font-sans: "LXGW WenKai Screen", "Hiragino Sans", "Yu Gothic",
-    "Yu Gothic UI", "Meiryo", "Meiryo UI", "MS PGothic", "MS Gothic",
-    "Source Han Sans JP", "Noto Sans JP", -apple-system, Helvetica, Arial,
-    sans-serif;
-  --opx-font-serif: "Instrument Serif", "LXGW WenKai Screen",
-    "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", "MS Mincho",
-    "Shippori Mincho", "Source Han Serif JP", "Noto Serif JP", Georgia, serif;
-  --opx-font-mono: "JetBrains Mono", "LXGW WenKai Screen", "SF Mono", Menlo,
-    "Cascadia Code", "Cascadia Mono", Consolas, "Hiragino Sans", "Yu Gothic",
-    "Meiryo", monospace;
   --opx-font-reading-sans: "Hiragino Sans", "Yu Gothic", "Yu Gothic UI",
     "Meiryo", "Meiryo UI", "MS PGothic", "MS Gothic", "Source Han Sans JP",
     "Noto Sans JP", "Inter Tight", "Inter", -apple-system, Helvetica, Arial,

@@ -73,7 +73,7 @@ export function EmptyScreen({ fileName, onImport, onAddPage }: Props) {
         <div style={{ maxWidth: 460, textAlign: "center" }}>
           <div
             style={{
-              font: `${T.displayStyle} 32px/1.15 ${T.serif}`,
+              font: T.screenTitle,
               color: T.ink,
               letterSpacing: "-.01em",
               marginBottom: 10,

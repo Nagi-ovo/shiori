@@ -48,6 +48,9 @@
     "restore": "向下还原"
   },
   "nav": {
+    "documentTools": "文档工具",
+    "moreTools": "更多工具",
+    "readerModeShort": "纯净阅读",
     "thumbnails": "缩略图",
     "outline": "大纲",
     "find": "查找",
@@ -767,7 +770,6 @@
     "close": "关闭",
     "sections": {
       "appearance": "外观",
-      "language": "语言",
       "privacy": "隐私",
       "performance": "性能",
       "about": "关于"
@@ -810,8 +812,8 @@
     "terminalTheme": "终端主题",
     "terminalThemeAuto": "跟随应用",
     "terminalThemeHint": "自动时跟随应用主题；切换不会重启当前终端。",
-    "serifAccents": "衬线强调",
-    "serifAccentsHint": "在标题和对话框中使用斜体衬线。",
+    "serifHeadings": "衬线标题",
+    "serifHeadingsHint": "界面标题使用衬线字体，不影响文档字体。",
     "pageMargin": "页面边距",
     "pageMarginHint": "打开文档周围的留白。",
     "annotationAnimations": "播放批注动画",
@@ -824,7 +826,6 @@
       "Roomy": "宽松"
     },
     "language": "界面语言",
-    "languageHint": "切换界面文字。",
     "languageOptions": {
       "en": "English",
       "zh": "中文",

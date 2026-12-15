@@ -9,13 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { T } from "../../design/tokens";
+import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
-import { useIsMobile } from "../hooks/useIsMobile";
 import { useEscapeClose } from "./useEscapeClose";
 import { useFixedPopoverPosition } from "./useFixedPopoverPosition";
-import { useFocusTrap } from "./useFocusTrap";
-import { useInertBackground } from "./useInertBackground";
+import { useModalFocus } from "./useModalFocus";
 import { CAPABILITIES } from "../../platform";
 
 export { ExpandableColorPicker } from "./ExpandableColorPicker";
@@ -25,6 +23,7 @@ type IconBtnProps = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "aria-controls" | "aria-expanded" | "aria-label"
 > & {
+  "data-tool"?: string;
   onClick?: (e: React.MouseEvent) => void;
   onMouseDown?: (e: React.MouseEvent) => void;
   title?: string;
@@ -47,6 +46,7 @@ export function IconBtn({
   "aria-controls": ariaControls,
   "aria-expanded": ariaExpanded,
   "aria-label": ariaLabel,
+  "data-tool": tool,
 }: IconBtnProps) {
   const [hover, setHover] = useState(false);
   const baseStyle: CSSProperties = {
@@ -89,11 +89,8 @@ export function IconBtn({
   return (
     <button
       type="button"
-      // `disabled` used to drive only the styling and the click guard, leaving
-      // the button focusable: keyboard users tabbed onto a dead control, screen
-      // readers never announced it as unavailable, and the modal focus trap
-      // counted it as a landing spot (its selector excludes `[disabled]`).
-      // `MiniIconBtn` has always passed it through — this matches.
+      data-tool={tool}
+      // Keep unavailable commands out of the tab order and modal focus trap.
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
       onMouseDown={disabled ? undefined : onMouseDown}
@@ -875,69 +872,6 @@ export function ToggleRow({
   );
 }
 
-// ────── Segmented buttons (compact 3-way)
-export function SegButtons<V extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: V[];
-  value: V;
-  onChange?: (v: V) => void;
-}) {
-  // On mobile the row stacks the control under its label, so stretch to fill
-  // the width with equal-width segments (a deliberate, tappable bar) instead
-  // of floating compact at the left with dead space beside it. Desktop keeps
-  // the inline pill that reads as a control next to its label.
-  const isMobile = useIsMobile();
-  const mobileGrid = isMobile && options.length > 3;
-  return (
-    <div
-      style={{
-        display: mobileGrid ? "grid" : isMobile ? "flex" : "inline-flex",
-        gridTemplateColumns: mobileGrid ? "repeat(2, minmax(0, 1fr))" : undefined,
-        width: isMobile ? "100%" : undefined,
-        gap: 0,
-        border: `1px solid ${T.rule}`,
-        borderRadius: 6,
-        background: T.surface,
-        overflow: "hidden",
-      }}
-    >
-      {options.map((o, i) => (
-        <button
-          key={o}
-          type="button"
-          onClick={() => onChange?.(o)}
-          // Which segment is current was carried by background colour alone.
-          // A screen-reader user heard "English, button. 中文, button." with
-          // nothing to say which one is in effect.
-          aria-pressed={o === value}
-          style={{
-            flex: isMobile && !mobileGrid ? "1 1 0" : undefined,
-            minWidth: 0,
-            padding: isMobile ? "7px 6px" : "4px 10px",
-            font: `500 12px/1.15 ${T.sans}`,
-            background: o === value ? T.ink : "transparent",
-            color: o === value ? T.cream : T.ink2,
-            borderLeft:
-              i === 0 || (mobileGrid && i % 2 === 0)
-                ? "none"
-                : `1px solid ${T.rule}`,
-            borderTop: mobileGrid && i > 1 ? `1px solid ${T.rule}` : "none",
-            borderRight: "none",
-            borderBottom: "none",
-            cursor: "pointer",
-            whiteSpace: "normal",
-          }}
-        >
-          {o}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 // ────── SegTabs (rounded, cream bg, like the outline/comments tabs)
 export function SegTabs<V extends string>({
   tabs,
@@ -1181,7 +1115,7 @@ export function FontPicker<V extends string>({
   );
 }
 
-// ────── Section (uppercase mono label + stacked children)
+// ────── Section
 export function Section({
   label,
   children,
@@ -1191,17 +1125,9 @@ export function Section({
 }) {
   return (
     <div style={{ marginBottom: 18 }}>
-      <div
-        style={{
-          font: `500 11px/1 ${T.mono}`,
-          color: T.dim,
-          letterSpacing: ".08em",
-          textTransform: "uppercase",
-          marginBottom: 10,
-        }}
-      >
+      <h3 style={{ font: T.section, color: T.ink, margin: "0 0 6px" }}>
         {label}
-      </div>
+      </h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {children}
       </div>
@@ -1232,29 +1158,13 @@ export function Modal({
   const { t } = useTranslation();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
-  const backdropRef = useRef<HTMLDivElement | null>(null);
   useEscapeClose(!closeDisabled, onClose);
-  useFocusTrap(panelRef, true);
-  // The focus trap only intercepts Tab. Everything outside the backdrop is
-  // marked inert so the browse cursor, touch swipe and find-in-page cannot
-  // wander behind the dialog either.
-  useInertBackground(backdropRef, true);
+  useModalFocus({ panel: panelRef });
   useEffect(() => {
-    const restoreFocus = restoreFocusRef.current;
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
       panel.focus({ preventScroll: true });
     }
-    return () => {
-      if (restoreFocus?.isConnected) {
-        restoreFocus.focus({ preventScroll: true });
-      }
-    };
   }, []);
   // A click is dispatched on the nearest common ancestor of pointerdown and
   // pointerup. Drag-select some text inside the panel and release a few pixels
@@ -1265,7 +1175,6 @@ export function Modal({
   const backdropPressRef = useRef(false);
   return (
     <div
-      ref={backdropRef}
       onPointerDown={(e) => {
         backdropPressRef.current = e.target === e.currentTarget;
       }}
@@ -1285,7 +1194,7 @@ export function Modal({
         background: "rgba(26,24,21,0.42)",
         backdropFilter: "blur(4px)",
         WebkitBackdropFilter: "blur(4px)",
-        zIndex: 40,
+        zIndex: WINDOW_LAYERS.dialog,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -1390,24 +1299,15 @@ export function Modal({
             flex: "0 0 auto",
           }}
         >
-          <div
-            id={titleId}
-            style={{
-              font: `${T.displayStyle} 22px/1.15 ${T.serif}`,
-              color: T.ink,
-              letterSpacing: "-.01em",
-            }}
-          >
+          <h2 id={titleId} style={{ font: T.title, color: T.ink, margin: 0 }}>
             {title}
-          </div>
+          </h2>
           {subtitle ? (
             <div
               style={{
-                font: `500 11.5px/1 ${T.mono}`,
+                font: T.hint,
                 color: T.dim,
-                letterSpacing: ".04em",
-                textTransform: "uppercase",
-                marginTop: 6,
+                marginTop: 4,
               }}
             >
               {subtitle}

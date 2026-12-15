@@ -11,8 +11,7 @@ import { formatBytes } from "../../shared/format";
 import { Modal } from "./ui";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { MarkdownView } from "./markdownView";
-import { normalizeLanguage, pickFonts } from "./markdownLang";
-import { notesMarkdownFor, notesToMarkdown } from "../../release/updateNotes";
+import { notesMarkdownFor, notesToMarkdown, type ReleaseNotes } from "../../release/updateNotes";
 import {
   applyUpdateAndRelaunch,
   type DownloadProgress,
@@ -43,9 +42,8 @@ type Phase =
 export function UpdateModal({ update, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
-  const fonts = pickFonts(normalizeLanguage(i18n.resolvedLanguage ?? i18n.language));
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
-  const [localizedNotes, setLocalizedNotes] = useState<string | null>(null);
+  const [localizedNotes, setLocalizedNotes] = useState<ReleaseNotes | null>(null);
 
   // Fetch the per-locale notes file once per (version, language)
   // change. Re-runs when the user flips the UI language so the modal
@@ -61,8 +59,7 @@ export function UpdateModal({ update, onClose }: Props) {
       .then((response) => (response.ok ? response.json() : null))
       .then((data: unknown) => {
         if (cancelled) return;
-        const markdown = notesMarkdownFor(data, i18n.resolvedLanguage);
-        if (markdown) setLocalizedNotes(markdown);
+        setLocalizedNotes(notesMarkdownFor(data, i18n.resolvedLanguage));
       })
       .catch(() => {
         // Silent fallback — `update.body` already covers "no notes"
@@ -75,7 +72,7 @@ export function UpdateModal({ update, onClose }: Props) {
   }, [update.version, i18n.resolvedLanguage]);
 
   const notesToRender =
-    localizedNotes ?? (update.body ? notesToMarkdown(update.body) : null);
+    localizedNotes ?? (update.body ? { markdown: notesToMarkdown(update.body) } : null);
 
   const installing = phase.kind === "installing";
   const directAndroid = update.kind === "android-direct";
@@ -188,7 +185,7 @@ export function UpdateModal({ update, onClose }: Props) {
             className={isMobile ? "shioriTouchScroll" : undefined}
             style={{ maxHeight: 320, overflowY: "auto" }}
           >
-            <MarkdownView markdown={notesToRender} fonts={fonts} />
+            <MarkdownView {...notesToRender} />
           </div>
         ) : (
           <div style={{ color: T.dim, fontStyle: "italic" }}>

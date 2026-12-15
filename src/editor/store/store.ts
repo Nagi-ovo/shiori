@@ -28,15 +28,7 @@ import {
 import { NOTE_DEFAULT_COLOR } from "../../pdf/model/note";
 import { CALLOUT_DEFAULT_COLOR } from "../../pdf/model/callout";
 import type { SavedSignature } from "../../storage/signatures";
-import type { ExternalTerminalId } from "../../platform/externalTerminal";
-import { normalizeHexColor } from "../../design/color";
-import {
-  DEFAULT_MARKDOWN_APPEARANCE,
-  normalizeMarkdownAppearance,
-  normalizeRecentMarkdownFonts,
-  type MarkdownAppearance,
-  type MarkdownFontChoice,
-} from "../../documents/markdownAppearance";
+import { createPreferenceWriter, loadInitialPrefs, type Prefs } from "./preferences";
 import {
   prepareLiveOverlayRevealBatch,
   prepareMountedOverlayRevealBatch,
@@ -117,12 +109,17 @@ export type PreparedOverlayBatchCommit = {
   undoStack: HistoryEntry[];
   completedLiveOperationIds: ReadonlySet<string>;
 };
-export type PrefsColorMode = "Auto" | "Light" | "Dark";
-export type PrefsTheme = "Default" | "Everforest";
-export type PrefsTerminalTheme = "Auto" | PrefsTheme;
-export type PrefsExternalTerminalId = ExternalTerminalId;
-export type PrefsMargin = "Tight" | "Comfortable" | "Roomy";
-export type RemoteImagePolicy = "ask" | "always" | "never";
+export { loadInitialPrefs } from "./preferences";
+export type {
+  Prefs,
+  PrefsColorMode,
+  PrefsExternalTerminalId,
+  PrefsMargin,
+  PrefsPdfPaperTone,
+  PrefsTerminalTheme,
+  PrefsTheme,
+  RemoteImagePolicy,
+} from "./preferences";
 export type RailTab = "outline" | "comments" | "terminal" | "browser";
 
 // Zoom fit behavior. "width" re-derives scale so the widest page fills the
@@ -135,7 +132,6 @@ export type RailTab = "outline" | "comments" | "terminal" | "browser";
 // "width" plus a manual zoom covers the same ground. Persisted tabs that
 // still carry it are migrated to "width" on load — see storage/workspace.ts.
 export type FitMode = "width" | "none";
-export type PrefsPdfPaperTone = "Original" | "Everforest" | "Custom";
 
 // Embedded Browser panel state. The actual web content lives in a native
 // child webview owned by Rust (see src-tauri); this is only the chrome
@@ -149,48 +145,6 @@ export type WebPanelState = {
   canGoForward: boolean;
   error: string | null;
 };
-
-export type Prefs = {
-  colorMode: PrefsColorMode;
-  theme: PrefsTheme;
-  accentColor: string | null;
-  terminalColorMode: PrefsColorMode;
-  terminalTheme: PrefsTerminalTheme;
-  preferredExternalTerminalId: PrefsExternalTerminalId | null;
-  serifAccents: boolean;
-  pageMargin: PrefsMargin;
-  pdfPaperTone: PrefsPdfPaperTone;
-  pdfPaperCustomColor: string;
-  preRenderThumbs: boolean;
-  /**
-   * The left navigator (documents / pages). A pref, not per-tab view state
-   * like `showThumbs`: a navigator that forgot whether it was open every
-   * launch would be a navigator nobody keeps open.
-   *
-   * `showThumbs` still drives the MOBILE thumbnails drawer, which the
-   * navigator does not replace — the gutter it needs does not exist on a
-   * phone.
-   */
-  showNavigator: boolean;
-  navigatorView: "documents" | "outline" | "pages" | "marks";
-  /** Gutter width in px, dragged by the reader. Clamped on read. */
-  navigatorWidth: number;
-  remoteImagePolicy: RemoteImagePolicy;
-  browserPersistSession: boolean;
-  /** Animate annotation creation/replay in every supported PDF workflow. */
-  annotationAnimations: boolean;
-  /** Show callout follow-up only when a supported local agent CLI is present. */
-  showCalloutFollowUp: boolean;
-  markdownAppearance: MarkdownAppearance;
-  recentMarkdownFonts: MarkdownFontChoice[];
-  // Most-recently used annotation colors, newest first. Shared across
-  // the expandable color pickers on text / ink / rect so users don't
-  // have to re-pick a custom hex every time.
-  recentColors: string[];
-  lastSeenChangelogVersion?: string;
-};
-
-const RECENT_COLORS_MAX = 6;
 
 export type ErrorInfo = {
   title: string;
@@ -662,7 +616,6 @@ function clearEditingOverlay(state: Store, editingId = state.editingOverlayId): 
 
 const INIT_MODEL: DocumentModel = { pages: [], overlays: [] };
 
-const PREFS_KEY = "shiori:prefs:v1";
 const ANNOT_DEFAULTS_KEY = "shiori:annot-defaults:v1";
 const BETA_DISCLAIMER_KEY = "shiori:beta-disclaimer:v1";
 let webPanelRequestNonce = 0;
@@ -685,30 +638,6 @@ function saveBetaDisclaimerAcknowledged() {
   }
 }
 
-const DEFAULT_PREFS: Prefs = {
-  colorMode: "Light",
-  theme: "Default",
-  accentColor: null,
-  terminalColorMode: "Auto",
-  terminalTheme: "Auto",
-  preferredExternalTerminalId: null,
-  serifAccents: true,
-  pageMargin: "Comfortable",
-  pdfPaperTone: "Original",
-  pdfPaperCustomColor: "#efebd4",
-  preRenderThumbs: true,
-  showNavigator: false,
-  navigatorView: "pages",
-  navigatorWidth: 236,
-  remoteImagePolicy: "ask",
-  browserPersistSession: true,
-  annotationAnimations: true,
-  showCalloutFollowUp: true,
-  markdownAppearance: { ...DEFAULT_MARKDOWN_APPEARANCE },
-  recentMarkdownFonts: [],
-  recentColors: [],
-};
-
 const DEFAULT_ANNOT_DEFAULTS: AnnotationDefaults = {
   textMarkupTool: "highlight",
   highlightColor: "#f4d674",
@@ -728,162 +657,6 @@ const DEFAULT_ANNOT_DEFAULTS: AnnotationDefaults = {
   noteColor: NOTE_DEFAULT_COLOR,
   calloutColor: CALLOUT_DEFAULT_COLOR,
 };
-
-function loadPrefs(): Prefs {
-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
-  try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<Prefs> & {
-      markdownHeadingColor?: unknown;
-      /** v1 compatibility: this setting used to apply only to Live CLI. */
-      liveOverlayAnimations?: unknown;
-    };
-    const prefs = { ...DEFAULT_PREFS, ...parsed };
-    const legacyTheme = migrateLegacyTheme(parsed.theme);
-    const legacyTerminalTheme = migrateLegacyTerminalTheme(parsed.terminalTheme);
-    return {
-      ...prefs,
-      colorMode: isPrefsColorMode(parsed.colorMode)
-        ? parsed.colorMode
-        : legacyTheme.colorMode,
-      theme: isPrefsTheme(parsed.theme) ? parsed.theme : legacyTheme.theme,
-      accentColor: normalizeAccentColor(parsed.accentColor),
-      terminalColorMode: isPrefsColorMode(parsed.terminalColorMode)
-        ? parsed.terminalColorMode
-        : legacyTerminalTheme.terminalColorMode,
-      terminalTheme: isPrefsTerminalTheme(parsed.terminalTheme)
-        ? parsed.terminalTheme
-        : legacyTerminalTheme.terminalTheme,
-      preferredExternalTerminalId: isPrefsExternalTerminalId(
-        parsed.preferredExternalTerminalId,
-      )
-        ? parsed.preferredExternalTerminalId
-        : null,
-      pdfPaperTone: isPrefsPdfPaperTone(parsed.pdfPaperTone)
-        ? parsed.pdfPaperTone
-        : DEFAULT_PREFS.pdfPaperTone,
-      pdfPaperCustomColor:
-        normalizeHexColor(parsed.pdfPaperCustomColor) ??
-        DEFAULT_PREFS.pdfPaperCustomColor,
-      remoteImagePolicy: isRemoteImagePolicy(parsed.remoteImagePolicy)
-        ? parsed.remoteImagePolicy
-        : DEFAULT_PREFS.remoteImagePolicy,
-      browserPersistSession:
-        typeof parsed.browserPersistSession === "boolean"
-          ? parsed.browserPersistSession
-          : DEFAULT_PREFS.browserPersistSession,
-      annotationAnimations:
-        typeof parsed.annotationAnimations === "boolean"
-          ? parsed.annotationAnimations
-          : typeof parsed.liveOverlayAnimations === "boolean"
-            ? parsed.liveOverlayAnimations
-            : DEFAULT_PREFS.annotationAnimations,
-      showCalloutFollowUp:
-        typeof parsed.showCalloutFollowUp === "boolean"
-          ? parsed.showCalloutFollowUp
-          : DEFAULT_PREFS.showCalloutFollowUp,
-      markdownAppearance: normalizeStoredMarkdownAppearance(
-        parsed.markdownAppearance,
-        parsed.markdownHeadingColor,
-      ),
-      recentMarkdownFonts: normalizeRecentMarkdownFonts(
-        parsed.recentMarkdownFonts,
-      ),
-    };
-  } catch {
-    return DEFAULT_PREFS;
-  }
-}
-
-function normalizeAccentColor(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  return normalizeHexColor(value);
-}
-
-function normalizeStoredMarkdownAppearance(
-  value: unknown,
-  legacyHeadingColor: unknown,
-): MarkdownAppearance {
-  const appearance = normalizeMarkdownAppearance(value);
-  const hasNestedHeadingColor =
-    value !== null &&
-    typeof value === "object" &&
-    Object.hasOwn(value, "headingColor");
-  if (hasNestedHeadingColor) return appearance;
-  const migrated = normalizeHexColor(legacyHeadingColor);
-  return migrated ? { ...appearance, headingColor: migrated } : appearance;
-}
-
-function migrateLegacyTheme(value: unknown): Pick<Prefs, "colorMode" | "theme"> {
-  if (value === "Auto") return { colorMode: "Auto", theme: "Default" };
-  if (value === "Paper") return { colorMode: "Light", theme: "Default" };
-  if (value === "Night") return { colorMode: "Dark", theme: "Default" };
-  if (value === "Everforest") return { colorMode: "Auto", theme: "Everforest" };
-  return { colorMode: DEFAULT_PREFS.colorMode, theme: DEFAULT_PREFS.theme };
-}
-
-function migrateLegacyTerminalTheme(
-  value: unknown,
-): Pick<Prefs, "terminalColorMode" | "terminalTheme"> {
-  if (value === "Paper") return { terminalColorMode: "Light", terminalTheme: "Default" };
-  if (value === "Night") return { terminalColorMode: "Dark", terminalTheme: "Default" };
-  if (value === "Everforest") return { terminalColorMode: "Auto", terminalTheme: "Everforest" };
-  if (value === "Auto") return { terminalColorMode: "Auto", terminalTheme: "Auto" };
-  return {
-    terminalColorMode: DEFAULT_PREFS.terminalColorMode,
-    terminalTheme: DEFAULT_PREFS.terminalTheme,
-  };
-}
-
-function isPrefsColorMode(value: unknown): value is PrefsColorMode {
-  return value === "Auto" || value === "Light" || value === "Dark";
-}
-
-function isPrefsTheme(value: unknown): value is PrefsTheme {
-  return value === "Default" || value === "Everforest";
-}
-
-function isPrefsPdfPaperTone(value: unknown): value is PrefsPdfPaperTone {
-  return value === "Original" || value === "Everforest" || value === "Custom";
-}
-
-function isPrefsTerminalTheme(value: unknown): value is PrefsTerminalTheme {
-  return value === "Auto" || isPrefsTheme(value);
-}
-
-function isRemoteImagePolicy(value: unknown): value is RemoteImagePolicy {
-  return value === "ask" || value === "always" || value === "never";
-}
-
-function isPrefsExternalTerminalId(
-  value: unknown,
-): value is PrefsExternalTerminalId {
-  return (
-    value === "terminal" ||
-    value === "ghostty" ||
-    value === "iterm2" ||
-    value === "wezterm" ||
-    value === "windowsTerminal" ||
-    value === "systemTerminal"
-  );
-}
-
-// Exposed for main.tsx — needed to prime CSS variables synchronously
-// before the first paint, so the app doesn't flash with unresolved
-// `var(--opx-*)` references.
-export function loadInitialPrefs(): Prefs {
-  return loadPrefs();
-}
-
-function savePrefs(p: Prefs) {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
-  } catch {
-    // ignore
-  }
-}
 
 function loadAnnotDefaults(): AnnotationDefaults {
   if (typeof localStorage === "undefined") return DEFAULT_ANNOT_DEFAULTS;
@@ -960,7 +733,7 @@ const EDITOR_INIT_STATE: State = {
   annotationMode: false,
 };
 
-const APP_INIT_STATE: AppState = {
+const APP_INIT_STATE: Omit<AppState, "prefs"> = {
   chromeResizing: false,
   activeSignature: null,
   overlayClipboard: [],
@@ -982,7 +755,6 @@ const APP_INIT_STATE: AppState = {
   showFind: false,
   isPrinting: false,
   showBetaDisclaimer: loadBetaDisclaimerPending(),
-  prefs: loadPrefs(),
   errorInfo: null,
 };
 
@@ -1612,8 +1384,10 @@ export function activePdfEditorStore(): PdfEditorStoreApi | null {
 }
 
 export function createAppStore(): AppStoreApi {
+  const updatePrefs = createPreferenceWriter();
   return create<AppStore>((set, get) => ({
     ...APP_INIT_STATE,
+    prefs: loadInitialPrefs(),
     setChromeResizing: (resizing) => set({ chromeResizing: resizing }),
     setActiveSignature: (signature) => set({ activeSignature: signature }),
     setAnnotDefaults: (patch) => {
@@ -1665,17 +1439,7 @@ export function createAppStore(): AppStoreApi {
       set({ showBetaDisclaimer: false });
     },
     setPrefs: (patch) => {
-      const next = { ...get().prefs, ...patch };
-      if (Object.hasOwn(patch, "accentColor")) {
-        next.accentColor = normalizeAccentColor(patch.accentColor);
-      }
-      if (Object.hasOwn(patch, "pdfPaperCustomColor")) {
-        next.pdfPaperCustomColor =
-          normalizeHexColor(patch.pdfPaperCustomColor) ??
-          get().prefs.pdfPaperCustomColor;
-      }
-      savePrefs(next);
-      set({ prefs: next });
+      set({ prefs: updatePrefs({ current: get().prefs, kind: "settings", patch }) });
       if (patch.annotationAnimations === false) {
         resolveActiveEditorStore?.().setState({
           liveOverlayReveals: [],
@@ -1684,20 +1448,7 @@ export function createAppStore(): AppStoreApi {
       }
     },
     pushRecentColor: (hex) => {
-      // Reload before merging so another tab or an HMR update cannot be
-      // overwritten by stale in-memory preferences.
-      const normalized = hex.toLowerCase();
-      const freshPrefs = loadPrefs();
-      const filtered = freshPrefs.recentColors.filter(
-        (c) => c.toLowerCase() !== normalized,
-      );
-      const recentColors = [normalized, ...filtered].slice(
-        0,
-        RECENT_COLORS_MAX,
-      );
-      const nextPrefs = { ...freshPrefs, recentColors };
-      savePrefs(nextPrefs);
-      set({ prefs: nextPrefs });
+      set({ prefs: updatePrefs({ current: get().prefs, kind: "color", hex }) });
     },
     setError: (info) => set({ errorInfo: info }),
   }));

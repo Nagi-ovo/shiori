@@ -1,0 +1,13 @@
+.shioriPdfTool {
+  position: relative;
+}
+
+/* Keep the selected tool distinct from keyboard focus in forced colors. */
+.shioriPdfTool[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 6px;
+  bottom: 1px;
+  border-bottom: 2px solid currentColor;
+  pointer-events: none;
+}

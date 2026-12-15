@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { T } from "../../design/tokens";
+import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
 import { subscribe, toast, type ToastItem } from "../toast";
 
@@ -51,7 +51,7 @@ export function ToastHost() {
         flexDirection: "column",
         gap: 8,
         alignItems: "flex-end",
-        zIndex: 50,
+        zIndex: WINDOW_LAYERS.toast,
         pointerEvents: "none",
       }}
     >
