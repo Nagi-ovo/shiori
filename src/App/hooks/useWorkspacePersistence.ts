@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { getRecent } from "../../editor/recentDocs";
+import { recentCacheIds } from "../../editor/recentDocs";
 import { draftIdFor } from "../../storage/draftIdentity";
 import {
   protectOpenDrafts,
@@ -138,11 +138,13 @@ export function useWorkspacePersistence<T>({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      const recent = recentCacheIds();
+      if (!recent) return;
       const currentTabs = getTabs();
-      const protectedCacheIds = new Set(currentTabs.flatMap(cacheIdsForTab));
-      for (const entry of getRecent()) {
-        if (entry.cacheId) protectedCacheIds.add(entry.cacheId);
-      }
+      const protectedCacheIds = new Set([
+        ...currentTabs.flatMap(cacheIdsForTab),
+        ...recent,
+      ]);
       // A still-opening document's row is protected by its reservation until
       // a tab or recent references it; from then on those protect it.
       for (const id of reservedWorkspaceSourceIds()) {

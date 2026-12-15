@@ -1,13 +1,9 @@
 import "../test/setupDom";
 import { afterEach, describe, expect, test } from "bun:test";
 import Dexie from "dexie";
-import {
-  IDBKeyRange as FakeIDBKeyRange,
-  indexedDB as fakeIndexedDB,
-} from "fake-indexeddb";
-
-Dexie.dependencies.indexedDB = fakeIndexedDB as unknown as IDBFactory;
-Dexie.dependencies.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
+// Dexie may have loaded before setupDom installed IndexedDB.
+Dexie.dependencies.indexedDB = globalThis.indexedDB;
+Dexie.dependencies.IDBKeyRange = globalThis.IDBKeyRange;
 // Loaded after the fake is wired: Dexie binds its IndexedDB at construction.
 const { __workspaceTest, getWorkspaceSource } = await import("../storage/workspace");
 const { ensureWorkspaceSource, putReservedWorkspaceSource } = await import(
@@ -28,6 +24,85 @@ const source = (name: string, savedAt: number) => ({
 
 describe("reserved workspace source writes", () => {
   afterEach(() => __workspaceTest.reset());
+
+  test("an unreadable index prevents deletion until membership can be checked", async () => {
+    const { putWorkspaceSource } = await import("../storage/workspace");
+    const { removeWorkspaceSourceIfUnreferenced } = await import("./workspaceStorage");
+    const { recordRecent } = await import("../editor/recentDocs");
+    const key = "shiori:recent:v1";
+    const old = localStorage.getItem(key);
+    const id = await putWorkspaceSource(source("Report.md", 1));
+    try {
+      localStorage.setItem(key, "{incomplete");
+      await removeWorkspaceSourceIfUnreferenced(id, []);
+      expect((await getWorkspaceSource(id))?.name).toBe("Report.md");
+      __workspaceTest.setSourceCapBytes(30);
+      const incoming = putReservedWorkspaceSource(source("New.md", 2));
+      await expect(incoming).rejects.toThrow();
+      expect((await getWorkspaceSource(id))?.name).toBe("Report.md");
+
+      expect(recordRecent({ name: "local.pdf", path: "/local.pdf", pages: 1, size: 24 }))
+        .toBe(true);
+      await removeWorkspaceSourceIfUnreferenced(id, []);
+      expect(await getWorkspaceSource(id)).toBeUndefined();
+    } finally {
+      if (old === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, old);
+    }
+  });
+
+  test("a hidden document still protects its only local copy through writes and cleanup", async () => {
+    const { putWorkspaceSource } = await import("../storage/workspace");
+    const {
+      getRecent,
+      recordRecent,
+      updateRecentLastPage,
+      forgetRecent,
+      attachRecentThumb,
+      replaceRecent,
+    } = await import("../editor/recentDocs");
+    const { protectedWorkspaceCacheIds, removeWorkspaceSourceIfUnreferenced } =
+      await import("./workspaceStorage");
+    const id = await putWorkspaceSource(source("Draft.md", 1));
+    const missingName = await putWorkspaceSource(source("Old.md", 2));
+    const key = "shiori:recent:v1";
+    const old = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify([
+      { name: "future", kind: "unknown", pages: 0, size: 20, savedAt: 2, cacheId: id },
+      { cacheId: missingName, kind: "markdown", savedAt: 1, pages: 0, size: 20 },
+    ]));
+    try {
+      expect(getRecent()).toEqual([]);
+      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(true);
+      expect(protectedWorkspaceCacheIds([]).has(missingName)).toBe(true);
+      const paper = { name: "a.pdf", path: "/a.pdf", pages: 8, size: 5 };
+      expect(recordRecent(paper)).toBe(true);
+      updateRecentLastPage(paper.path, 1);
+      attachRecentThumb(paper.path, "data:image/jpeg;base64,/9j/2Q==");
+      const previous = getRecent()[0];
+      if (!previous) throw new Error("Expected the visible PDF");
+      expect(replaceRecent(previous, { ...paper, path: "/b.pdf" })).toBe(true);
+      const moved = getRecent()[0];
+      if (!moved) throw new Error("Expected the moved PDF");
+      expect(moved.lastViewedPageIndex).toBe(1);
+      forgetRecent(moved);
+      await removeWorkspaceSourceIfUnreferenced(id, []);
+      expect((await getWorkspaceSource(id))?.name).toBe("Draft.md");
+      __workspaceTest.setSourceCapBytes(50);
+      await putReservedWorkspaceSource(source("incoming.md", 3)).catch(() => undefined);
+      expect((await getWorkspaceSource(missingName))?.name).toBe("Old.md");
+      for (let i = 0; i < 7; i++) {
+        expect(recordRecent({ ...paper, path: `/draft-${i}.pdf` })).toBe(true);
+      }
+      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(true);
+      expect(protectedWorkspaceCacheIds([]).has(missingName)).toBe(false);
+      expect(recordRecent({ ...paper, path: "/eighth.pdf" })).toBe(true);
+      expect(protectedWorkspaceCacheIds([]).has(id)).toBe(false);
+    } finally {
+      if (old === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, old);
+    }
+  });
 
   // Two text working copies saving at once, together over the cap. One may be
   // refused, but a save that reports success must leave its row behind: the
