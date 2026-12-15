@@ -4,7 +4,7 @@ import {
   attachRecentThumb,
   forgetRecent,
   getRecent,
-  recentCacheIds,
+  recentSourceIds,
   recentEntryKey,
   recordMergedPdfRecent,
   recordRecent,
@@ -43,8 +43,8 @@ describe("local work in recent history", () => {
       "upload-3", "upload-2", "insert",
     ]);
     expect(entries.at(-1)).toMatchObject({ ...merge, lastViewedPageIndex: 4 });
-    expect(recentCacheIds()?.has("insert")).toBe(true);
-    expect(recentCacheIds()?.has("upload-1")).toBe(false);
+    expect(recentSourceIds("cacheId")?.has("insert")).toBe(true);
+    expect(recentSourceIds("cacheId")?.has("upload-1")).toBe(false);
     expect(entries.filter((entry) => entry.thumb).length).toBeLessThanOrEqual(8);
   });
 
@@ -54,11 +54,11 @@ describe("local work in recent history", () => {
     const next = { ...merge, cacheId: "another", hash: "after", pages: 15 };
     expect(recordMergedPdfRecent(next, merge.cacheId)).toBe(true);
     browseOtherFiles();
-    expect(recentCacheIds()?.has(merge.cacheId)).toBe(false);
+    expect(recentSourceIds("cacheId")?.has(merge.cacheId)).toBe(false);
     const edited = getRecent().find((entry) => entry.cacheId === next.cacheId);
     if (!edited) throw new Error("Modified paper missing from Home");
     forgetRecent(edited);
-    expect(recentCacheIds()?.has(next.cacheId)).toBe(false);
+    expect(recentSourceIds("cacheId")?.has(next.cacheId)).toBe(false);
     expect(getRecent()).toHaveLength(8);
   });
 
@@ -85,7 +85,7 @@ describe("local work in recent history", () => {
     ]));
     browseOtherFiles();
     expect(getRecent().slice(8).map(recentEntryKey)).toEqual(["file"]);
-    expect(recentCacheIds()?.has("unsure")).toBe(true);
+    expect(recentSourceIds("cacheId")?.has("unsure")).toBe(true);
   });
 
   test("removing a shortcut cannot discard a later working copy under the same key", () => {

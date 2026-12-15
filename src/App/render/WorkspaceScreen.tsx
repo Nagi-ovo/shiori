@@ -63,7 +63,7 @@ export function WorkspaceScreen({
     mergePicker,
     openPlatformPath,
     pdfInsertionBusy,
-    pendingPassword,
+    passwordDialog,
     rail,
     tabFlows,
     textSources,
@@ -152,7 +152,7 @@ export function WorkspaceScreen({
       changelog.showChangelog ||
         update.pendingUpdate ||
         pendingRestore ||
-        pendingPassword,
+        passwordDialog,
     ),
     overlays,
   };
@@ -275,7 +275,7 @@ export function WorkspaceScreen({
           canvas.canvasWarning ||
           encryptedPdf.encryptedPdfWarningHash ||
           pendingRestore ||
-          pendingPassword,
+          passwordDialog,
       ),
       afterRow: (
         <PdfOverlays
@@ -285,14 +285,12 @@ export function WorkspaceScreen({
           canvas={props.canvas}
           encryptedPdf={props.encryptedPdf}
           acquisition={acquisition}
-          intake={intake}
           mergePicker={props.mergePicker}
           getActiveEditorStore={props.getActiveEditorStore}
           openPlatformPath={props.openPlatformPath}
           fileInputRef={props.fileInputRef}
           insertPdfInputRef={props.insertPdfInputRef}
-          pendingPassword={props.pendingPassword}
-          setPendingPassword={props.setPendingPassword}
+          passwordDialog={passwordDialog}
           storageFocusKey={props.storageFocusKey}
           setStorageFocusKey={props.setStorageFocusKey}
           doc={opened.doc}

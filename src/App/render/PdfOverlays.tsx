@@ -28,7 +28,6 @@ import { AppDialogs } from "./AppDialogs";
 import type { AppScreenProps } from "./AppScreen";
 import { FILE_INPUT_A11Y, FILE_INPUT_STYLE, openPickedFiles } from "./fileInput";
 import { MobilePdfChromeToggle } from "./MobilePdfChromeToggle";
-import { PasswordPrompt } from "./PasswordPrompt";
 import { PdfDraftStatusBar } from "./PdfDraftController";
 import { DocumentPicker } from "./WindowOverlays";
 
@@ -40,14 +39,12 @@ type Props = Pick<
   | "canvas"
   | "encryptedPdf"
   | "acquisition"
-  | "intake"
   | "mergePicker"
   | "getActiveEditorStore"
   | "openPlatformPath"
   | "fileInputRef"
   | "insertPdfInputRef"
-  | "pendingPassword"
-  | "setPendingPassword"
+  | "passwordDialog"
   | "storageFocusKey"
   | "setStorageFocusKey"
 > & {
@@ -67,14 +64,12 @@ export function PdfOverlays({
   canvas,
   encryptedPdf,
   acquisition,
-  intake,
   mergePicker,
   getActiveEditorStore,
   openPlatformPath,
   fileInputRef,
   insertPdfInputRef,
-  pendingPassword,
-  setPendingPassword,
+  passwordDialog,
   storageFocusKey,
   setStorageFocusKey,
   doc,
@@ -276,11 +271,7 @@ export function PdfOverlays({
           mergePicker.fromInput(file);
         }}
       />
-      <PasswordPrompt
-        pendingPassword={pendingPassword}
-        setPendingPassword={setPendingPassword}
-        intake={intake}
-      />
+      {passwordDialog}
     </>
   );
 }

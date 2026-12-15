@@ -29,6 +29,7 @@ let tabSources: () => readonly TabSource[] = () => [];
 // generated cache ID never contains ':'. Handles share the same heartbeat
 // but are not cache rows and must never be passed to the orphan sweep.
 const HANDLE_PREFIX = "web:";
+const selections = new Set<Set<string>>();
 
 export function workspaceCacheIdsForTab(tab: TabSource): string[] {
   const ids = new Set<string>();
@@ -47,6 +48,40 @@ export function workspaceSourceMembership(tabs: readonly TabSource[]): string {
   return tabs.flatMap(heldIds).sort().join("\0");
 }
 
+function openSources(): Set<string> {
+  const ids = new Set(tabSources().flatMap(heldIds));
+  for (const selection of selections) {
+    for (const id of selection) ids.add(id);
+  }
+  return ids;
+}
+
+/** Publish before a handle is stored. Overlapping selections may share a file. */
+export function reserveWebFileHandles() {
+  const selection = new Set<string>();
+  selections.add(selection);
+  return {
+    hold(id: string) {
+      selection.add(HANDLE_PREFIX + id);
+      crossWindow.republishOpenDrafts();
+    },
+    release() {
+      selections.delete(selection);
+      // Read the current workspace directly, even before React's next render.
+      if (selection.size) crossWindow.republishOpenDrafts();
+    },
+  };
+}
+
+/** Snapshot for a single eviction pass, including files still opening. */
+export function workspaceWebFileHandleIds(): ReadonlySet<string> {
+  const handles = new Set<string>();
+  for (const id of [...openSources(), ...crossWindow.otherWindowIds()]) {
+    if (id.startsWith(HANDLE_PREFIX)) handles.add(id.slice(HANDLE_PREFIX.length));
+  }
+  return handles;
+}
+
 /** Removing a shortcut must not revoke an open tab's access to Save. */
 export function workspaceSourceUse({
   cacheId,
@@ -57,7 +92,8 @@ export function workspaceSourceUse({
 }): "here" | "elsewhere" | "unused" {
   const handle = webFileHandleId && HANDLE_PREFIX + webFileHandleId;
   const matches = (id: string) => id === cacheId || id === handle;
-  if (tabSources().some((tab) => heldIds(tab).some(matches))) return "here";
+  const local = openSources();
+  if ((cacheId && local.has(cacheId)) || (handle && local.has(handle))) return "here";
   return crossWindow.otherWindowIds().some(matches) ? "elsewhere" : "unused";
 }
 
@@ -81,7 +117,7 @@ export function reservedWorkspaceSourceIds(): string[] {
  */
 export function protectWorkspaceSources(provider: () => readonly TabSource[]): () => void {
   tabSources = provider;
-  const stop = crossWindow.protectOpenDrafts(() => [...reserved, ...tabSources().flatMap(heldIds)]);
+  const stop = crossWindow.protectOpenDrafts(() => [...reserved, ...openSources()]);
   return () => {
     if (tabSources === provider) tabSources = () => [];
     stop();

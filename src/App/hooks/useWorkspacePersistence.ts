@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import { recentCacheIds } from "../../editor/recentDocs";
+import { recentSourceIds } from "../../editor/recentDocs";
 import type { PdfEditorStoreApi } from "../../editor/store/store";
+import { CAPABILITIES } from "../../platform";
 import { draftIdFor } from "../../storage/draftIdentity";
+import { canUseWebFileHandles, pruneWebFileHandles } from "../../storage/recentFileHandles";
 import {
   protectOpenDrafts,
   republishOpenDrafts,
@@ -126,7 +128,8 @@ function useWorkspaceProtection(useWorkspace: WorkspaceStore): void {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const recent = recentCacheIds();
+      if (CAPABILITIES.webFileHandles && canUseWebFileHandles()) void pruneWebFileHandles();
+      const recent = recentSourceIds("cacheId");
       if (!recent) return;
       const currentTabs = useWorkspace.getState().tabs;
       const protectedCacheIds = new Set([

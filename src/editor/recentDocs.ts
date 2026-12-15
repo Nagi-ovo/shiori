@@ -268,15 +268,15 @@ export function getRecent(): RecentEntry[] {
 }
 
 /**
- * All cached sources, including entries Home cannot show. When membership
+ * All stored sources, including entries Home cannot show. When membership
  * is unknown, cleanup must wait for a later read before deleting anything.
  */
-export function recentCacheIds(): ReadonlySet<string> | undefined {
+export function recentSourceIds(field: "cacheId" | "webFileHandleId"): ReadonlySet<string> | undefined {
   const stored = readRows();
   if (stored.kind !== "ready") return undefined;
   const ids = new Set<string>();
   for (const row of stored.rows) {
-    const id = identifier(row.cacheId);
+    const id = identifier(row[field]);
     if (id) ids.add(id);
   }
   return ids;

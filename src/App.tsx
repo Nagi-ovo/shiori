@@ -16,10 +16,7 @@ import { cleanupTabPreviews } from "./storage/tabPreviews";
 import type { LoadedDocumentPayload } from "./documents/types";
 import { openDocument } from "./workspace/intake/openDocument";
 import { loadActiveTab } from "./workspace/intake/coldLoad";
-import type {
-  DocumentOpenOptions,
-  PendingPassword,
-} from "./workspace/intake/types";
+import type { DocumentOpenOptions } from "./workspace/intake/types";
 import { isExpired } from "./runtime/expiry";
 import { appVersion } from "./runtime/version";
 import drafts from "./storage/drafts";
@@ -28,6 +25,7 @@ import { useAppearance } from "./App/hooks/useAppearance";
 import { useAutoUpdate } from "./App/hooks/useAutoUpdate";
 import { useAppShortcuts } from "./App/hooks/useAppShortcuts";
 import { useDocumentIntake } from "./App/hooks/useDocumentIntake";
+import { usePasswordPrompt } from "./App/hooks/usePasswordPrompt";
 import { useSuppressBrowserContextMenu } from "./App/hooks/useSuppressBrowserContextMenu";
 import { useWorkspacePersistence } from "./App/hooks/useWorkspacePersistence";
 import { showAcquireNotice } from "./App/acquireNotices";
@@ -146,7 +144,6 @@ function AppContent({
   const { encryptedPdfWarningHash } = encryptedPdf;
   const [liveContextTransitioning, setLiveContextTransitioningState] =
     useState(false);
-  const [pendingPassword, setPendingPassword] = useState<PendingPassword | null>(null);
   const canvas = useCanvasWarning();
   const { canvasWarning, warnAboutCanvas } = canvas;
   const [nativeExpired, setNativeExpired] = useNativeExpiry();
@@ -188,6 +185,8 @@ function AppContent({
   const [pdfRuntime] = useState(appPdfRuntime);
   const [intake] = useState(createAppIntake);
   const coldLoadPorts = intake.ports;
+  const { requestPassword, cancelPassword, passwordDialog } = usePasswordPrompt(coldLoadPorts);
+  const askingForPassword = Boolean(passwordDialog);
   const reservePdfResidentCapacity = useCallback(
     (targetTabId: string) =>
       pdfRuntime.reserve(targetTabId, () =>
@@ -228,8 +227,7 @@ function AppContent({
   useEffect(() => {
     tabFlows.connect({
       isMobile,
-      pendingPassword,
-      setPendingPassword,
+      cancelPassword,
       setTransitioning: setLiveContextTransitioning,
       flushActiveDraft: flushActiveDraftOrThrow,
       discardRefusedEdits: () => draftControllerRef.current?.discardRefusedEdits() ?? false,
@@ -239,7 +237,7 @@ function AppContent({
   }, [
     flushActiveDraftOrThrow,
     isMobile,
-    pendingPassword,
+    cancelPassword,
     setLiveContextTransitioning,
     tabFlows,
   ]);
@@ -257,14 +255,14 @@ function AppContent({
         canvasWarning ||
         encryptedPdfWarningHash ||
         pendingRestore ||
-        pendingPassword)
+        askingForPassword)
     ) {
       setShowFind(false);
     }
   }, [
     canvasWarning,
     encryptedPdfWarningHash,
-    pendingPassword,
+    askingForPassword,
     pendingRestore,
     pendingUpdate,
     setShowFind,
@@ -326,7 +324,7 @@ function AppContent({
       activeEditor: getActiveEditorStore,
       showEditor: activateEditorStore,
       reserveResidentSlot: reservePdfResidentCapacity,
-      requestPassword: setPendingPassword,
+      requestPassword,
       warnAboutCanvas: () => void warnAboutCanvas(),
       reselectTab: (tabId) => void acquisition.reselectTab(tabId),
     });
@@ -339,6 +337,7 @@ function AppContent({
     intake,
     isMobile,
     persistActivePdfSession,
+    requestPassword,
     reservePdfResidentCapacity,
     warnAboutCanvas,
   ]);
@@ -428,8 +427,7 @@ function AppContent({
           openPlatformPath={openPlatformPath}
           fileInputRef={fileInputRef}
           insertPdfInputRef={insertPdfInputRef}
-          pendingPassword={pendingPassword}
-          setPendingPassword={setPendingPassword}
+          passwordDialog={passwordDialog}
           pdfInsertionBusy={pdfInsertionBusy}
           storageFocusKey={storageFocusKey}
           setStorageFocusKey={setStorageFocusKey}
