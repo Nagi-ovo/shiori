@@ -12,18 +12,8 @@ import { IconBtn, MiniIconBtn } from "./ui";
 import { Ic } from "./icons";
 import { ShioriTile } from "../../brand/Mark";
 import { InkDripStage } from "../../brand/InkDripStage";
-import {
-  canReopenRecent,
-  forgetRecent,
-  getRecent,
-  hasRecentEntry,
-  recentEntryKey,
-  type RecentEntry,
-} from "../recentDocs";
-import {
-  canUseWebFileHandles,
-  forgetWebFileHandle,
-} from "../../storage/recentFileHandles";
+import type { RecentEntry } from "../recentDocs";
+import { useRecentDocuments } from "../hooks/useRecentDocuments";
 import { randomQuoteForLanguage } from "../quotes";
 import { useNow } from "../hooks/useNow";
 import {
@@ -31,7 +21,7 @@ import {
   formatRelative,
   relativeLabelsFor,
 } from "../../shared/format";
-import { CAPABILITIES, IS_TAURI, openExternalUrl } from "../../platform";
+import { CAPABILITIES, openExternalUrl } from "../../platform";
 import { WINDOW_CAPTION_HEIGHT } from "../../platform/windowCaption";
 import { MAX_PDF_BYTES, MAX_PDF_PAGES } from "../../pdf/openPolicy";
 import { useAppStore } from "../store/store";
@@ -62,9 +52,7 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
   // fading the whole Landing out first hides the repaint transition.
   const [langSwapping, setLangSwapping] = useState(false);
   const setShowShortcuts = useAppStore((s) => s.setShowShortcuts);
-  const canShowWebHandleRecents = !IS_TAURI && canUseWebFileHandles();
-  const canShowCachedRecents = CAPABILITIES.workspaceSourceCache;
-  const canShowRecents = CAPABILITIES.nativePaths || canShowWebHandleRecents;
+  const { rows: recent, showPickerHint } = useRecentDocuments(onReopen);
 
   const switchLanguage = (lng: SupportedLanguage) => {
     if (langSwapping) return;
@@ -78,30 +66,6 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
       window.setTimeout(() => setLangSwapping(false), 140);
     }, 140);
   };
-  // Read once per mount — Landing unmounts as soon as a file opens, so the
-  // next time it appears (via Home) a fresh read picks up the new entry.
-  // Drop entries this runtime cannot reopen. Desktop needs a native path;
-  // web needs a persisted File System Access handle; mobile can reopen an
-  // app-local cache copy. Plain <input> files without those anchors are a trap.
-  const [recent, setRecent] = useState<RecentEntry[]>(() => {
-    const all = getRecent();
-    return all.filter((r) => {
-      if (r.path) return canReopenRecent(r, CAPABILITIES.nativePaths);
-      if (r.webFileHandleId) {
-        return (
-          canShowWebHandleRecents &&
-          canReopenRecent(r, CAPABILITIES.nativePaths)
-        );
-      }
-      if (r.cacheId) {
-        return canReopenRecent(r, false, canShowCachedRecents);
-      }
-      return false;
-    });
-  });
-  const [recentAccessNeeded, setRecentAccessNeeded] = useState<Set<string>>(
-    () => new Set(),
-  );
   const now = useNow(60_000);
   const relativeLabels = relativeLabelsFor(i18n.resolvedLanguage ?? i18n.language);
   const quoteLanguage = i18n.resolvedLanguage ?? i18n.language;
@@ -111,25 +75,6 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
   );
 
   const openPicker = () => onOpen();
-  const removeRecentRow = (entry: RecentEntry) => {
-    const key = recentEntryKey(entry);
-    setRecent((items) => items.filter((item) => recentEntryKey(item) !== key));
-    setRecentAccessNeeded((items) => removeSetItem(items, key));
-  };
-  const handleReopen = (entry: RecentEntry) => {
-    const key = recentEntryKey(entry);
-    setRecentAccessNeeded((items) => removeSetItem(items, key));
-    void onReopen(entry).then((opened) => {
-      if (opened) return;
-      if (!hasRecentEntry(entry)) {
-        removeRecentRow(entry);
-        return;
-      }
-      if (!IS_TAURI) {
-        setRecentAccessNeeded((items) => addSetItem(items, key));
-      }
-    });
-  };
   const openFeedback = () => {
     void openExternalUrl(FEEDBACK_URL).catch(() => {
       toast.error(t("toast.linkOpenFailed"));
@@ -406,7 +351,7 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
             <div style={{ marginTop: 12 }}>
               <IconBtn
                 tone="outline"
-                onClick={() => handleReopen(recent[0]!)}
+                onClick={recent[0].open}
               >
                 {t("landing.continueLast")}
               </IconBtn>
@@ -513,27 +458,23 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
               }}
             >
               {t(
-                !IS_TAURI && !canShowRecents
+                showPickerHint
                   ? "landing.recentUnsupported"
                   : "landing.recentEmpty",
               )}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column" }}>
-              {recent.map((r, i) => (
+              {recent.map((row, i) => (
                 <RecentRow
-                  key={`${r.name}-${r.savedAt}`}
-                  entry={r}
+                  key={row.key}
+                  entry={row.entry}
                   first={i === 0}
                   now={now}
                   labels={relativeLabels}
-                  needsAccess={recentAccessNeeded.has(recentEntryKey(r))}
-                  onClick={() => handleReopen(r)}
-                  onForget={() => {
-                    forgetRecent(r);
-                    void forgetWebFileHandle(r.webFileHandleId);
-                    removeRecentRow(r);
-                  }}
+                  needsAccess={row.needsAccess}
+                  onClick={row.open}
+                  onForget={row.remove}
                 />
               ))}
             </div>
@@ -1374,18 +1315,4 @@ function placeTooltip(point: TooltipPoint) {
     top: Math.max(16, Math.min(point.y + 16, viewportHeight - 96)),
     maxWidth,
   };
-}
-
-function addSetItem(items: Set<string>, key: string): Set<string> {
-  if (items.has(key)) return items;
-  const next = new Set(items);
-  next.add(key);
-  return next;
-}
-
-function removeSetItem(items: Set<string>, key: string): Set<string> {
-  if (!items.has(key)) return items;
-  const next = new Set(items);
-  next.delete(key);
-  return next;
 }
