@@ -1,5 +1,5 @@
 import "../../test/setupDom";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   IDBKeyRange as FakeIDBKeyRange,
@@ -16,6 +16,7 @@ import { WindowCaption } from "./WindowCaption";
 Dexie.dependencies.indexedDB = fakeIndexedDB as unknown as IDBFactory;
 Dexie.dependencies.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
 const { SettingsPanel } = await import("./SettingsPanel");
+const { TopBar } = await import("./TopBar");
 
 beforeAll(async () => {
   await i18n.changeLanguage("en");
@@ -83,5 +84,30 @@ describe("SettingsPanel", () => {
       expect(button).toBeTruthy();
       expect(insideInert(button!)).toBe(false);
     }
+  });
+
+  test("closing Settings after a toolbar replacement returns to its live trigger", async () => {
+    const toolbar = ({ revision, open }: { revision: number; open: boolean }) => (
+      <>
+        <TopBar
+          key={revision}
+          fileName="report.pdf"
+          meta="10 pages"
+          navigatorOpen={false}
+          onOpenShortcuts={() => undefined}
+          onOpenSettings={() => undefined}
+        />
+        <SettingsPanel open={open} onClose={() => undefined} />
+      </>
+    );
+    const view = render(toolbar({ revision: 1, open: false }));
+    const settings = () => view.getByRole("button", { name: i18n.t("nav.settings") });
+    settings().focus();
+    view.rerender(toolbar({ revision: 1, open: true }));
+    await act(() => new Promise<void>((resolve) => window.setTimeout(resolve, 0)));
+    expect(document.activeElement === view.getByRole("dialog")).toBe(true);
+    view.rerender(toolbar({ revision: 2, open: true }));
+    view.rerender(toolbar({ revision: 2, open: false }));
+    expect(document.activeElement === settings()).toBe(true);
   });
 });

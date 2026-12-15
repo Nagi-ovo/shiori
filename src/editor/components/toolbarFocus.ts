@@ -1,5 +1,16 @@
 import { useCallback, useRef } from "react";
 
+// A dialog can outlive the toolbar that opened it. Keep the original
+// workspace so closing Settings never moves focus into another document.
+export function rememberSettingsFallback(opener: HTMLElement) {
+  if (!opener.matches('button[data-tool="settings"], button[data-tool="more"]')) return;
+  const workspace = opener.closest("[data-shiori-toolbar]")?.parentElement;
+  if (!workspace) return;
+  return () => workspace.querySelector<HTMLButtonElement>(
+    '[data-shiori-toolbar] button:is([data-tool="settings"], [data-tool="more"]):not(:disabled)',
+  );
+}
+
 export function restoreToolbarFocus({
   row,
   previous,

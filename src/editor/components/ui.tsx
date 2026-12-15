@@ -14,8 +14,7 @@ import { Ic } from "./icons";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useEscapeClose } from "./useEscapeClose";
 import { useFixedPopoverPosition } from "./useFixedPopoverPosition";
-import { useFocusTrap } from "./useFocusTrap";
-import { useInertBackground } from "./useInertBackground";
+import { useModalFocus } from "./useModalFocus";
 import { CAPABILITIES } from "../../platform";
 
 export { ExpandableColorPicker } from "./ExpandableColorPicker";
@@ -1219,27 +1218,13 @@ export function Modal({
   const { t } = useTranslation();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
-  const backdropRef = useRef<HTMLDivElement | null>(null);
   useEscapeClose(!closeDisabled, onClose);
-  useFocusTrap(panelRef, true);
-  // Also keep screen readers, touch swipes and find-in-page inside the dialog.
-  useInertBackground(backdropRef, true);
+  useModalFocus({ panel: panelRef });
   useEffect(() => {
-    const restoreFocus = restoreFocusRef.current;
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
       panel.focus({ preventScroll: true });
     }
-    return () => {
-      if (restoreFocus?.isConnected) {
-        restoreFocus.focus({ preventScroll: true });
-      }
-    };
   }, []);
   // A click is dispatched on the nearest common ancestor of pointerdown and
   // pointerup. Drag-select some text inside the panel and release a few pixels
@@ -1250,7 +1235,6 @@ export function Modal({
   const backdropPressRef = useRef(false);
   return (
     <div
-      ref={backdropRef}
       onPointerDown={(e) => {
         backdropPressRef.current = e.target === e.currentTarget;
       }}

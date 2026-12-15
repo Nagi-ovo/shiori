@@ -12,8 +12,8 @@ import {
   Switch,
 } from "./ui";
 import { useEscapeClose } from "./useEscapeClose";
-import { useFocusTrap } from "./useFocusTrap";
-import { useInertBackground } from "./useInertBackground";
+import { useModalFocus } from "./useModalFocus";
+import { rememberSettingsFallback } from "./toolbarFocus";
 import {
   useAppStore,
   type PrefsColorMode,
@@ -77,13 +77,7 @@ function SettingsPanelView({
   const { t, i18n } = useTranslation();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const backdropRef = useRef<HTMLDivElement | null>(null);
   const backdropPressRef = useRef(false);
-  const restoreFocusRef = useRef<HTMLElement | null>(
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
   const storageRef = useRef<HTMLDivElement | null>(null);
   const prefs = useAppStore((s) => s.prefs);
   const setPrefs = useAppStore((s) => s.setPrefs);
@@ -105,25 +99,20 @@ function SettingsPanelView({
   // with Modal. Suspended while the sponsor modal is stacked on top,
   // so one Escape dismisses the modal without also taking the panel.
   useEscapeClose(!showSponsor, onClose);
-  useFocusTrap(panelRef, !showSponsor);
-  // As in Modal: the trap only catches Tab, so the browse cursor and touch
-  // swipe would otherwise walk out into the page behind the backdrop.
-  useInertBackground(backdropRef, !showSponsor);
+  useModalFocus({
+    panel: panelRef,
+    active: !showSponsor,
+    rememberFallback: rememberSettingsFallback,
+  });
 
   useEffect(() => {
-    const restoreFocus = restoreFocusRef.current;
     const timer = window.setTimeout(() => {
       const panel = panelRef.current;
       if (panel && !panel.contains(document.activeElement)) {
         panel.focus({ preventScroll: true });
       }
     }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      if (restoreFocus?.isConnected) {
-        restoreFocus.focus({ preventScroll: true });
-      }
-    };
+    return () => window.clearTimeout(timer);
   }, []);
 
   const lang = currentLanguage();
@@ -146,7 +135,6 @@ function SettingsPanelView({
   return (
     <>
     <div
-      ref={backdropRef}
       onPointerDown={(event) => {
         backdropPressRef.current = event.target === event.currentTarget;
       }}
@@ -227,6 +215,7 @@ function SettingsPanelView({
           style={{
             flex: 1,
             overflowY: "auto",
+            scrollPaddingBlock: 6,
             padding:
               "16px calc(22px + var(--shiori-safe-right, 0px)) calc(22px + var(--shiori-safe-bottom, 0px)) 22px",
           }}

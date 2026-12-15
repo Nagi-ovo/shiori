@@ -2,11 +2,11 @@ import "../../test/setupDom";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { useRef, type ReactNode } from "react";
-import { useFocusTrap } from "./useFocusTrap";
+import { useModalFocus } from "./useModalFocus";
 
 function Trap({ label, enabled = true }: { label: string; enabled?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useFocusTrap(panelRef, enabled);
+  useModalFocus({ panel: panelRef, active: enabled });
   return (
     <div ref={panelRef} data-shiori-modal-open="" tabIndex={-1}>
       <button data-testid={`${label}-first`}>{label} first</button>
@@ -31,7 +31,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("useFocusTrap stacking", () => {
+describe("modal keyboard focus", () => {
   test("single trap wraps Tab from last back to first", () => {
     const view = render(<Trap label="only" />);
     view.getByTestId("only-last").focus();
@@ -113,7 +113,7 @@ function expectFocused(control: HTMLElement) {
 
 function Dialog({ children }: { children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
-  useFocusTrap(panel, true);
+  useModalFocus({ panel });
   return (
     <div ref={panel} role="dialog" data-shiori-modal-open="" tabIndex={-1}>
       {children}

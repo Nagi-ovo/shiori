@@ -161,6 +161,7 @@ function TopBarComponent(props: TopBarProps) {
     <div
       key={isMobile ? "compact" : "wide"}
       ref={handoff}
+      data-shiori-toolbar=""
       role={isMobile ? "banner" : undefined}
       data-tauri-drag-region
       className="shioriPrintHide"
