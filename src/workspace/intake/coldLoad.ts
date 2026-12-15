@@ -55,9 +55,9 @@ export type ColdLoadOptions = {
    * after it lost its claim must not outrank the open that took it: at launch
    * that is the document handed in by the CLI, Finder or an Android intent,
    * and a fresh claim here put the saved workspace's tab back on screen in
-   * its place. For the same reason it never opens the password dialog, whose
-   * one slot may hold that open's prompt: an encrypted tab is left "password
-   * required" for the reader to unlock from the tab.
+   * its place. For the same reason a background restore must not add a
+   * password prompt to the reader's selection. The encrypted tab stays
+   * "password required" for the reader to unlock from the tab.
    */
   follow?: boolean;
 };
