@@ -7,6 +7,7 @@ import { getRecent, recordRecent } from "../../editor/recentDocs";
 import { sha256Hex } from "../../storage/hash";
 import { loadWorkspaceState, saveWorkspaceState } from "../../storage/workspace";
 import { metaFromRuntimeTab } from "../appWorkspace";
+import { goHome } from "../tabLifecycle";
 import { documentSourcePayloadFields } from "../tabSources";
 import type { WorkspaceRuntimeTab } from "../types";
 import { openDocument } from "./openDocument";
@@ -252,5 +253,102 @@ describe("Save after reopening a text document", () => {
     expect(local.source).toEqual(source);
     expect(local.textDirty).not.toBe(true);
     expect(local.text).toBe("unrelated");
+  });
+
+  for (const kind of ["markdown", "html"] satisfies TextDocumentKind[]) {
+    test(`a closed ${kind} upload retains Save and just its latest working copy`, async () => {
+      const source = { type: "cache", id: "upload" } satisfies DocumentSource;
+      await closeNote({ kind, source, base: null });
+      const first = await openNote({ kind, source: { type: "cache", id: "edit" } });
+      expect(first.textDirty).toBe(true);
+      expect(first.sourceHash).toBeUndefined();
+      const later = "# Revised again";
+      expect(recordTextRecent({
+        ...first,
+        workingCopyCacheId: "second",
+        text: later,
+        size: encode(later).length,
+        hash: await digest(later),
+        textDirty: true,
+      })).toBe(true);
+
+      for (let n = 0; n < 8; n++) {
+        recordRecent({ name: "paper.pdf", pages: 2, size: 45, cacheId: `paper-${n}` });
+      }
+      const local = getRecent().filter((entry) => entry.kind === kind);
+      expect(local.map((entry) => entry.cacheId)).toEqual(["second"]);
+      const current = await openNote({
+        kind, source: { type: "cache", id: "second" }, cacheId: "second", copy: later,
+      });
+      expect(current).toMatchObject({ textDirty: true, text: later });
+
+      expect(recordTextRecent({ ...current, textDirty: false })).toBe(true);
+      for (let n = 0; n < 8; n++) {
+        recordRecent({ name: "next.pdf", pages: 5, size: 52, cacheId: `next-${n}` });
+      }
+      expect(getRecent().some((row) => row.cacheId === "second")).toBe(false);
+    });
+  }
+
+  test("a dirty upload cannot transfer Save to different bytes under an old id", async () => {
+    await closeNote({ source: { type: "cache", id: "upload" }, base: null });
+    const current = await openNote({ source: { type: "cache", id: "edit" }, copy: external });
+    expect(current.textDirty).not.toBe(true);
+    expect(current.text).toBe(external);
+  });
+
+  test("editing the same upload in two windows keeps both edits and no stale original", async () => {
+    const source = { type: "cache", id: "upload" } satisfies DocumentSource;
+    const unrelated = { type: "cache", id: "other" } satisfies DocumentSource;
+    await openNote({ source: unrelated, cacheId: unrelated.id, copy: external });
+    const loaded = await openNote({ source, cacheId: source.id, copy: original });
+    for (const text of ["first", "second"]) {
+      expect(recordTextRecent({
+        ...loaded,
+        text,
+        textDirty: true,
+        workingCopyCacheId: text,
+        hash: await digest(text),
+        size: encode(text).length,
+      })).toBe(true);
+    }
+    expect(getRecent().map((row) => row.cacheId)).toEqual(["second", "first", "other"]);
+  });
+
+  test("an open tab can keep editing across visits to Home and a restart", async () => {
+    const source = { type: "cache", id: "upload" } satisfies DocumentSource;
+    const tab = await closeNote({ source, base: null });
+    const store = workspace([{ ...tab, status: "loading" }], tab.id);
+    const { ports } = fakePorts(store);
+    ports.recents.recordText = recordTextRecent;
+    await openDocument({
+      kind: "markdown", name: tab.title, size: tab.size, bytes: encode(edited), cacheId: source.id,
+    }, { tabId: tab.id, workingCopyCacheId: "edit", skipDuplicateCheck: true }, ports);
+    for (const text of ["update", "latest"]) {
+      const hash = await digest(text);
+      store.getState().setActiveTab(tab.id);
+      store.getState().updateTab(tab.id, (current) => ({
+        ...current, text, hash, workingCopyCacheId: text, size: encode(text).length,
+      }));
+      await goHome({
+        store, recordTextRecent,
+        persistActive: async () => true,
+        reportTextSaveFailed: () => { throw new Error("Failed to publish edit"); },
+        clearPasswordPrompt: () => {},
+        applyActivation: () => store.getState().setActiveTab(null),
+      });
+      expect(getRecent().map((row) => row.cacheId)).toEqual([text]);
+    }
+  });
+
+  test("an old local change still has a route back on both desktop and web", async () => {
+    await closeNote({ source: web });
+    await closeNote({ source: path });
+    for (let n = 0; n < 9; n++) {
+      recordRecent({ name: "notes.md", kind: "markdown", pages: 0, size: 65, cacheId: `copy-${n}` });
+    }
+    expect(getRecent().some((row) => row.path === path.path)).toBe(true);
+    expect(getRecent().some((row) => row.webFileHandleId === web.id)).toBe(true);
+    expect((await openNote({ source: path, disk: original })).text).toBe(edited);
   });
 });

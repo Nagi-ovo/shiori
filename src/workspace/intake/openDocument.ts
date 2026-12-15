@@ -9,7 +9,7 @@ import {
 } from "../../documents/openPolicy";
 import { replaceOrAppendWorkspaceTab } from "../../editor/workspaceTabs";
 import { patchWorkspaceTextView } from "../../storage/workspace";
-import { textReopenCacheId } from "../tabSources";
+import { publishTextRecent, textReopenCacheId } from "../tabSources";
 import { decodeTextDocument } from "../textSources/textEncoding";
 import type { WorkspaceRuntimeTab } from "../types";
 import { openPdf } from "./openPdf";
@@ -155,5 +155,5 @@ export async function openNonPdf(
   }
   // Recorded like PDFs, so a closed Markdown/HTML tab is still reachable
   // from the landing.
-  ports.recents.recordText(nextTab);
+  publishTextRecent({ store, tab: nextTab, record: ports.recents.recordText });
 }
