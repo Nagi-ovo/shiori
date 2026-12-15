@@ -52,5 +52,5 @@
   "src/pdf/merge/insertPdf.test.ts": 25496,
   "src/storage/drafts.test.ts": 29978,
   "src/storage/workspace.test.ts": 27080,
-  "src/workspace/merge/pageMerge.encrypted.test.tsx": 23002
+  "src/workspace/merge/pageMerge.encrypted.test.tsx": 22997
 }

@@ -7,14 +7,17 @@ import {
   IDBKeyRange as FakeIDBKeyRange,
   indexedDB as fakeIndexedDB,
 } from "fake-indexeddb";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { WorkspaceTabMeta } from "../../storage/workspace";
+import type { WorkspaceRuntimeTab } from "../../workspace/types";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB as unknown as IDBFactory;
 Dexie.dependencies.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
 // Loaded after the fake is wired: Dexie binds its IndexedDB at construction.
 const workspace = await import("../../storage/workspace");
 const { loadWorkspaceState } = workspace;
+const { createWorkspaceStore } = await import("../../workspace/workspaceStore");
+const { createPdfEditorStore } = await import("../../editor/store/store");
 const { useWorkspacePersistence } = await import("./useWorkspacePersistence");
 const { createDraftProtection } = await import("../../storage/draftProtection");
 const { draftIdFor } = await import("../../storage/draftIdentity");
@@ -45,29 +48,16 @@ const baseTab: WorkspaceTabMeta = {
   updatedAt: 1,
 };
 
-function cacheIdsOf(tab: WorkspaceTabMeta): string[] {
-  return tab.source.type === "cache" ? [tab.source.id] : [];
-}
-
-// Module-level, like App's mapper: a fresh function per render would re-register
-// draft protection on every render and hide a missed republish.
-const identityMeta = (tab: WorkspaceTabMeta) => tab;
-
 function Harness({ tabs }: { tabs: WorkspaceTabMeta[] }) {
-  const ref = useRef(tabs);
-  // Current by the time the hook's layout effects run, like App's store read.
+  const [store] = useState(() => createWorkspaceStore({ tabs: [], activeTabId: null, folderPaths: [] }));
+  const [editor] = useState(() => createPdfEditorStore());
   useLayoutEffect(() => {
-    ref.current = tabs;
-  }, [tabs]);
-  const [getTabs] = useState(() => () => ref.current);
-  useWorkspacePersistence({
-    tabs,
-    activeTabId: tabs[0]?.id ?? null,
-    getTabs,
-    toMeta: identityMeta,
-    cacheIdsForTab: cacheIdsOf,
-    folderPaths: [],
-  });
+    store.setState({
+      tabs: tabs.map((tab): WorkspaceRuntimeTab => ({ ...tab, status: "loaded" })),
+      activeTabId: tabs[0]?.id ?? null,
+    });
+  }, [store, tabs]);
+  useWorkspacePersistence({ workspace: store, editor });
   return null;
 }
 
@@ -202,12 +192,12 @@ describe("workspace persistence scheduling", () => {
     const closeB = windowB.protectOpenDrafts(() => heldByB);
     const { sources } = __workspaceTest.db;
     const bulkDelete = sources.bulkDelete;
-    sources.bulkDelete = async (keys) => {
-      await bulkDelete.call(sources, keys);
-      heldByB = ["row-b"];
-      windowB.republishOpenDrafts();
-      await sources.put(row("row-b", 2));
-    };
+    sources.bulkDelete = (keys) =>
+      bulkDelete.call(sources, keys).then(async () => {
+        heldByB = ["row-b"];
+        windowB.republishOpenDrafts();
+        await sources.put(row("row-b", 2));
+      });
     const held: WorkspaceTabMeta = { ...baseTab, kind: "pdf", source: { type: "cache", id: "held-row" } };
     const view = render(<Harness tabs={[held]} />);
     try {

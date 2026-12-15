@@ -26,7 +26,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "bun:test";
 import Dexie from "dexie";
 import { indexedDB, IDBKeyRange } from "fake-indexeddb";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFString, StandardFonts } from "pdf-lib";
 import { openCoreDocument, resolveCoreFiles, type CoreDocument } from "../../../cli/src/coreEngine";
 
 import { createPdfEditorStore, useEditorStore } from "../../editor/store/store";
@@ -114,12 +114,17 @@ async function incoming() {
 }
 
 async function expectLocked(bytes: Uint8Array, source: Uint8Array, user: string, texts: string[]) {
-  const raw = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-  const original = await PDFDocument.load(source, { ignoreEncryption: true, updateMetadata: false });
-  expect(raw.isEncrypted).toBe(true);
-  const encryptDict = (pdf: PDFDocument) => pdf.context.lookup(pdf.context.trailerInfo.Encrypt).toString().replace(/<([0-9a-f]+)>/gi, value => value.toLowerCase());
-  expect(encryptDict(raw)).toBe(encryptDict(original));
-  expect(raw.context.trailerInfo.ID?.lookup(0).toString().toLowerCase()).toBe(original.context.trailerInfo.ID?.lookup(0).toString().toLowerCase());
+  async function lock(data: Uint8Array) {
+    const pdf = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
+    expect(pdf.isEncrypted).toBe(true);
+    const { context } = pdf;
+    const { Encrypt, ID } = context.trailerInfo;
+    return {
+      dict: context.lookup(Encrypt, PDFDict).toString().replace(/<[0-9a-f]+>/gi, s => s.toLowerCase()),
+      id: context.lookup(ID, PDFArray).lookup(0, PDFString, PDFHexString).toString().toLowerCase(),
+    };
+  }
+  expect(await lock(bytes)).toEqual(await lock(source));
   for (const password of [user, OWNER]) {
     const core = openCoreDocument(bytes, password);
     try {
@@ -238,7 +243,7 @@ async function fakeEncryptedMerge(options: {
     hash: "original", pages, doc, bytes, source: {}, password: options.password ?? "user-pw",
     encrypted: true, animateImportedCallouts: false });
   const store = createWorkspaceStore({ tabs: [{ id: "base", kind: "pdf", title: "locked-base.pdf",
-    status: "loaded", hash: "original", source: { type: "cache", id: "original-cache" } }],
+    size: bytes.length, updatedAt: 1, status: "loaded", hash: "original", source: { type: "cache", id: "original-cache" } }],
     activeTabId: "base", folderPaths: [] });
   const persisted: Uint8Array[] = [];
   const recentEntries: unknown[] = [];
@@ -249,7 +254,7 @@ async function fakeEncryptedMerge(options: {
     cache: { put: async entry => { persisted.push(new Uint8Array(entry.bytes)); return "new-cache"; },
       removeIfUnreferenced: async () => {} },
     recordMergedRecent: entry => { recentEntries.push(entry); return true; },
-    lastPage: () => undefined, settings: () => ({ animateOverlays: false }),
+    settings: () => ({ animateOverlays: false }),
     notify: notice => { notices.push(notice); },
   };
   const merges = createPageMerges(ports);
@@ -358,7 +363,7 @@ coreTest("workspace insertion, autosave/restore, source cache, suspended session
   finalizePdfOpen({ store: editor, file: { name: "locked.pdf", size: bytes.length }, hash: await sha256Hex(bytes),
     pages, doc, bytes, source: {}, password, encrypted: true, animateImportedCallouts: false });
   const store = createWorkspaceStore({ tabs: [{ id: "encrypted-test", kind: "pdf", title: "locked.pdf", status: "loaded",
-    hash: await sha256Hex(bytes), source: { type: "cache", id: "previous" } }], activeTabId: "encrypted-test", folderPaths: [] });
+    size: bytes.length, updatedAt: 1, hash: await sha256Hex(bytes), source: { type: "cache", id: "previous" } }], activeTabId: "encrypted-test", folderPaths: [] });
   const notices: PageMergeNotice[] = [];
   const cached: string[] = [];
   const merges = createPageMerges({
@@ -366,7 +371,7 @@ coreTest("workspace insertion, autosave/restore, source cache, suspended session
     insertPages: insertPdfPages,
     cache: { put: async entry => { const id = await putWorkspaceSource({ kind: "pdf", ...entry }); cached.push(id); return id; },
       removeIfUnreferenced: removeWorkspaceSource },
-    recordMergedRecent: () => true, lastPage: () => undefined, settings: () => ({ animateOverlays: false }),
+    recordMergedRecent: () => true, settings: () => ({ animateOverlays: false }),
     notify: n => { notices.push(n); },
   });
   const { default: drafts } = await import("../../storage/drafts");
