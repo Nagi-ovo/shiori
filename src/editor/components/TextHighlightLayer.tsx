@@ -219,7 +219,7 @@ function TextHighlightLayerImpl({
       ? tool
       : null;
   const contentTextEditEnabled = tool === "text";
-  const readPageText=useContentTextPageReader(doc,page,false);
+  const readPageText = useContentTextPageReader({ doc, page });
   const sourceGeometry=useContentTextSourceGeometry(doc,page,contentTextEditEnabled,scale);
   const calloutEnabled = tool === "callout";
   const selectionEnabled =
@@ -332,7 +332,8 @@ function TextHighlightLayerImpl({
     markupGeometryRef.current = null;
     paragraphsRef.current = [];
     setHasTextRuns(false);
-    // A zoom during loading is applied when this build lands.
+    if (!readPageText) return;
+    // Zoom may change.
     const builtScale = layerScaleRef.current;
 
     const onCopy = (event: ClipboardEvent) => {

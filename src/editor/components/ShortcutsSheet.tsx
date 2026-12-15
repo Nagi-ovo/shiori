@@ -29,6 +29,9 @@ type RowKey =
   | "print"
   | "find"
   | "nextPrev"
+  | "scroll"
+  | "pageScroll"
+  | "bounds"
   | "goto"
   | "pan"
   | "zoomIn"
@@ -74,6 +77,9 @@ const GROUPS: Array<{
     t: "navigation",
     rows: [
       ["J / K", "nextPrev"],
+      ["↑ ↓ ← →", "scroll"],
+      ["PgUp / PgDn", "pageScroll"],
+      ["Home / End", "bounds"],
       ["⌘ G", "goto"],
       ["Space", "pan"],
     ],

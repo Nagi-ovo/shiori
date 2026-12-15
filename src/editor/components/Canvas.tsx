@@ -15,8 +15,10 @@ import {
   useEditorStoreApi,
 } from "../store/store";
 import { PageCanvas } from "./PageCanvas";
+import { PdfPageColumn } from "./PdfPageColumn";
 import { useCanvasKeyboard } from "./useCanvasKeyboard";
 import { ContentTextOverlayLayer as OverlayLayer } from "./ContentTextOverlayLayer";
+import { ContentTextNoticeArea } from "./overlays/ContentTextNoticeArea";
 import { ScrollerContext } from "./ScrollerContext";
 import { PdfLinkLayer, type PdfLinkTarget } from "./PdfLinkLayer";
 import { TextHighlightLayer } from "./TextHighlightLayer";
@@ -178,6 +180,7 @@ export function Canvas({ doc }: Props) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
+  const columnRef = useRef<PdfPageColumn>(null);
   const panRef = useRef<{
     pointerId: number;
     startX: number;
@@ -339,7 +342,7 @@ export function Canvas({ doc }: Props) {
   // Land every new layout before it paints: a zoom commit's anchor-pinned
   // target, a new document's active page, else the viewport centre.
   useLayoutEffect(() => {
-    if (viewport().land(layout)) syncRange();
+    if (viewport().land(layout, columnRef.current?.scrollTopBeforeShrink)) syncRange();
   }, [layout, syncRange, viewport]);
 
   const setScrollerElement = useCallback((next: HTMLDivElement | null) => {
@@ -658,12 +661,12 @@ export function Canvas({ doc }: Props) {
     };
   }, [editorStore, pages.length, setFitMode, viewport]);
 
-  useCanvasKeyboard({ editorStore, setSpacePan, setPanning, panRef });
+  useCanvasKeyboard({ editorStore, scrollerRef, setSpacePan, setPanning, panRef });
 
   // The active page follows what the viewport shows; every programmatic
   // scroll to a page goes through the tracker, which holds the pages a
   // smooth scroll passes from taking over (see pageTracker.ts). Built on
-  // first use, outside render, since its ports read the DOM refs.
+  // first use since its ports read DOM refs.
   const pageTrackerRef = useRef<PageTracker | null>(null);
   const pageTracker = useCallback(
     (): PageTracker =>
@@ -801,14 +804,11 @@ export function Canvas({ doc }: Props) {
         minWidth: 0,
         minHeight: 0,
         background: T.paper,
-        // `clip`, not `hidden`. Both paint the same, but `hidden` makes this a
-        // scroll container — one that the user can never scroll back, because
-        // it shows no scrollbar and the wheel goes to the virtual list inside.
-        // Tabbing into a page below the fold made the browser scroll every
-        // ancestor to reveal the focused node, this one included, and the whole
-        // view slid up: blank strip at the bottom, content clipped off the top,
-        // no way to undo it. `clip` cannot be scrolled at all, programmatically
-        // or otherwise, so the browser skips it and scrolls the real scroller.
+        // Keep the page top fixed as notices below it change height.
+        display: "flex",
+        flexDirection: "column",
+        // With hidden, Tab could scroll this outer container too, leaving
+        // unreachable content above the real scroller. Clip prevents that.
         overflow: "clip",
         cursor: panning ? "grabbing" : spacePan ? "grab" : cursorFor[tool] ?? "default",
       }}
@@ -854,6 +854,7 @@ export function Canvas({ doc }: Props) {
         />
       ) : null}
       {pages.length === 0 ? null : (
+        <ContentTextNoticeArea>
         <div
           ref={setScrollerElement}
           data-shiori-pdf-scroller
@@ -873,16 +874,7 @@ export function Canvas({ doc }: Props) {
             overscrollBehavior: "contain",
           }}
         >
-          <div
-            style={{
-              position: "relative",
-              height: layout.totalHeight,
-              // Never narrower than the widest page, so the column scrolls
-              // horizontally at high zoom instead of clipping the page.
-              width: Math.max(0, Math.ceil(layout.contentWidth)),
-              minWidth: "100%",
-            }}
-          >
+          <PdfPageColumn ref={columnRef} layout={layout} scroller={scrollerRef}>
             {layout.pages.slice(range.start, range.end).map((item, offset) => {
               const index = range.start + offset;
               const page = pages[index];
@@ -1062,8 +1054,9 @@ export function Canvas({ doc }: Props) {
                 </div>
               );
             })}
-          </div>
+          </PdfPageColumn>
         </div>
+        </ContentTextNoticeArea>
       )}
     </div>
     </ScrollerContext.Provider>

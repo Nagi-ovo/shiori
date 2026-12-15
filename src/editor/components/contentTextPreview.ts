@@ -15,6 +15,10 @@ import { snapshotKeyFromBytes } from '../../shared/snapshotKey';
 
 export type PageContentEdit = ContentTextOverlay | SourceImageEditOverlay;
 
+// Selection and the live notice share the writer's in-flight promise. Neither
+// should start writing an intermediate draft before the typing pause.
+export const CONTENT_TEXT_PREVIEW_DELAY_MS = 220;
+
 export type ContentTextPreview = {
   imageOutcomes?: ExportResult["sourceImageOutcomes"];
   bytes: Uint8Array | null;

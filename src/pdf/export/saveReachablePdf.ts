@@ -1,6 +1,8 @@
 import {
   PDFArray,
   PDFDict,
+  PDFName,
+  PDFNumber,
   PDFRef,
   PDFStream,
   PDFStreamWriter,
@@ -8,6 +10,26 @@ import {
   type PDFDocument,
   type PDFObject,
 } from "pdf-lib";
+
+const OBJECTS_PER_TICK = 50;
+
+// pdf-lib uses the allocator's high-water mark for a classic trailer. After
+// pruning, /Size must follow the last object actually written. Leave the
+// allocator alone so later edits cannot reuse a dangling reference.
+class ReachablePdfWriter extends PDFWriter {
+  readonly #size: PDFNumber;
+
+  constructor({ context, highest }: { context: PDFDocument["context"]; highest: number }) {
+    super(context, OBJECTS_PER_TICK);
+    this.#size = PDFNumber.of(highest + 1);
+  }
+
+  protected override createTrailerDict(): PDFDict {
+    const trailer = super.createTrailerDict();
+    trailer.set(PDFName.of("Size"), this.#size);
+    return trailer;
+  }
+}
 
 /** Save only the objects reachable after rewriting source content. */
 export async function saveReachablePdf(
@@ -45,10 +67,15 @@ export async function saveReachablePdf(
     }
   }
 
+  let highest = 0;
   for (const [ref] of context.enumerateIndirectObjects()) {
     if (!seen.has(ref)) context.delete(ref);
+    else highest = Math.max(highest, ref.objectNumber);
   }
 
-  const Writer = useObjectStreams ? PDFStreamWriter : PDFWriter;
-  return Writer.forContext(context, 50).serializeToBuffer();
+  // The stream writer adds its own indirect objects and accounts for them.
+  const writer = useObjectStreams
+    ? PDFStreamWriter.forContext(context, OBJECTS_PER_TICK)
+    : new ReachablePdfWriter({ context, highest });
+  return writer.serializeToBuffer();
 }

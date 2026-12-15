@@ -33,9 +33,13 @@ beforeEach(()=>{
  context = Object.getOwnPropertyDescriptor(canvasProto, 'getContext');
  client = Object.getOwnPropertyDescriptor(rangeProto, 'getClientRects');
  bounding = Object.getOwnPropertyDescriptor(rangeProto, 'getBoundingClientRect');
- canvasProto.getContext = (function (this: HTMLCanvasElement) {
-   return {canvas: this, font: '', measureText: (s: string) => ({width: s.length * 6, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2}), drawImage: () => {}};
- }) as typeof canvasProto.getContext;
+ Object.defineProperty(canvasProto, 'getContext', {
+   configurable: true,
+   writable: true,
+   value(this: HTMLCanvasElement) {
+     return {canvas: this, font: '', measureText: (s: string) => ({width: s.length * 6, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2}), drawImage: () => {}};
+   },
+ });
  rangeProto.getClientRects = () => [new DOMRect(50,92,30,10)] as unknown as DOMRectList;
  rangeProto.getBoundingClientRect = () => new DOMRect(50,92,30,10);
 });
@@ -76,6 +80,57 @@ test('an annotation added elsewhere keeps the edited page text layer and the rea
  expect(root.querySelector('span')).toBe(span);expect(span.isConnected).toBe(true);
  expect(window.getSelection()!.isCollapsed).toBe(false);expect(window.getSelection()!.getRangeAt(0).intersectsNode(span)).toBe(true);
 });
+test('a local activity timestamp leaves the edited words selected for copy', async () => {
+  const { root } = await mount('select');
+  act(() => select(root));
+  const selection = window.getSelection();
+  expect(selection?.toString()).toBe('AXCDE');
+  act(() => useEditorStore.setState(s => ({
+    model: { ...s.model, overlays: [overlay({ localActivityAt: 42 })] },
+  })));
+  expect(root.contains(selection?.anchorNode ?? null)).toBe(true);
+  expect(selection?.toString()).toBe('AXCDE');
+});
+
+test('undo while typing restores the source and keeps obsolete edits out of the text layer', async () => {
+  const { root } = await mount('text');
+  expect(root.textContent).toContain('AXCDE');
+  for (const text of ['AX', 'AXC', 'AXCD']) {
+    const draft = overlay({ text });
+    act(() => useEditorStore.setState(s => ({
+      editingOverlayId: draft.id,
+      model: { ...s.model, overlays: [draft] },
+    })));
+    expect(root.textContent).toBe('');
+  }
+  act(() => useEditorStore.setState(s => ({
+    editingOverlayId: null,
+    model: { ...s.model, overlays: [] },
+  })));
+  await waitFor(() => expect(root.textContent).toContain('ABCDE'));
+  act(() => select(root));
+  await act(() => new Promise<void>(resolve => window.setTimeout(resolve, 400)));
+  expect(window.getSelection()?.toString()).toBe('ABCDE');
+  expect(root.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+});
+
+test('a typing pause publishes the edited words for selection and blur keeps them selected', async () => {
+  const { root } = await mount('text');
+  act(() => useEditorStore.setState(s => ({ model: { ...s.model, overlays: [] } })));
+  await waitFor(() => expect(root.textContent).toContain('ABCDE'));
+  const draft = overlay();
+  act(() => useEditorStore.setState(s => ({
+    editingOverlayId: draft.id,
+    model: { ...s.model, overlays: [draft] },
+  })));
+  expect(root.textContent).toBe('');
+  await waitFor(() => expect(root.textContent).toContain('AXCDE'));
+  act(() => select(root));
+  act(() => useEditorStore.setState({ editingOverlayId: null }));
+  expect(root.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+  expect(window.getSelection()?.toString()).toBe('AXCDE');
+});
+
 test('find highlight paints above the edited-page canvas outside the text stacking context',async()=>{
  const{view,root}=await mount('select');act(()=>useEditorStore.getState().setSearchMatchHighlight({pageId:'p',charStart:1,charEnd:2}));
  await waitFor(()=>expect(view.container.querySelector('svg rect')).not.toBeNull());

@@ -11,7 +11,7 @@ import {
   Section,
   type RadioOption,
 } from "./ui";
-import { ExportErrorNotice, ExportReviewNotice } from "./ExportNotices";
+import { ExportErrorNotice, ExportReview } from "./ExportNotices";
 import { ExportPagesSection } from "./ExportPagesSection";
 import { useEditorStore, useEditorStoreApi, type OpenedPdf } from "../store/store";
 import type { DocumentModel } from "../../pdf/model/types";
@@ -40,8 +40,6 @@ import {
 import { readExportPrefs, writeExportPrefs, type QualityV } from "./exportPrefs";
 import { getExportCandidate, qualityHint } from "./exportSizePreview";
 import { useExportSizePreview } from "./useExportSizePreview";
-
-type RangeV = ExportRange;
 
 type Props = {
   open: boolean;
@@ -124,8 +122,8 @@ export function ExportDialog({
   const model = useEditorStore((s) => s.model);
   const activePageId = useEditorStore((s) => s.activePageId);
 
-  const [range, setRange] = useState<RangeV>("all");
-  const [customRange, setCustomRange] = useState("1-4, 7");
+  const [range, setRange] = useState<ExportRange>("all");
+  const [customRange, setCustomRange] = useState("");
   const [annotMode, setAnnotMode] = useState<ExportMode>(
     () => readExportPrefs().mode,
   );
@@ -172,13 +170,13 @@ export function ExportDialog({
   const pageCount = model.pages.length;
   const currentIdx = pageNumber(model, activePageId);
   const documentFiles = range === "all" ? "preserve" : "omit";
-  const pagesForExport = useMemo(
-    () => selectPagesForExport(range, model.pages, currentIdx, customRange),
+  const selection = useMemo(
+    () => selectPagesForExport({ range, pages: model.pages, currentIdx, customRange }),
     [customRange, currentIdx, model.pages, range],
   );
   const exportModel = useMemo(
-    () => exportModelForPages(model, pagesForExport),
-    [model, pagesForExport],
+    () => exportModelForPages(model, selection.pages),
+    [model, selection.pages],
   );
   const unicodeFontErrorMessage = t("export.fontError");
   const previewRequest = useMemo(
@@ -193,6 +191,16 @@ export function ExportDialog({
     const key = exportDialogCandidateKey({ ...previewRequest, quality });
     return reviewedExport.candidate.acceptance.key === key ? reviewedExport : null;
   }, [previewRequest, quality, reviewedExport]);
+
+  // The first child of Modal's scrollable body. scrollIntoView can also
+  // move the outer panel, hiding the title and Close button.
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const feedback = feedbackRef.current;
+    if (!feedback) return;
+    if (feedback.parentElement) feedback.parentElement.scrollTop = 0;
+    feedback.querySelector<HTMLElement>('[role="alert"]')?.focus({ preventScroll: true });
+  }, [error, review]);
 
   useEffect(() => {
     if (reviewedExport && !review) {
@@ -366,9 +374,10 @@ export function ExportDialog({
       const live = editorStore.getState();
       if (!open || !live.opened) return null;
       const sameSelection = live.opened === opened && live.model === model && live.activePageId === activePageId;
-      const selectedPages = sameSelection ? pagesForExport : selectPagesForExport(
-        range, live.model.pages, pageNumber(live.model, live.activePageId), customRange,
-      );
+      const selectedPages = sameSelection ? selection.pages : selectPagesForExport({
+        range, pages: live.model.pages, currentIdx: pageNumber(live.model, live.activePageId), customRange,
+      }).pages;
+      if (range === "range" && !selectedPages.length) return null;
       const request = sameSelection ? previewRequest : makePreviewRequest(
         live.opened, { pages: selectedPages, overlays: live.model.overlays },
         annotMode, documentFiles, unicodeFontErrorMessage,
@@ -478,11 +487,53 @@ export function ExportDialog({
       onClose={busy ? () => undefined : onClose}
       title={t("export.title")}
       subtitle={opened.fileName}
+      footer={
+        <div
+          aria-busy={busy}
+          style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10 }}
+        >
+          <IconBtn
+            tone="outline"
+            onClick={review ? () => setReviewedExport(null) : onClose}
+            disabled={busy}
+          >
+            {review ? t("export.lostCharsConfirmCancel") : t("export.cancel")}
+          </IconBtn>
+          <IconBtn
+            tone="primary"
+            onClick={() => void onExport()}
+            disabled={busy || review !== null || !previewRequest}
+          >
+            <Ic.download />
+            <span>{busy ? t("export.busy") : t("export.action")}</span>
+          </IconBtn>
+        </div>
+      }
     >
+      {(error || review) && (
+        <div ref={feedbackRef}>
+          {error && (
+            <ExportErrorNotice
+              message={error.message}
+              code={error.code}
+              copyState={copyState}
+              onCopy={onCopyDiagnostic}
+            />
+          )}
+          {/* Never replace Export in place with approval. A second click there
+              must not accept a warning the reader has not seen yet. */}
+          {review && (
+            <ExportReview
+              findings={review.candidate.acceptance.findings}
+              busy={busy}
+              onApprove={() => void onExport(review)}
+            />
+          )}
+        </div>
+      )}
       <ExportPagesSection
-        range={range}
+        selection={selection}
         onRangeChange={setRange}
-        customRange={customRange}
         onCustomRangeChange={setCustomRange}
         pageCount={pageCount}
         currentPage={currentIdx}
@@ -528,71 +579,8 @@ export function ExportDialog({
       </Section>
 
       <ContentTextOutcomes outcomes={sizePreviews[quality].outcomes} />
-      {review && <ExportReviewNotice findings={review.candidate.acceptance.findings} />}
-
-      {error ? (
-        <ExportErrorNotice
-          message={error.message}
-          code={error.code}
-          copyState={copyState}
-          onCopy={onCopyDiagnostic}
-        />
-      ) : null}
-
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          marginTop: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div
-          style={{
-            flex: "1 1 180px",
-            minWidth: 0,
-            font: `12.5px/1.5 ${T.sans}`,
-            color: T.dim,
-          }}
-        >
-          {t("export.footer")}
-        </div>
-        {review ? (
-          <>
-            <IconBtn
-              onClick={() => setReviewedExport(null)}
-              tone="outline"
-              disabled={busy}
-            >
-              {t("export.lostCharsConfirmCancel")}
-            </IconBtn>
-            <IconBtn
-              tone="primary"
-              onClick={() => void onExport(review)}
-              disabled={busy}
-            >
-              <Ic.download />
-              <span>
-                {busy
-                  ? t("export.busy")
-                  : review.candidate.acceptance.findings.every(({ kind }) => kind === "lost-text")
-                    ? t("export.lostCharsConfirmAction")
-                    : t("export.unexcisedConfirmAction")}
-              </span>
-            </IconBtn>
-          </>
-        ) : (
-          <>
-            <IconBtn onClick={onClose} tone="outline" disabled={busy}>
-              {t("export.cancel")}
-            </IconBtn>
-            <IconBtn tone="primary" onClick={() => void onExport()} disabled={busy}>
-              <Ic.download />
-              <span>{busy ? t("export.busy") : t("export.action")}</span>
-            </IconBtn>
-          </>
-        )}
+      <div style={{ color: T.dim, font: `12.5px/1.5 ${T.sans}`, marginTop: 10 }}>
+        {t("export.footer")}
       </div>
     </Modal>
   );

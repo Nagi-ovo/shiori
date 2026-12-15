@@ -838,10 +838,7 @@ summary:focus-visible {
   .shioriSkipLink { transition: none; }
 }
 
-/* Radio rows clip their real <input> to a pixel so the styled dot can stand in
-   for it. The input is what receives focus, but it is invisible — so the row
-   wears the ring on its behalf. Without this, tabbing into a radio group would
-   move focus with nothing on screen changing. */
+/* The transparent radio receives focus. Its visible row draws the ring. */
 .shioriRadioRow:has(> input:focus-visible) {
   outline: 2px solid var(--opx-accent, #3388bb);
   outline-offset: -2px;

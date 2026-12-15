@@ -1,0 +1,46 @@
+.shioriContentTextNotices {
+  flex: none;
+  max-height: min(4.5rem, 30%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: default;
+}
+
+.shioriContentTextNotices:not(:empty) {
+  border-top: 1px solid var(--opx-rule);
+  background: var(--opx-surface);
+}
+
+/* Use the opposite edge from the phone inspector. The transient page
+   indicator already clears a bottom inspector. Otherwise lift it past
+   the maximum notice height, without taking more space from the PDF. */
+[data-shiori-floating-inspector][data-placement="bottom"]
+  ~ [data-shiori-document-viewport] .shioriContentTextNotices:not(:empty) {
+  order: -1;
+  border-top: 0;
+  border-bottom: 1px solid var(--opx-rule);
+}
+
+[data-shiori-document-row]:has(.shioriContentTextNotices:not(:empty)):not(:has([data-shiori-floating-inspector][data-placement="bottom"]))
+  ~ [data-shiori-page-pill] {
+  translate: 0 -4.5rem;
+}
+
+.shioriContentTextNotice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 7px 14px;
+  font: 500 13px/18px var(--opx-font-sans);
+  color: var(--opx-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* Let the host handle scrolling. Portal events would reach the edit. */
+  pointer-events: none;
+}
+
+.shioriContentTextNotice > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--opx-accentText);
+}

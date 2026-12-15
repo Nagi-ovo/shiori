@@ -76,7 +76,7 @@ export type ViewportController = {
   /** The fit-width scale for the current column (double tap returns to it). */
   fitWidthScale(): number | null;
   /** Lands a new layout before it paints. False when it was already landed. */
-  land(layout: CanvasSizingLayout): boolean;
+  land(layout: CanvasSizingLayout, scrollTopBeforeShrink?: number | null): boolean;
   onScroll(): void;
   /** One preview frame: the column drawn at `scale`, fixed at `point`. */
   preview(point: { x: number; y: number }, scale: number): void;
@@ -246,15 +246,17 @@ export function createViewportController(ports: ViewportPorts): ViewportControll
 
     fitWidthScale,
 
-    land(layout) {
+    land(layout, scrollTopBeforeShrink) {
       const scroller = ports.scroller();
       const previous = applied;
       applied = layout;
       if (!scroller || previous === layout) return false;
       const target = commitTarget;
       commitTarget = null;
+      // Both the opening pin and the centre belong to the previous layout.
+      const previousTop = scrollTopBeforeShrink ?? scroller.scrollTop;
       const pinnedIndex =
-        pinned !== null && Math.abs(scroller.scrollTop - pinned.top) <= 1
+        pinned !== null && Math.abs(previousTop - pinned.top) <= 1
           ? layout.pages.findIndex((page) => page.id === pinned?.pageId)
           : -1;
       let top: number;
@@ -272,7 +274,7 @@ export function createViewportController(ports: ViewportPorts): ViewportControll
         pin = layout.pages[pinnedIndex]!.id;
       } else {
         // A relayout nobody anchored keeps the viewport centre.
-        top = remapScrollTop(previous, layout, scroller.scrollTop, scroller.clientHeight);
+        top = remapScrollTop(previous, layout, previousTop, scroller.clientHeight);
       }
       scroller.scrollTop = top;
       // Read back: the scroller clamps a landing past the document's end.

@@ -130,6 +130,47 @@ describe("PDF page column", () => {
     );
   });
 
+  // Chrome clamps the scroll position as soon as a shorter column is
+  // measured, even before layout effects run. The test DOM has no layout.
+  function clampAtDocumentEnd(scroller: HTMLElement) {
+    const column = scroller.firstElementChild;
+    if (!(column instanceof HTMLElement)) throw new Error("Missing page column");
+    let top = scroller.scrollTop;
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 600 },
+      scrollTop: {
+        get() {
+          top = Math.min(top, parseFloat(column.style.height) - 600);
+          return top;
+        },
+        set(value: number) {
+          top = value;
+        },
+      },
+    });
+  }
+
+  test("zooming out near the end keeps the same line even before a scroll event", () => {
+    const { store, scroller } = mountColumn(4);
+    clampAtDocumentEnd(scroller);
+    act(() => store.getState().setScale(2));
+    // Centre the view 350 pt down page 5. At 2x, page slots are 1,639 px
+    // tall. The 41 px of top margin and label do not scale with the PDF.
+    scroller.scrollTop = 4 * 1639 + 41 + 700 - 300;
+    act(() => store.getState().setScale(1));
+    expect(scroller.scrollTop).toBe(4 * 847 + 41 + 350 - 300);
+    act(() => store.getState().setScale(2));
+    expect(scroller.scrollTop).toBe(4 * 1639 + 41 + 700 - 300);
+  });
+
+  test("a smaller fit still pins the restored page until the reader moves", () => {
+    const { store, scroller } = mountColumn(4);
+    clampAtDocumentEnd(scroller);
+    act(() => store.getState().setScale(2));
+    act(() => store.getState().setScale(1));
+    expect(scroller.scrollTop).toBe(4 * 847);
+  });
+
   // The defect: a zoom commit re-keyed the virtual list, so every page node
   // was destroyed and recreated over the following frames — an empty column,
   // pages popping in, highlights vanishing and reappearing: the flash on

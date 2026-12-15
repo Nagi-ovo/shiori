@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { VirtuosoMockContext } from "react-virtuoso";
 import i18n from "../../i18n";
 import type { Overlay, PageModel } from "../../pdf/model/types";
+import { fakePdfDocument } from "../../test/fakePdfEngine";
 import {
   createPdfEditorStore,
   EditorStoreContext,
@@ -28,7 +29,9 @@ import { useCanvasKeyboard } from "./useCanvasKeyboard";
 //   with no undo step while redo keeps the state from before it;
 // - an arrow on a selection that cannot move (locked, or a contentText edit
 //   pinned to its glyphs) records an undo step, clears redo and swallows
-//   the key, so the page does not scroll either.
+//   the key, so the page does not scroll either;
+// - the body or skip-link destination has focus and the browser cannot
+//   scroll the PDF, or both the canvas and a focused pane take a scroll key.
 
 const page: PageModel = { id: "p1", sourceIndex: -1, blank: true, rotation: 0, widthPt: 612, heightPt: 792 };
 const rect: Overlay = {
@@ -49,6 +52,7 @@ function mount(overlays: Overlay[] = [rect]) {
     selectedIds: overlays.map((o) => o.id),
   });
   const spacePan: boolean[] = [];
+  const scrollerRef: { current: HTMLElement | null } = { current: null };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <EditorStoreContext.Provider value={store}>{children}</EditorStoreContext.Provider>
   );
@@ -56,13 +60,34 @@ function mount(overlays: Overlay[] = [rect]) {
     () =>
       useCanvasKeyboard({
         editorStore: store,
+        scrollerRef,
         setSpacePan: (on) => spacePan.push(on),
         setPanning: () => undefined,
         panRef: { current: null },
       }),
     { wrapper },
   );
-  return { store, spacePan };
+  return { store, spacePan, scrollerRef };
+}
+
+function readingSurface(overlays: Overlay[] = []) {
+  const { store, scrollerRef } = mount(overlays);
+  const column = attach(document.createElement("div"));
+  column.dataset.shioriDocumentColumn = "";
+  const toolbar = column.appendChild(document.createElement("div"));
+  toolbar.dataset.shioriToolbarFlow = "";
+  const zoom = toolbar.appendChild(document.createElement("button"));
+  const main = column.appendChild(document.createElement("main"));
+  const scroller = main.appendChild(document.createElement("div"));
+  // Layout dimensions are unavailable in the test DOM.
+  Object.defineProperties(scroller, {
+    clientWidth: { value: 900 },
+    clientHeight: { value: 600 },
+    scrollHeight: { value: 4000 },
+    scrollWidth: { value: 1200 },
+  });
+  scrollerRef.current = scroller;
+  return { store, scroller, main, zoom };
 }
 
 function keydown(target: EventTarget, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
@@ -78,8 +103,11 @@ function attach<T extends HTMLElement>(element: T): T {
   return element;
 }
 
-const rectOf = (store: PdfEditorStoreApi) =>
-  (store.getState().model.overlays.find((o) => o.id === rect.id) as Extract<Overlay, { rect: unknown }>).rect;
+function rectOf(store: PdfEditorStoreApi) {
+  const overlay = store.getState().model.overlays.find((o) => o.id === rect.id);
+  if (!overlay || !("rect" in overlay) || !overlay.rect) throw new Error("Missing annotation rectangle");
+  return overlay.rect;
+}
 
 beforeAll(async () => {
   await i18n.changeLanguage("en");
@@ -92,6 +120,82 @@ afterEach(() => {
 });
 
 describe("canvas keyboard", () => {
+  test("reading keys reach the PDF from open and Skip to document, retaining overlap", () => {
+    const { main, scroller } = readingSurface();
+    expect(keydown(document.body, "PageDown").defaultPrevented).toBe(true);
+    expect(scroller.scrollTop).toBe(525);
+    keydown(document.body, "PageDown", { repeat: true });
+    expect(scroller.scrollTop).toBe(1050);
+    keydown(main, "PageUp");
+    expect(scroller.scrollTop).toBe(525);
+    keydown(main, "End");
+    expect(scroller.scrollTop).toBe(3400);
+    keydown(main, "ArrowUp");
+    expect(scroller.scrollTop).toBe(3360);
+    keydown(main, "ArrowRight");
+    expect(scroller.scrollLeft).toBe(40);
+    keydown(document.body, "Home");
+    expect(scroller.scrollTop).toBe(0);
+    expect(scroller.scrollLeft).toBe(40);
+  });
+
+  test("a click on Zoom allows reading while keyboard focus and other panes own their keys", () => {
+    const { scroller, zoom } = readingSurface();
+    const sidePane = attach(document.createElement("div"));
+    const link = scroller.appendChild(document.createElement("a"));
+    const input = attach(document.createElement("input"));
+    for (const target of [zoom, sidePane, scroller, link, input]) {
+      expect(keydown(target, "PageDown").defaultPrevented).toBe(false);
+    }
+    expect(scroller.scrollTop).toBe(0);
+    act(() => {
+      zoom.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      zoom.focus();
+    });
+    keydown(zoom, "PageDown");
+    expect(scroller.scrollTop).toBe(525);
+    expect(document.activeElement).toBe(zoom);
+  });
+
+  test("navigation leaves shortcuts, composition, pan, modal and claimed keys alone", () => {
+    const { scroller } = readingSurface();
+    for (const init of [
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { shiftKey: true },
+      { isComposing: true },
+    ]) {
+      expect(keydown(document.body, "End", init).defaultPrevented).toBe(false);
+    }
+    document.body.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+    keydown(document.body, "End");
+    keydown(document.body, " ", { code: "Space" });
+    keydown(document.body, "PageDown");
+    fireEvent.keyUp(document.body, { code: "Space" });
+    const modal = attach(document.createElement("div"));
+    modal.setAttribute("aria-modal", "true");
+    keydown(document.body, "End");
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  test("arrows move an annotation first and scroll when it is locked", () => {
+    const { store, scroller } = readingSurface([rect]);
+    keydown(document.body, "ArrowRight");
+    expect(rectOf(store).x).toBe(rect.rect.x + 1);
+    expect(scroller.scrollLeft).toBe(0);
+    act(() => store.getState().undo());
+    act(() => {
+      store.setState({
+        model: { pages: [page], overlays: [{ ...rect, locked: true }] },
+        selectedIds: [rect.id],
+      });
+    });
+    keydown(document.body, "ArrowDown");
+    expect(scroller.scrollTop).toBe(40);
+    expect(store.getState().redoStack).toHaveLength(1);
+  });
+
   test("a key a focused widget already handled does not also nudge the selection", () => {
     const { store } = mount();
     const rail = attach(document.createElement("div"));
@@ -111,7 +215,7 @@ describe("canvas keyboard", () => {
     const view = render(
       <EditorStoreContext.Provider value={store}>
         <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 260 }}>
-          <Thumbnails doc={null} onInsertPdfPages={() => undefined} embedded />
+          <Thumbnails doc={fakePdfDocument()} onInsertPdfPages={() => undefined} embedded />
         </VirtuosoMockContext.Provider>
       </EditorStoreContext.Provider>,
     );
@@ -159,6 +263,7 @@ describe("canvas keyboard", () => {
       bold: false,
       align: "left",
       fontFamily: "sans",
+      backgroundColor: "#ffffff",
     };
     for (const pinned of [{ ...rect, locked: true }, contentText]) {
       cleanup();

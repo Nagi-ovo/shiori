@@ -7,7 +7,7 @@ import { compositePdfPaperColor } from '../../design/pdfPaperTone';
 import { MAX_CANVAS_PIXELS } from '../../pdf/openPolicy';
 import type { AcceptanceVerdict } from '../../pdf/export/acceptance';
 import type { ContentTextOutcome } from '../../pdf/export/contentText/outcomes';
-import { contentTextPreviewKey, prepareContentTextPreview, type ContentTextPreviewOptions, type PageContentEdit } from './contentTextPreview';
+import { CONTENT_TEXT_PREVIEW_DELAY_MS, contentTextPreviewKey, prepareContentTextPreview, type ContentTextPreviewOptions, type PageContentEdit } from './contentTextPreview';
 import { ContentTextPreviewContext, contentTextExclusion, emptyContentTextPreview, type ContentTextPreviewState } from './contentTextPreviewContext';
 
 type PreviewRequest=ReturnType<typeof prepareContentTextPreview>;
@@ -119,7 +119,6 @@ export function ContentTextPreviewSurface({bytes,sourceDoc,page,overlays,scale,e
  </ContentTextPreviewContext>;
 }
 
-const LIVE_OUTCOME_DELAY_MS=220;
 type LiveResult={outcome:ContentTextOutcome;acceptance?:AcceptanceVerdict};
 type LiveDraft={
   preview:PreviewRequest;
@@ -152,7 +151,7 @@ function useLivePreview(editing:string|null,preview:PreviewRequest|null) {
         }),
         ()=>finish({outcome:unavailable}),
       );
-    },LIVE_OUTCOME_DELAY_MS);
+    },CONTENT_TEXT_PREVIEW_DELAY_MS);
     return()=>{cancelled=true;clearTimeout(timer);};
   },[draft]);
   return current?.result;

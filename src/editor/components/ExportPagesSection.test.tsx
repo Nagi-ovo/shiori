@@ -17,15 +17,18 @@ describe("ExportPagesSection", () => {
   test("the custom range field is named for what it holds", () => {
     const view = render(
       <ExportPagesSection
-        range="range"
+        selection={{
+          kind: "range",
+          value: "1-4, 7",
+          result: { kind: "valid", numbers: [1, 2, 3, 4, 7] },
+        }}
         onRangeChange={() => undefined}
-        customRange="1-4, 7"
         onCustomRangeChange={() => undefined}
         pageCount={10}
         currentPage={1}
       />,
     );
     const field = view.getByRole("textbox", { name: i18n.t("export.range.custom") });
-    expect((field as HTMLInputElement).value).toBe("1-4, 7");
+    expect(field instanceof HTMLInputElement && field.value).toBe("1-4, 7");
   });
 });

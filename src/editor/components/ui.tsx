@@ -694,20 +694,18 @@ export function Switch({
   );
 }
 
-// Hides a control visually while keeping it focusable and in the accessibility
-// tree — the distinction `display: none` and `visibility: hidden` both lose.
-// (ToastHost and ExternalTerminalLauncher each grew their own copy of this
-// shape; folding the three together is a refactor for its own change.)
-const VISUALLY_HIDDEN_INPUT: CSSProperties = {
+// Native focus scrolling uses the input's bounds. Give it the whole
+// label, including the hint, and let the label handle pointer activation.
+// A detached one-pixel input could scroll the outer dialog past its title.
+const RADIO_INPUT: CSSProperties = {
   position: "absolute",
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  margin: 0,
+  opacity: 0,
+  pointerEvents: "none",
+  scrollMarginBlock: 4,
 };
 
 // ────── Radio (vertical list)
@@ -750,11 +748,9 @@ export function Radio<V extends string>({
         return (
           <label
             key={o.v}
-            // The clipped input is what actually takes focus, so the row
-            // borrows its ring (see .shioriRadioRow in app.css) — otherwise
-            // keyboard focus would be completely invisible here.
             className="shioriRadioRow"
             style={{
+              position: "relative",
               display: "grid",
               gridTemplateColumns: "17px minmax(0, 1fr)",
               alignItems: "start",
@@ -823,14 +819,7 @@ export function Radio<V extends string>({
               name={groupName}
               checked={a}
               onChange={() => onChange(o.v)}
-              // `display: none` did not merely hide the control, it removed it
-              // from the tab order AND the accessibility tree — so the visible
-              // dot above was the only thing left, and it is a decorative
-              // <span>. Every Radio group in the app was keyboard-unreachable:
-              // in Export, that meant page range, annotations and quality
-              // could never be changed without a mouse. Clip it instead, which
-              // hides it visually while leaving a real, focusable radio.
-              style={VISUALLY_HIDDEN_INPUT}
+              style={RADIO_INPUT}
             />
           </label>
         );
