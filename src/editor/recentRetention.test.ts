@@ -87,4 +87,37 @@ describe("local work in recent history", () => {
     expect(getRecent().slice(8).map(recentEntryKey)).toEqual(["file"]);
     expect(recentCacheIds()?.has("unsure")).toBe(true);
   });
+
+  test("removing a shortcut cannot discard a later working copy under the same key", () => {
+    for (const identity of [{ path: "/papers/notes.md" }, { webFileHandleId: "picked" }]) {
+      localStorage.removeItem(key);
+      const file = {
+        ...identity, name: "notes.md", size: 80, pages: 0, cacheId: "old", hash: "read",
+      };
+      recordRecent(file);
+      const old = getRecent()[0];
+      if (!old) throw new Error("Missing recent document");
+      recordRecent({ ...file, textDirty: true, cacheId: "next", hash: "edit" });
+      forgetRecent(old);
+      expect(getRecent().map((row) => row.cacheId)).toEqual(["next"]);
+    }
+  });
+
+  test("declining a stale removal also protects a new revision of the same cache", () => {
+    recordMergedPdfRecent(merge);
+    const old = getRecent()[0];
+    if (!old) throw new Error("Missing merged document");
+    recordMergedPdfRecent({ ...merge, hash: "new-merge", pages: 18 });
+    forgetRecent(old);
+    expect(getRecent()[0]?.hash).toBe("new-merge");
+  });
+
+  test("a late cover update does not cancel an intentional removal", () => {
+    recordMergedPdfRecent(merge);
+    const before = getRecent()[0];
+    if (!before) throw new Error("Missing merged document");
+    attachRecentThumb(merge.cacheId, jpeg);
+    forgetRecent(before);
+    expect(getRecent()).toEqual([]);
+  });
 });

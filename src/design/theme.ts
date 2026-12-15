@@ -47,6 +47,7 @@ export type ThemePalette = {
   noteShadow: string;
   rect: string;
   rectGhost: string;
+  dangerText: string;
   accent: string;
   accentText: string;
   onAccent: string;
@@ -66,6 +67,7 @@ type ThemeFoundation = Omit<
   | "accentSoft"
   | "accentGhost"
   | "rectGhost"
+  | "dangerText"
 >;
 
 type ThemeAccentTokens = Pick<
@@ -249,6 +251,13 @@ function createPalette(
 ): ThemePalette {
   return {
     ...foundation,
+    // An annotation red can be too bright for small destructive controls.
+    dangerText: resolveReadableColorForBackgrounds(
+      foundation.rect,
+      [foundation.paper, foundation.cream, foundation.surface, foundation.tint],
+      contrastingTextColor(foundation.paper, "#ffffff", "#000000"),
+      4.6,
+    ).color,
     rectGhost: hexToRgba(
       foundation.rect,
       relativeLuminance(foundation.paper) < 0.18 ? 0.14 : 0.09,

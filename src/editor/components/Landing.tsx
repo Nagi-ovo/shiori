@@ -8,19 +8,15 @@ import {
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
-import { IconBtn, MiniIconBtn } from "./ui";
+import { IconBtn } from "./ui";
 import { Ic } from "./icons";
 import { ShioriTile } from "../../brand/Mark";
 import { InkDripStage } from "../../brand/InkDripStage";
 import type { RecentEntry } from "../recentDocs";
 import { useRecentDocuments } from "../hooks/useRecentDocuments";
 import { randomQuoteForLanguage } from "../quotes";
-import { useNow } from "../hooks/useNow";
-import {
-  formatBytes,
-  formatRelative,
-  relativeLabelsFor,
-} from "../../shared/format";
+import { RecentDocuments } from "./RecentDocuments";
+import { formatBytes } from "../../shared/format";
 import { CAPABILITIES, openExternalUrl } from "../../platform";
 import { WINDOW_CAPTION_HEIGHT } from "../../platform/windowCaption";
 import { MAX_PDF_BYTES, MAX_PDF_PAGES } from "../../pdf/openPolicy";
@@ -39,8 +35,6 @@ type Props = {
   onOpenChangelog: () => void;
 };
 
-type TooltipPoint = { x: number; y: number };
-
 export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
@@ -52,7 +46,8 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
   // fading the whole Landing out first hides the repaint transition.
   const [langSwapping, setLangSwapping] = useState(false);
   const setShowShortcuts = useAppStore((s) => s.setShowShortcuts);
-  const { rows: recent, showPickerHint } = useRecentDocuments(onReopen);
+  const recent = useRecentDocuments(onReopen);
+  const openZone = useRef<HTMLDivElement>(null);
 
   const switchLanguage = (lng: SupportedLanguage) => {
     if (langSwapping) return;
@@ -66,8 +61,6 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
       window.setTimeout(() => setLangSwapping(false), 140);
     }, 140);
   };
-  const now = useNow(60_000);
-  const relativeLabels = relativeLabelsFor(i18n.resolvedLanguage ?? i18n.language);
   const quoteLanguage = i18n.resolvedLanguage ?? i18n.language;
   const landingQuote = useMemo(
     () => randomQuoteForLanguage(quoteLanguage),
@@ -83,9 +76,10 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      if (document.querySelector("[data-shiori-modal-open]")) return;
+      const target = e.target;
       const inInput =
-        target &&
+        target instanceof HTMLElement &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
@@ -118,12 +112,13 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
       }}
       onDragOver={(e) => {
         e.preventDefault();
-        setDragging(true);
+        if (!recent.review) setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
+        if (recent.review) return;
         // This is the handler that actually runs when files are dropped on the
         // home screen, so it has to accept a multi-file drop like the others.
         // Serially: opening claims a generation and the newest claim wins, so
@@ -272,6 +267,7 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
             </span>
           </h1>
           <div
+            ref={openZone}
             data-landing-open-zone
             onClick={openPicker}
             style={{
@@ -347,11 +343,11 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
             </div>
             <IconBtn tone="primary">{t("landing.openFile")}</IconBtn>
           </div>
-          {recent[0] ? (
+          {recent.rows[0] ? (
             <div style={{ marginTop: 12 }}>
               <IconBtn
                 tone="outline"
-                onClick={recent[0].open}
+                onClick={recent.rows[0].open}
               >
                 {t("landing.continueLast")}
               </IconBtn>
@@ -434,52 +430,10 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
           flexDirection: "column",
         }}
       >
-        <div data-landing-recent-list>
-          <h2
-            id="landing-recent-heading"
-            style={{
-              font: `500 11px/1 ${T.mono}`,
-              color: T.dim,
-              letterSpacing: ".08em",
-              textTransform: "uppercase",
-              margin: "0 0 20px",
-            }}
-          >
-            {t("landing.recentHeader")}
-          </h2>
-          {recent.length === 0 ? (
-            <div
-              style={{
-                font: `15px/1.55 ${T.sans}`,
-                color: T.dim,
-                padding: "18px 0",
-                borderTop: `1px solid ${T.rule}`,
-                borderBottom: `1px solid ${T.rule}`,
-              }}
-            >
-              {t(
-                showPickerHint
-                  ? "landing.recentUnsupported"
-                  : "landing.recentEmpty",
-              )}
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              {recent.map((row, i) => (
-                <RecentRow
-                  key={row.key}
-                  entry={row.entry}
-                  first={i === 0}
-                  now={now}
-                  labels={relativeLabels}
-                  needsAccess={row.needsAccess}
-                  onClick={row.open}
-                  onForget={row.remove}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        <RecentDocuments
+          documents={recent}
+          focusOpenFile={() => openZone.current?.querySelector("button")?.focus()}
+        />
 
         {/* Quote and utility controls are one normal-flow metadata block.
             `marginTop:auto` keeps it at the bottom when the recent list is
@@ -934,385 +888,4 @@ function ThemeToggle({ touchSized }: { touchSized: boolean }) {
       )}
     </button>
   );
-}
-
-// Recent-document thumbnail. 60×78 mini page with a title bar, a
-// few content lines, one highlight band. Just enough signal to read
-// as a preview; not a real PDF render. Once real thumbnail capture
-// lands (offscreen render → IndexedDB), this becomes the
-// fallback for documents without a captured thumbnail.
-function RecentThumb() {
-  return (
-    <div
-      style={{
-        width: 76,
-        height: 98,
-        background: `linear-gradient(180deg, ${T.surface} 0%, ${T.cream} 100%)`,
-        border: `1px solid ${T.ruleSoft}`,
-        borderRadius: 4,
-        padding: "8px 9px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 2.5,
-        overflow: "hidden",
-        flex: "0 0 auto",
-        boxShadow: "0 1px 2px rgba(10,14,24,0.04)",
-      }}
-    >
-      <div
-        style={{
-          height: 3.5,
-          width: "65%",
-          background: T.ink2,
-          borderRadius: 1,
-          marginBottom: 4,
-        }}
-      />
-      {[92, 80, 86, 72].map((w, i) => (
-        <div
-          key={`a${i}`}
-          style={{
-            height: 1.6,
-            width: `${w}%`,
-            background: T.soft,
-            borderRadius: 1,
-          }}
-        />
-      ))}
-      <div
-        style={{
-          height: 3.5,
-          width: "55%",
-          background: T.highlightSoft,
-          borderRadius: 1,
-        }}
-      />
-      {[68, 76, 60].map((w, i) => (
-        <div
-          key={`b${i}`}
-          style={{
-            height: 1.6,
-            width: `${w}%`,
-            background: T.soft,
-            borderRadius: 1,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-// Recents thumbnail stand-in for text documents, which have no page render.
-// HTML renders its stored markup in a scaled, sandboxed, remote-blocked
-// iframe so the thumbnail looks like the rendered page; Markdown shows a tiny
-// Finder-style text excerpt. Both carry a small kind tag, and fall back to
-// just the tag when nothing was stored (older entries).
-function KindThumb({
-  kind,
-  preview,
-  htmlPreview,
-}: {
-  kind: "markdown" | "html";
-  preview?: string;
-  htmlPreview?: string;
-}) {
-  return (
-    <div
-      style={{
-        width: 76,
-        height: 98,
-        background:
-          kind === "html" && htmlPreview
-            ? "#fff"
-            : `linear-gradient(180deg, ${T.surface} 0%, ${T.cream} 100%)`,
-        border: `1px solid ${T.ruleSoft}`,
-        borderRadius: 4,
-        flex: "0 0 auto",
-        boxShadow: "0 1px 2px rgba(10,14,24,0.04)",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      {kind === "html" && htmlPreview ? (
-        <iframe
-          aria-hidden
-          title=""
-          tabIndex={-1}
-          scrolling="no"
-          // sandbox="" = no scripts, no same-origin; the embedded CSP blocks
-          // every remote load so the preview is static and private.
-          sandbox=""
-          srcDoc={`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline' data:; font-src data:;"><base target="_blank">${htmlPreview}`}
-          style={{
-            width: 600,
-            height: 774,
-            border: 0,
-            transform: "scale(0.1267)",
-            transformOrigin: "top left",
-            pointerEvents: "none",
-            background: "#fff",
-          }}
-        />
-      ) : preview ? (
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            inset: 0,
-            padding: "7px 7px 14px",
-            font: `5px/1.65 ${T.mono}`,
-            color: T.ink2,
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word",
-            overflow: "hidden",
-          }}
-        >
-          {preview}
-        </div>
-      ) : null}
-      <span
-        style={{
-          position: "absolute",
-          bottom: 4,
-          right: 4,
-          font: `700 7px/1 ${T.mono}`,
-          color: T.dim,
-          background: T.surface,
-          border: `1px solid ${T.ruleSoft}`,
-          borderRadius: 2,
-          padding: "1px 3px",
-          letterSpacing: ".06em",
-        }}
-      >
-        {kind === "markdown" ? "MD" : "HTML"}
-      </span>
-    </div>
-  );
-}
-
-// PDFs only — the extension is redundant and makes long names fight
-// for column width. Strip a trailing `.pdf` (case-insensitive) before
-// rendering; RecentRow provides a full-name hover tooltip for disambiguation.
-function FilenameLine({ name }: { name: string }) {
-  const display = name.replace(/\.pdf$/i, "");
-  return (
-    <div
-      style={{
-        font: `500 15.5px/1.3 ${T.sans}`,
-        color: T.ink,
-        letterSpacing: "-.005em",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-      }}
-    >
-      {display}
-    </div>
-  );
-}
-
-function RecentRow({
-  entry,
-  first,
-  now,
-  labels,
-  needsAccess,
-  onClick,
-  onForget,
-}: {
-  entry: RecentEntry;
-  first: boolean;
-  now: number;
-  labels: import("../../shared/format").RelativeLabels;
-  needsAccess: boolean;
-  onClick: () => void;
-  onForget: () => void;
-}) {
-  const { t } = useTranslation();
-  const [hover, setHover] = useState(false);
-  const [tooltipAt, setTooltipAt] = useState<TooltipPoint | null>(null);
-  const tooltipPosition = tooltipAt ? placeTooltip(tooltipAt) : null;
-  // Rules live on the outer shell, the hover wash lives on an inset
-  // inner block with rounded corners. Without the split, hover draws a
-  // rectangle edge-to-edge with the rules and reads as a hard chopped
-  // slab instead of a soft highlight.
-  return (
-    <div
-      style={{
-        borderTop: first ? `1px solid ${T.rule}` : "none",
-        borderBottom: `1px solid ${T.rule}`,
-        padding: "4px 0",
-      }}
-    >
-      <div
-        onMouseEnter={(e) => {
-          setHover(true);
-          setTooltipAt({ x: e.clientX, y: e.clientY });
-        }}
-        onMouseMove={(e) => setTooltipAt({ x: e.clientX, y: e.clientY })}
-        onMouseLeave={() => {
-          setHover(false);
-          setTooltipAt(null);
-        }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 14,
-          padding: "8px 10px",
-          margin: "0 -10px",
-          borderRadius: 8,
-          cursor: "pointer",
-          background: hover ? T.hoverTint : "transparent",
-          transition: "background .12s",
-        }}
-      >
-        <button
-          type="button"
-          onClick={onClick}
-          aria-label={entry.name}
-          style={{
-            appearance: "none",
-            border: "none",
-            padding: 0,
-            margin: 0,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            flex: 1,
-            minWidth: 0,
-            textAlign: "left",
-          }}
-        >
-          {tooltipPosition ? (
-            <div
-              style={{
-                position: "fixed",
-                left: tooltipPosition.left,
-                top: tooltipPosition.top,
-                maxWidth: tooltipPosition.maxWidth,
-                zIndex: 100,
-                padding: "7px 9px",
-                borderRadius: 4,
-                background: T.ink,
-                color: T.paper,
-                boxShadow: "0 10px 24px rgba(20,16,10,0.18)",
-                font: `500 12.5px/1.35 ${T.sans}`,
-                overflowWrap: "anywhere",
-                pointerEvents: "none",
-                boxSizing: "border-box",
-              }}
-            >
-              {entry.name}
-            </div>
-          ) : null}
-          {entry.thumb ? (
-            <img
-              src={entry.thumb}
-              alt=""
-              loading="lazy"
-              draggable={false}
-              style={{
-                width: 76,
-                height: 98,
-                objectFit: "cover",
-                objectPosition: "top",
-                border: `1px solid ${T.ruleSoft}`,
-                borderRadius: 4,
-                background: T.surface,
-                flex: "0 0 auto",
-                boxShadow: "0 1px 2px rgba(10,14,24,0.04)",
-                userSelect: "none",
-              }}
-            />
-          ) : entry.kind === "markdown" || entry.kind === "html" ? (
-            <KindThumb
-              kind={entry.kind}
-              preview={entry.textPreview}
-              htmlPreview={entry.htmlPreview}
-            />
-          ) : (
-            <RecentThumb />
-          )}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <FilenameLine name={entry.name} />
-            <div
-              style={{
-                font: `12.5px/1.4 ${T.mono}`,
-                color: T.dim,
-                letterSpacing: ".02em",
-                marginTop: 5,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <span>
-                {entry.kind === "markdown"
-                  ? "Markdown"
-                  : entry.kind === "html"
-                    ? "HTML"
-                    : t("landing.recentPages", { count: entry.pages })}{" "}
-                · {formatBytes(entry.size)}
-              </span>
-              {needsAccess ? (
-                <span
-                  title={t("landing.recentNeedsAccessHint")}
-                  style={{
-                    color: T.accentText,
-                    background: T.accentGhost,
-                    border: `1px solid ${T.accentSoft}`,
-                    borderRadius: 999,
-                    padding: "1px 6px",
-                    lineHeight: 1.3,
-                  }}
-                >
-                  {t("landing.recentNeedsAccess")}
-                </span>
-              ) : null}
-            </div>
-          </div>
-          <div
-            style={{
-              textAlign: "right",
-              font: `500 12px/1.4 ${T.mono}`,
-              color: T.dim,
-              letterSpacing: ".02em",
-              fontVariantNumeric: "tabular-nums",
-              flex: "0 0 auto",
-              // Fixed column so "刚刚" / "2 min ago" / "3 小时前" all
-              // right-align at the same x across every row — gives the
-              // list the grid feel it was missing.
-              width: 88,
-            }}
-          >
-            {formatRelative(entry.savedAt, now, labels)}
-          </div>
-        </button>
-        <MiniIconBtn
-          title={t("landing.forgetRecent")}
-          onClick={(e) => {
-            e.stopPropagation();
-            onForget();
-          }}
-        >
-          <Ic.x />
-        </MiniIconBtn>
-      </div>
-    </div>
-  );
-}
-
-function placeTooltip(point: TooltipPoint) {
-  const viewportWidth = typeof window === "undefined" ? 1024 : window.innerWidth;
-  const viewportHeight = typeof window === "undefined" ? 768 : window.innerHeight;
-  const maxWidth = Math.min(420, Math.max(220, viewportWidth - 32));
-  return {
-    left: Math.max(16, Math.min(point.x + 14, viewportWidth - maxWidth - 16)),
-    top: Math.max(16, Math.min(point.y + 16, viewportHeight - 96)),
-    maxWidth,
-  };
 }

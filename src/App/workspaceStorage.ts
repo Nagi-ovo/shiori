@@ -13,10 +13,10 @@ import {
   releaseWorkspaceSource,
   reserveWorkspaceSource,
   reservedWorkspaceSourceIds,
+  workspaceCacheIdsForTab,
   workspaceSourcesOfOtherWindows,
 } from "../storage/workspaceSourceReservations";
 import { metaFromRuntimeTab, workspaceStore } from "../workspace/appWorkspace";
-import { workspaceCacheIdsForTab } from "../workspace/tabSources";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
 
 /** Saves the workspace record now; false means it did not persist. */

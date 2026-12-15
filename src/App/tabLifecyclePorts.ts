@@ -10,6 +10,7 @@ import {
 } from "../editor/store/tabStoreRegistry";
 import { toast } from "../editor/toast";
 import { createSerialQueue } from "../shared/serialQueue";
+import { workspaceCacheIdsForTab } from "../storage/workspaceSourceReservations";
 import {
   setActiveHash,
   setActiveWorkspaceTabId,
@@ -30,7 +31,6 @@ import {
   goHome,
   type CloseTabOptions,
 } from "../workspace/tabLifecycle";
-import { workspaceCacheIdsForTab } from "../workspace/tabSources";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
 import { draftConflictChoice } from "./draftConflictChoice";
 import { planTabActivation } from "./tabActivation";

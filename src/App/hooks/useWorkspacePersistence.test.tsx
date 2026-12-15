@@ -21,9 +21,11 @@ const { createPdfEditorStore } = await import("../../editor/store/store");
 const { useWorkspacePersistence } = await import("./useWorkspacePersistence");
 const { createDraftProtection } = await import("../../storage/draftProtection");
 const { draftIdFor } = await import("../../storage/draftIdentity");
-const { WORKSPACE_SOURCE_KEY_PREFIX } = await import(
-  "../../storage/workspaceSourceReservations"
-);
+const {
+  WORKSPACE_SOURCE_KEY_PREFIX,
+  workspaceSourceUse,
+  workspaceSourcesOfOtherWindows,
+} = await import("../../storage/workspaceSourceReservations");
 
 /** Another browser window of the app, publishing the cache rows it holds. */
 function otherWindowSources(sessionId: string) {
@@ -211,6 +213,34 @@ describe("workspace persistence scheduling", () => {
       view.unmount();
       await __workspaceTest.reset();
     }
+  });
+
+  test("open web handles follow tab ownership independently of local edits", () => {
+    const original = {
+      ...baseTab,
+      source: { type: "webFileHandle", id: "file" },
+    } satisfies WorkspaceTabMeta;
+    const other = otherWindowSources("window-b");
+    // Other in-flight opens can hold cache reservations in the same session.
+    const view = render(<Harness tabs={[]} />);
+    const pending = new Set(other.otherWindowIds());
+    view.rerender(<Harness tabs={[original]} />);
+    expect(workspaceSourceUse({ webFileHandleId: "file" })).toBe("here");
+    expect(workspaceSourceUse({ cacheId: "file" })).toBe("unused");
+    // A second app sees the publication even before the reader edits a file.
+    const live = other.otherWindowIds().filter((id) => !pending.has(id));
+    view.rerender(<Harness tabs={[{ ...original, workingCopyCacheId: "edit" }]} />);
+    expect(workspaceSourceUse({ cacheId: "edit" })).toBe("here");
+    view.rerender(<Harness tabs={[]} />);
+    expect(workspaceSourceUse({ webFileHandleId: "file" })).toBe("unused");
+    const stop = other.protectOpenDrafts(() => live);
+    try {
+      expect(workspaceSourceUse({ webFileHandleId: "file" })).toBe("elsewhere");
+      expect(workspaceSourcesOfOtherWindows()).toEqual([]);
+    } finally {
+      stop();
+    }
+    expect(workspaceSourceUse({ webFileHandleId: "file" })).toBe("unused");
   });
 
   test("this window's still-opening and open cache rows are protected in other windows", async () => {

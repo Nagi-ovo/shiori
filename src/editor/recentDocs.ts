@@ -181,8 +181,12 @@ function readIndex(): StoredRow[] | undefined {
   // over a potentially intact list when the browser just denied the read.
   if (stored.kind === "unavailable") return undefined;
   if (stored.kind === "damaged") return [];
+  return parseIndex(stored.rows);
+}
+
+function parseIndex(input: Record<string, unknown>[]): StoredRow[] {
   const rows: StoredRow[] = [];
-  for (const row of stored.rows) {
+  for (const row of input) {
     const cacheId = identifier(row.cacheId);
     const name = identifier(row.name);
     const kind = name ? documentKind({ kind: row.kind, name }) : null;
@@ -220,7 +224,7 @@ function readIndex(): StoredRow[] | undefined {
 // History can rotate. Its references to local work also keep the
 // underlying bytes alive during workspace cleanup. An older text copy
 // attached to a file may predate the unsaved flag, just as on reopen.
-function hasLocalWork(entry: RecentEntry): boolean {
+export function hasLocalWork(entry: RecentEntry): boolean {
   if (!entry.cacheId) return false;
   if (entry.kind && isTextDocumentKind(entry.kind)) {
     return entry.textDirty ?? Boolean(entry.path || entry.webFileHandleId);
@@ -363,14 +367,14 @@ function changeRecent({
   update,
 }: {
   key: string;
-  update: (entry: RecentEntry) => RecentEntry | null;
+  update: (entry: RecentEntry) => RecentEntry;
 }): void {
   let changed = false;
-  const rows = (readIndex() ?? []).flatMap<StoredRow>((row) => {
-    if (row.kind !== "document" || recentEntryKey(row.data) !== key) return [row];
+  const rows = (readIndex() ?? []).map<StoredRow>((row) => {
+    if (row.kind !== "document" || recentEntryKey(row.data) !== key) return row;
     const data = update(row.data);
     if (data !== row.data) changed = true;
-    return data ? [{ kind: "document", data }] : [];
+    return { kind: "document", data };
   });
   if (changed) writeIndex(rows);
 }
@@ -399,6 +403,46 @@ export function attachRecentThumb(key: string, thumb: string): void {
   changeRecent({ key, update: (entry) => ({ ...entry, thumb }) });
 }
 
-export function forgetRecent(entry: RecentEntry): void {
-  changeRecent({ key: recentEntryKey(entry), update: () => null });
+// A Home row can outlive its source. Reopening the same bytes in another
+// window can refresh the visit time, page and preview without changing
+// what the reader agreed to open or remove.
+function sameRevision({ entry, current }: { entry: RecentEntry; current: RecentEntry }): boolean {
+  return entry.name === current.name && entry.kind === current.kind &&
+    entry.size === current.size && entry.path === current.path &&
+    entry.webFileHandleId === current.webFileHandleId && entry.cacheId === current.cacheId &&
+    entry.localPdf === current.localPdf && entry.textDirty === current.textDirty &&
+    entry.sourceHash === current.sourceHash && entry.hash === current.hash &&
+    (entry.hash !== undefined || entry.savedAt === current.savedAt);
+}
+
+type Located =
+  | { kind: "current"; rows: StoredRow[]; index: number }
+  | { kind: "changed" }
+  | { kind: "unavailable" };
+
+function locate(entry: RecentEntry): Located {
+  const stored = readRows();
+  if (stored.kind !== "ready") return { kind: "unavailable" };
+  const rows = parseIndex(stored.rows);
+  const key = recentEntryKey(entry);
+  const index = rows.findIndex((row) =>
+    row.kind === "document" && recentEntryKey(row.data) === key,
+  );
+  const row = rows[index];
+  if (row?.kind !== "document" || !sameRevision({ entry, current: row.data })) {
+    return { kind: "changed" };
+  }
+  return { kind: "current", rows, index };
+}
+
+export function recentStatus(entry: RecentEntry): Located["kind"] {
+  return locate(entry).kind;
+}
+
+export function forgetRecent(entry: RecentEntry): "removed" | "changed" | "unavailable" {
+  const located = locate(entry);
+  if (located.kind !== "current") return located.kind;
+  const { rows, index } = located;
+  rows.splice(index, 1);
+  return writeIndex(rows) ? "removed" : "unavailable";
 }

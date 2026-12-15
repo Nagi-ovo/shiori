@@ -6,15 +6,6 @@ import type { WorkspaceTabMeta } from "../storage/workspace";
 import type { WorkspaceRuntimeTab } from "./types";
 import type { WorkspaceStore } from "./workspaceStore";
 
-export function workspaceCacheIdsForTab(
-  tab: Pick<WorkspaceTabMeta, "source" | "workingCopyCacheId">,
-): string[] {
-  const ids = new Set<string>();
-  if (tab.source.type === "cache") ids.add(tab.source.id);
-  if (tab.workingCopyCacheId) ids.add(tab.workingCopyCacheId);
-  return Array.from(ids);
-}
-
 export function textReopenCacheId(
   tab: Pick<WorkspaceTabMeta, "source" | "workingCopyCacheId">,
 ): string | undefined {
