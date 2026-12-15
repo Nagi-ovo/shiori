@@ -1,4 +1,5 @@
 import type { SourceImageAddress } from "../export/sourceImages";
+import type { FormEdit } from "../forms/model";
 
 export type PdfPoint = { x: number; y: number };
 export type PdfRect = { x: number; y: number; w: number; h: number };
@@ -394,6 +395,8 @@ export type TextFlowChain = { id: string; frames: TextFlowFrame[]; allowCrossPag
 export type DocumentModel = {
   pages: PageModel[];
   overlays: Overlay[];
+  /** Changed source fields only. Empty text explicitly clears a prefill. */
+  formEdits?: readonly FormEdit[];
   /** Linked text frames. Optional so drafts written before chains stay valid. */
   flowChains?: TextFlowChain[];
 };

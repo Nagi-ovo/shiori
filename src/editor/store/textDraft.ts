@@ -44,5 +44,6 @@ export function modelsEqual(a: DocumentModel, b: DocumentModel): boolean {
       return false;
     }
   }
-  return JSON.stringify(a.flowChains ?? []) === JSON.stringify(b.flowChains ?? []);
+  return JSON.stringify(a.flowChains ?? []) === JSON.stringify(b.flowChains ?? []) &&
+    JSON.stringify(a.formEdits ?? []) === JSON.stringify(b.formEdits ?? []);
 }

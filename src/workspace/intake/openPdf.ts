@@ -282,6 +282,7 @@ async function runPdfOpen(
         fileSize: input.size,
         lastTouched: recovery.lastTouched,
         draftModelOverlays: recovery.overlays,
+        ...(recovery.formEdits ? { draftModelFormEdits: recovery.formEdits } : null),
         draftModelPages: recovery.pages,
         ...(recovery.flowChains ? { draftModelFlowChains: recovery.flowChains } : null),
         draftHistory: recovery.history,

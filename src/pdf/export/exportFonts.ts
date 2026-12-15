@@ -16,6 +16,7 @@ import type { ExportMode, ExportOptions } from "./exportPdf";
 import { hasCjkText, hasKana, hasNonAscii } from "./textScripts";
 import { pathTextLostChars, type PathTextFont } from "./vectorText";
 import { loadBundledFallbackFont } from "./contentStreamEdit/fallbackAssets";
+import { encodesText } from "./textWrap";
 
 export type FontSet = {
   helv: PDFFont;
@@ -45,6 +46,7 @@ export async function loadExportFonts(
   exportedOverlays: Overlay[],
   mode: ExportMode,
   options: ExportOptions,
+  fields: readonly string[] = [],
 ): Promise<FontSet> {
   const helv = await out.embedFont(StandardFonts.Helvetica);
   const helvBold = await out.embedFont(StandardFonts.HelveticaBold);
@@ -60,9 +62,11 @@ export async function loadExportFonts(
   const courierBoldOblique = await out.embedFont(StandardFonts.CourierBoldOblique);
   const zapf = await out.embedFont(StandardFonts.ZapfDingbats);
 
+  const fieldText = fields.map(value => value.replace(/\n/g, ""))
+    .filter(text => !encodesText(helv, text));
   const {
     unicodeFont, unicodeBoldFont, unicodePathFont, unicodeJpFont, unicodeJpBoldFont, unicodeJpPathFont,
-  } = await loadUnicodeFonts(exportedOverlays, mode, options);
+  } = await loadUnicodeFonts(exportedOverlays, mode, options, fieldText);
 
   return {
     helv,
@@ -88,7 +92,7 @@ export async function loadExportFonts(
 }
 
 /** The bundled CJK path faces the text of `exportedOverlays` needs. */
-async function loadUnicodeFonts(exportedOverlays: Overlay[], mode: ExportMode, options: ExportOptions) {
+async function loadUnicodeFonts(exportedOverlays: Overlay[], mode: ExportMode, options: ExportOptions, fieldText: string[] = []) {
   // Editable sticky notes carry text only in /Contents; flattened notes draw
   // their text into the page and need the same Unicode path as text overlays.
   const textOverlays = exportedOverlays.filter(
@@ -107,15 +111,15 @@ async function loadUnicodeFonts(exportedOverlays: Overlay[], mode: ExportMode, o
   // SC and JP are a fallback pair for CJK path text. Loading only the
   // script's primary face makes mixed kana/Han or rare Han silently fall back
   // to '?', even though the other bundled face contains the glyph.
-  const needsCjkFallbackPair = textOverlays.some((o) => hasCjkText(o.text));
-  const needsScPrimary = textOverlays.some(
+  const needsCjkFallbackPair = fieldText.some(hasCjkText) || textOverlays.some((o) => hasCjkText(o.text));
+  const needsScPrimary = fieldText.some(text => !hasKana(text)) || textOverlays.some(
     (o) =>
       ("fontFamily" in o && o.fontFamily === "notoSansSc") ||
       ((!("fontFamily" in o) || o.fontFamily !== "notoSansJp") &&
         hasNonAscii(o.text) &&
         !hasKana(o.text)),
   );
-  const needsJpPrimary = textOverlays.some(
+  const needsJpPrimary = fieldText.some(hasKana) || textOverlays.some(
     (o) =>
       ("fontFamily" in o && o.fontFamily === "notoSansJp") ||
       ((!("fontFamily" in o) || o.fontFamily !== "notoSansSc") &&

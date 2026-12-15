@@ -11,6 +11,7 @@ function cloneChains(chains: readonly TextFlowChain[]): TextFlowChain[] {
 export function cloneModel(m: DocumentModel): DocumentModel {
   return {
     pages: m.pages, // immutable; shared
+    ...(m.formEdits?.length ? { formEdits: m.formEdits } : null),
     overlays: m.overlays.map((o) => ({
       ...o,
       ...("rect" in o ? { rect: { ...o.rect } } : null),
@@ -38,9 +39,11 @@ export function cloneModel(m: DocumentModel): DocumentModel {
 /** A commit patch over the current model; keys the patch omits carry over. */
 export function mergeModel(prev: DocumentModel, next: Partial<DocumentModel>): DocumentModel {
   const flowChains = next.flowChains ?? prev.flowChains;
+  const formEdits = next.formEdits ?? prev.formEdits;
   return {
     pages: next.pages ?? prev.pages,
     overlays: next.overlays ?? prev.overlays,
+    ...(formEdits?.length ? { formEdits } : null),
     ...(flowChains ? { flowChains } : null),
   };
 }

@@ -181,13 +181,34 @@ describe("pasting an image binds its target before awaiting", () => {
       ],
     });
     renderHook(() => useAppShortcuts({ beginPageMerge: () => async () => false }));
-    const input = document.createElement("input");
-    document.body.appendChild(input);
-    const event = new Event("paste", { bubbles: true, cancelable: true });
-    Object.assign(event, { clipboardData: { items: [] } });
+    for (const tag of ["input", "textarea", "select"]) {
+      const field = document.createElement(tag);
+      document.body.appendChild(field);
+      try {
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.assign(event, { clipboardData: { items: [] } });
+        act(() => field.dispatchEvent(event));
+        expect(event.defaultPrevented, tag).toBe(false);
+      } finally {
+        field.remove();
+      }
+    }
+  });
 
-    act(() => input.dispatchEvent(event));
-
-    expect(event.defaultPrevented).toBe(false);
+  test("closing a choice menu with Escape leaves reader mode active", () => {
+    const previous = useEditorStore.getState().readerMode;
+    useEditorStore.setState({ readerMode: true });
+    renderHook(() => useAppShortcuts({ beginPageMerge: () => async () => false }));
+    const menu = document.createElement("select");
+    document.body.appendChild(menu);
+    try {
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      act(() => menu.dispatchEvent(escape));
+      expect(escape.defaultPrevented).toBe(false);
+      expect(useEditorStore.getState().readerMode).toBe(true);
+    } finally {
+      menu.remove();
+      useEditorStore.setState({ readerMode: previous });
+    }
   });
 });

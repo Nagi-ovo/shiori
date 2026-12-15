@@ -12,6 +12,7 @@ import { observeSourceGlyphs, type SourceGlyph } from "../model/sourceGlyphs";
 import type { DocumentModel, Overlay, PageModel, SourceImageEditOverlay } from "../model/types";
 import { isBlankPage } from "../model/types";
 import { pdfSignatureIssue } from "../signatures";
+import { prepareFields, writeFields } from "../forms/writeFields";
 import type { PdfEditKind } from "../security/permissions";
 import { rebuildForAcceptance } from "./rebuildAcceptance";
 import { readSourceAnnotationAnchors } from "./sourceAnnotationAnchors";
@@ -113,6 +114,7 @@ async function rebuildCandidate(
   beforeRebuild?: (edits: Set<PdfEditKind>) => void,
 ): Promise<SemanticCandidate> {
   const mode: ExportMode = options.mode ?? "annotations";
+  const edits = mode === "none" ? [] : model.formEdits ?? [];
   const quality: ExportQuality = options.quality ?? "original";
   const exportedPageIds = new Set(model.pages.map((page) => page.id));
   const exportedOverlays =
@@ -182,7 +184,7 @@ async function rebuildCandidate(
     pageCount: sourcePages.length,
     ...(images && { sourceImageOutcomes: images.outcomes() }),
   });
-  if (exportedOverlays.length === 0 && sourceStructureUnchanged) return originalResult();
+  if (!edits.length && !exportedOverlays.length && sourceStructureUnchanged) return originalResult();
   beforeRebuild?.(
     editsOf({
       mode,
@@ -195,7 +197,7 @@ async function rebuildCandidate(
         removedUnexportedPageDocumentFiles,
     }),
   );
-  if (source.isEncrypted) {
+  if (source.isEncrypted || (edits.length && options.sourceEncryption)) {
     throw new ExportEncryptedSourceError();
   }
   const signatureIssue = pdfSignatureIssue(source);
@@ -210,7 +212,11 @@ async function rebuildCandidate(
   const copiedPageRefMap = new Map<string, PDFRef>();
   const pageNodes: Parameters<typeof reattachLinkDestinations>[1] = [];
 
-  const fonts = await loadExportFonts(out, exportedOverlays.filter(o => !isSourceEdit(o)), mode, options);
+  const { changes, text } = prepareFields({ source, sourceIndices, edits });
+  const fonts = await loadExportFonts(out, exportedOverlays.filter(o => !isSourceEdit(o)), mode, options, text);
+  const removedKids = await writeFields({
+    source, changes, fonts, flatten: mode === "flatten", removedKids: removedAnnotationKids,
+  });
 
   const contentTextOutcomes: ContentTextOutcome[] = [];
   let totalLostChars = 0;
@@ -252,7 +258,7 @@ async function rebuildCandidate(
   };
   const settled = recordCopiedStructureObjects(source, out, sourceIndices, copiedPages,
     mode === "none" && removedSourceAnnotations,
-    () => prepareStructureNavigation(model.pages, placePage, retainedRefs, preserveNavigation), removedAnnotationKids);
+    () => prepareStructureNavigation(model.pages, placePage, retainedRefs, preserveNavigation), removedKids);
   semanticGate?.recordPages(sourceIndices, copiedPages);
   // Settle linked edits before the single-frame writers.
   const linkedFlows = applyLinkedFlows(model, writable, copiedPages, semanticGate?.checkFlow, textAnchors);
@@ -367,9 +373,9 @@ async function rebuildCandidate(
   const sourceImageOutcomes = images?.outcomes();
   const imageApplied = sourceImageOutcomes?.some(({ mode }) => mode === "applied");
   const semanticChanges = [...(proof?.rows ?? []), ...(images?.gate?.rows ?? [])];
-  const onlySourceEdits = exportedOverlays.every(isSourceEdit);
+  const onlySourceEdits = !edits.length && exportedOverlays.every(isSourceEdit);
   const canKeepSource = pagesUnchanged && !mustRemoveDocumentFiles && !removedPageDocumentFiles && onlySourceEdits;
-  const installed = imageApplied || fallback.drawn || contentTextOutcomes.some(({ mode }) => mode !== "unsupported");
+  const installed = edits.length > 0 || imageApplied || fallback.drawn || contentTextOutcomes.some(({ mode }) => mode !== "unsupported");
   const anchorRefused = contentTextOutcomes.some(o => o.reason === "annotation-anchor");
   const unchanged = !installed && onlySourceEdits && (
     (canKeepSource && semanticChanges.length > 0) ||

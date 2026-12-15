@@ -459,6 +459,11 @@
     "calloutLong": "批注",
     "textLong": "文字"
   },
+  "pdfForm": {
+    "unset": "请选择",
+    "unavailable": "请重新选择",
+    "blank": "留空"
+  },
   "inspector": {
     "selectionPrefix": "已选 · {{type}}",
     "labels": {
@@ -505,6 +510,7 @@
       "rect": "拖拽绘制 · 松开提交",
       "note": "点击放置 · 双击编辑",
       "callout": "选择文字或拖出区域，再写下批注",
+      "fillForm": "填写高亮的表单字段 · 按 Tab 键移到下一项 · 其他字段为只读",
       "select": "点击注释或页面图像进行编辑 · Shift 点击多选注释 · ⌘ 拖动复制注释"
     },
     "align": {
@@ -669,7 +675,7 @@
     "title": "导出 PDF",
     "sections": {
       "pages": "页面范围",
-      "annotations": "注释",
+      "annotations": "注释和表单",
       "quality": "文件大小"
     },
     "range": {
@@ -692,30 +698,32 @@
     },
     "annot": {
       "editable": "可编辑注释",
-      "editableHint": "高亮、便签、形状、画笔、文字都作为真正的 PDF 注释保留。可在外部 PDF 编辑器中重新打开编辑。",
+      "editableHint": "保留注释和表单字段，方便日后编辑。",
+      "editableTextHint": "保留注释和表单字段，方便日后编辑。在其他 PDF 应用中，文本框和批注的样式可能会变化。",
       "flatten": "展平到页面",
-      "flattenHint": "将注释烧入页面内容，不可再删除或编辑 — 适合签署、盖章等场景。",
+      "flattenHint": "将注释和改动过的表单字段合并到页面中，之后无法单独编辑。",
       "none": "仅原文档",
-      "noneHint": "只导出选中的页面，不包含任何注释。"
+      "noneHint": "移除所有注释和表单字段，包括已填写的内容。"
     },
     "quality": {
       "original": "原始",
       "originalHint": "{{size}} · 最大兼容",
       "standard": "标准",
-      "standardHint": "{{size}} · 保留矢量内容和可编辑注释",
+      "standardHint": "{{size}} · 保持文字和图形清晰",
       "compact": "小文件",
       "compactHint": "{{size}} · 保存更小的一份",
       "sizeOnSelect": "选择后计算大小",
       "sizeCalculating": "正在计算大小…",
       "sizeUnavailable": "无法计算大小",
-      "notice": "小文件模式可能把页面展平成图片。导出后文字可能无法选择、搜索或复制，链接/目录可能失效，注释也不能再编辑。需要保留这些能力请选标准。"
+      "notice": "“小文件”可能将页面转为图片，导致文字无法选择、搜索或复制，链接和书签失效，注释和表单字段无法编辑。如需保留编辑功能，请选择“可编辑注释”和“标准”。"
     },
     "footer": "保存在本地。数据不离开你的机器。",
     "cancel": "取消",
     "busy": "导出中…",
     "action": "导出 PDF",
     "emptyError": "没有可导出的页面 — 范围为空。",
-    "fontError": "导出字体加载失败，无法安全导出中文文字注释。",
+    "fontError": "导出字体加载失败，部分文字可能无法显示。请重试。",
+    "fieldError": "无法保存某个表单字段。请检查输入长度，并尝试移除不支持的字符。草稿内容已保留。",
     "integrityError": "导出的 PDF 未通过完整性校验，已取消保存。请重试。",
     "signedSourceError": "这个 PDF 已经过数字签名或认证。重建文件会使签名失效，因此 Shiori 已取消导出。",
     "encryptedSourceError": "Shiori 无法读取这个 PDF 的加密信息，因此无法把修改写入文件。你的标注仍然保留在这里。",
@@ -740,7 +748,6 @@
     },
     "clippedPrintConfirm_other": "有 {{count}} 个字符超出了所在框的边界，打印出来会被截掉。仍要打印吗？",
     "lostCharsPrintConfirm_other": "{{count}} 个字符无法编码，打印内容会用「?」替换。要继续打印吗？",
-    "cjkAnnotationsHint": "annotations 模式下中文字符会以矢量轮廓绘制，外部 PDF 编辑器打开时文字样式无法再编辑（但文本内容仍可恢复）。需要完整可编辑的文字样式请选 flatten。",
     "closedUnexported": "关闭时还有未导出的修改 — 已存为草稿；重新打开此文件即可继续，或导出生成可分享的 PDF。",
     "permissionError": "这个 PDF 的权限不允许{{edits}}。用所有者密码打开后即可导出这些修改。",
     "permissionEdits": {

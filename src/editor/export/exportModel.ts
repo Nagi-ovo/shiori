@@ -1,4 +1,14 @@
+import { hasNonAscii } from "../../pdf/export/textScripts";
 import type { ContentTextOverlay, DocumentModel, Overlay, PageModel } from "../../pdf/model/types";
+
+/** The writer keeps overlays from other pages in the model for linked
+ * edits. Only exported text boxes and callouts use FreeText appearances. */
+export function hasNonAsciiTextAnnotation({ pages, overlays }: DocumentModel): boolean {
+  const exported = new Set(pages.map(page => page.id));
+  return overlays.some(item =>
+    (item.type === "text" || item.type === "callout") && exported.has(item.pageId) && hasNonAscii(item.text),
+  );
+}
 
 /**
  * The model an export of `pages` writes. Linked text frames travel with it
@@ -24,5 +34,11 @@ export function exportModelForPages(model: DocumentModel, pages: PageModel[]): D
     delete unlinked.flowChainId;
     return unlinked;
   });
-  return { pages, overlays, ...(kept.length ? { flowChains: kept } : null) };
+  // Field values are shared across pages. Only the PDF writer knows which
+  // of their widgets belong to the exported page set.
+  return {
+    pages, overlays,
+    ...(kept.length ? { flowChains: kept } : null),
+    ...(model.formEdits?.length ? { formEdits: model.formEdits } : null),
+  };
 }

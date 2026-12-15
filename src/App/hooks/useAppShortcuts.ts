@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
+import { isEditableKeyboardTarget } from "../../editor/components/overlays/overlayPointer";
 import { toast } from "../../editor/toast";
 import { imageBytesToPdf } from "../../pdf/image/imagePdf";
 import {
@@ -17,16 +18,6 @@ type IncomingPdfAppender = () => (
   incomingBytes: Uint8Array,
   incomingName: string,
 ) => Promise<boolean>;
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return Boolean(
-    el &&
-      (el.tagName === "INPUT" ||
-        el.tagName === "TEXTAREA" ||
-        el.isContentEditable),
-  );
-}
 
 /**
  * Global keyboard and clipboard shortcuts: the
@@ -57,17 +48,11 @@ export function useAppShortcuts({
   // Reader-mode global hotkeys: Cmd/Ctrl + \ toggles, Esc exits when
   // active. Listens at the window level so the binding works whether
   // the keyboard focus is on the canvas, a thumbnail, or a toolbar
-  // button. Inputs / textareas / contenteditable still get to handle
+  // button. Form controls and editable content still get to handle
   // the key first (Esc inside the find panel, for example) — the
   // editable check is the same one the rest of the editor uses.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const editable =
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable);
       const mod = e.metaKey || e.ctrlKey;
       // ⌘S is checked BEFORE the editable guard, unlike every other binding
       // here: saving while the caret sits in the Markdown editor is the single
@@ -87,7 +72,7 @@ export function useAppShortcuts({
         }
         return;
       }
-      if (editable) return;
+      if (isEditableKeyboardTarget(e.target)) return;
       if (mod && e.key === "\\") {
         e.preventDefault();
         toggleReaderMode();
@@ -115,7 +100,7 @@ export function useAppShortcuts({
   useEffect(() => {
     if (!opened) return;
     const onPaste = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return;
+      if (isEditableKeyboardTarget(e.target)) return;
       if (e.defaultPrevented) return;
       const state = editorStore.getState();
       const { overlayClipboard } = useAppStore.getState();

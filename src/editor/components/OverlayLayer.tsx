@@ -63,6 +63,7 @@ import {
 } from "./overlays/overlayPointer";
 import { OverlayDom } from "./overlays/OverlayDom";
 import { DragPreviewLayer } from "./overlays/DragPreviewLayer";
+import { PdfFormLayer } from "./PdfFormLayer";
 import {
   isEditableTextOverlay,
   isTextMarkupOverlay,
@@ -1505,14 +1506,9 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
     };
   }, [drag.kind, tool]);
 
-  // `user-select: none` alone is not enough in WebKit / Tauri: a
-  // pointerdown that starts on this layer but drags onto the text
-  // layer (which lives below at z:1) can still engage native range
-  // selection and paint the page blue during drawing. Harden with an
-  // explicit selectstart guard — only leave it open in text-markup
-  // tools, where text selection is exactly the gesture we want. React
-  // doesn't ship a typed onSelectStart prop, so wire it through the
-  // native DOM event.
+  // WebKit can select page text under a drag despite user-select: none.
+  // Guard native selectstart except for form inputs, other editors and
+  // text-selection tools. React has no typed onSelectStart prop.
   useEffect(() => {
     const node = rootRef.current;
     if (!node) return;
@@ -1554,6 +1550,7 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
       }}
       onPointerLeave={() => setHoveredPdfLink(null)}
     >
+      {!isBlankPage(page) && <PdfFormLayer page={page} scale={scale} />}
       <svg
         width={displayW}
         height={displayH}

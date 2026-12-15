@@ -1,4 +1,5 @@
 import type { HistoryEntry } from "../../editor/store/store";
+import { isFormEdits } from "../../pdf/forms/model";
 import type { DocumentModel, Overlay, PageModel, TextFlowChain } from "../../pdf/model/types";
 
 function reconcileRecoveredPagesWithSource(
@@ -36,6 +37,7 @@ function reconcileRecoveredHistoryWithSource(
     return {
       pages: reconcileRecoveredPagesWithSource(snapshot.pages, freshPages),
       overlays: snapshot.overlays,
+      ...(snapshot.formEdits ? { formEdits: snapshot.formEdits } : null),
       ...(snapshot.flowChains ? { flowChains: snapshot.flowChains } : null),
     };
   });
@@ -45,6 +47,7 @@ export type DraftRecovery = {
   lastTouched: number;
   pages: PageModel[];
   overlays: DocumentModel["overlays"];
+  formEdits?: DocumentModel["formEdits"];
   /** Linked text frames of the recovered model; absent in older drafts. */
   flowChains?: TextFlowChain[];
   history: HistoryEntry[];
@@ -56,9 +59,15 @@ export type DraftRecovery = {
 export function restoredDraftModel(draft: {
   draftModelPages: PageModel[];
   draftModelOverlays: Overlay[];
+  draftModelFormEdits?: DocumentModel["formEdits"];
   draftModelFlowChains?: TextFlowChain[];
 }): DocumentModel {
-  return { pages: draft.draftModelPages, overlays: draft.draftModelOverlays, flowChains: draft.draftModelFlowChains ?? [] };
+  return {
+    pages: draft.draftModelPages,
+    overlays: draft.draftModelOverlays,
+    formEdits: draft.draftModelFormEdits ?? [],
+    flowChains: draft.draftModelFlowChains ?? [],
+  };
 }
 
 // Whether a log's writer last saw this very row. Logs from older builds name
@@ -114,6 +123,7 @@ export function chooseDraftRecovery(
         freshPages,
       ),
       overlays: operationLog.model.overlays,
+      ...(isFormEdits(operationLog.model.formEdits) ? { formEdits: operationLog.model.formEdits } : null),
       ...(operationLog.model.flowChains ? { flowChains: operationLog.model.flowChains } : null),
       history: reconcileRecoveredHistoryWithSource(
         draft ? [...draft.history, draft.model] : [],
@@ -127,6 +137,7 @@ export function chooseDraftRecovery(
     lastTouched: draft.lastTouched,
     pages: reconcileRecoveredPagesWithSource(draft.model.pages, freshPages),
     overlays: draft.model.overlays,
+    ...(isFormEdits(draft.model.formEdits) ? { formEdits: draft.model.formEdits } : null),
     ...(draft.model.flowChains ? { flowChains: draft.model.flowChains } : null),
     history: reconcileRecoveredHistoryWithSource(draft.history, freshPages),
     completedLiveOperationIds,
