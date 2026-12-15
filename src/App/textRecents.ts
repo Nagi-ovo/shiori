@@ -15,6 +15,8 @@ function recentEntryForDocumentTab(
   if (tab.kind === "pdf") return null;
   const textKind = isTextDocumentKind(tab.kind) ? tab.kind : null;
   if (textKind && tab.text == null) return null;
+  const backedCopy = textKind && tab.workingCopyCacheId &&
+    (tab.source.type === "path" || tab.source.type === "webFileHandle");
   return {
     name: tab.title,
     pages: 0,
@@ -25,6 +27,7 @@ function recentEntryForDocumentTab(
     webFileHandleId:
       tab.source.type === "webFileHandle" ? tab.source.id : undefined,
     cacheId: textReopenCacheId(tab),
+    ...(backedCopy ? { textDirty: tab.textDirty, sourceHash: tab.sourceHash } : {}),
     ...(textKind && tab.text != null
       ? recentPreviewFields(tab.text, textKind)
       : {}),

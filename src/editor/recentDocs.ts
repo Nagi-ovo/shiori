@@ -7,6 +7,7 @@
 
 import {
   detectDocumentKind,
+  isTextDocumentKind,
   sourceForPayload,
   type DocumentKind,
   type DocumentSource,
@@ -29,6 +30,10 @@ export type RecentEntry = {
   path?: string;
   webFileHandleId?: string;
   cacheId?: string;
+  // A closed working copy still needs the same Save decision as an open
+  // tab. Its hash describes the edit. Only sourceHash describes the original.
+  textDirty?: boolean;
+  sourceHash?: string;
   // JPEG data-URL of page 1 rendered at ~120 CSS px wide (2×). Captured
   // async after the PDF opens (see `attachRecentThumb`) so a fresh
   // entry lands in the list immediately and the thumbnail backfills.
@@ -157,6 +162,15 @@ function cover(value: unknown): string | undefined {
     : undefined;
 }
 
+function textSaveState(row: Record<string, unknown>) {
+  if (typeof row.textDirty !== "boolean") return {};
+  const hash = row.sourceHash;
+  return {
+    textDirty: row.textDirty,
+    sourceHash: typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash) ? hash : undefined,
+  };
+}
+
 function readIndex(): StoredRow[] | undefined {
   const stored = readRows();
   // A new visit can start a fresh list after a parse failure. Never write
@@ -184,6 +198,7 @@ function readIndex(): StoredRow[] | undefined {
         path: identifier(row.path),
         webFileHandleId: identifier(row.webFileHandleId),
         hash: identifier(row.hash),
+        ...(cacheId && kind && isTextDocumentKind(kind) ? textSaveState(row) : {}),
         lastViewedPageIndex: nonNegativeInteger(row.lastViewedPageIndex),
         thumb: cover(row.thumb),
         textPreview: typeof row.textPreview === "string" ? row.textPreview : undefined,

@@ -64,7 +64,9 @@ export function fakePorts(store: WorkspaceStore, overrides: Partial<IntakePorts>
     markSuperseded: () => {},
     sources: {
       ensure: async (payload) =>
-        payload.path || payload.cacheId ? payload : { ...payload, cacheId: `cache-${payload.name}` },
+        payload.path || payload.webFileHandleId || payload.cacheId
+          ? payload
+          : { ...payload, cacheId: `cache-${payload.name}` },
       get: async () => undefined,
       removeIfUnreferenced: (id) => log.removedCaches.push(id),
     },
