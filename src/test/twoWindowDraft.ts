@@ -122,6 +122,7 @@ export async function twoWindowsOnOneHandle(
     await drafts.remove(id);
   };
   return {
+    undo: () => act(() => editor.getState().undo()),
     id, view, exportState, saveInWindowA, closeWindowA, openInThisWindow, edit, flush, editAndFlush, overlays, dispose,
   };
 }

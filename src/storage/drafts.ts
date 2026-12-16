@@ -1,3 +1,4 @@
+import { trimHistory } from "./draftHistory";
 import type Dexie from "dexie";
 import type { HistoryEntry } from "../editor/store/store";
 import {
@@ -36,6 +37,7 @@ import {
   recordEvictions,
 } from "./draftEvictionNotices";
 
+export { HISTORY_MAX_BYTES, HISTORY_MAX_STEPS } from "./draftHistory";
 export { subscribe, type Draft } from "./draftsDb";
 export {
   clearEvictionNotices,
@@ -48,15 +50,6 @@ export {
 } from "../live/liveReceiptPolicy";
 
 export const CAP_BYTES = 1024 * 1024 * 1024; // 1 GB total
-// Cross-session undo: cap the persisted history at this many snapshots…
-export const HISTORY_MAX_STEPS = 50;
-// …and at this serialized size, whichever is hit first. The byte guard exists
-// because snapshots are full-model copies: one overlay with a large inline
-// payload (today: a signature dataUrl) repeats in every snapshot, so a single
-// ~200 KB signature turns 50 steps into ~10 MB. Until images move to
-// content-addressed blob references, the guard trades history depth for a
-// bounded record instead of letting one draft eat the quota.
-export const HISTORY_MAX_BYTES = 10 * 1024 * 1024;
 let capBytesOverrideForTest: number | undefined;
 let ledgerCapBytesOverrideForTest: number | undefined;
 let persistentStorageAsked = false;
@@ -103,58 +96,12 @@ function createDraftRevision(): string {
   return uuid ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-// Serialized size of a history snapshot, cached by object identity.
-//
-// A HistoryEntry is immutable once pushed, but trimHistory re-measured up to
-// HISTORY_MAX_STEPS (50) of them on EVERY autosave — a full JSON.stringify
-// each — and autosave runs while the user types. With a signature dataUrl in
-// the model (~200 KB, repeated in every snapshot) that was on the order of
-// 10 MB of stringify per save, on the main thread, producing exactly the
-// keystroke latency and ink-drawing jank you would expect on the documents
-// where losing work matters most.
-//
-// A WeakMap keyed on the entry means an unchanged snapshot is measured once
-// for its lifetime and collected with it; only the newest entry is ever new.
-const historySizeCache = new WeakMap<object, number>();
-
-function historyEntrySize(entry: HistoryEntry | undefined): number {
-  if (!entry || typeof entry !== "object") return estimateJsonSize(entry);
-  const cached = historySizeCache.get(entry);
-  if (cached !== undefined) return cached;
-  const size = estimateJsonSize(entry);
-  historySizeCache.set(entry, size);
-  return size;
-}
-
 function receiptRecordSize(id: string, operationIds: string[]): number {
   return estimateJsonSize({ id, operationIds }) + 128;
 }
 
 function ledgerCapBytes(): number {
   return ledgerCapBytesOverrideForTest ?? LIVE_OPERATION_LEDGER_MAX_BYTES;
-}
-
-// Keep the newest top-level history groups that fit within both limits;
-// older groups fall off first. Returns the kept slice
-// (still oldest-first) plus its serialized size for quota accounting.
-function trimHistory(history: HistoryEntry[]): {
-  history: HistoryEntry[];
-  byteLength: number;
-} {
-  const kept: HistoryEntry[] = [];
-  let total = 0;
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    if (kept.length >= HISTORY_MAX_STEPS) break;
-    const size = historyEntrySize(history[i]);
-    // An unserializable snapshot would also fail the IndexedDB write later;
-    // dropping it (and everything older) beats poisoning the whole record.
-    if (size === 0) break;
-    if (total + size > HISTORY_MAX_BYTES) break;
-    total += size;
-    kept.push(history[i]!);
-  }
-  kept.reverse();
-  return { history: kept, byteLength: total };
 }
 
 function sanitizeLiveOperationReceipts(value: unknown): string[] {
@@ -356,24 +303,46 @@ export async function totalBytes(): Promise<number> {
   );
 }
 
-// Upsert a draft. Preserves createdAt if an entry with this id already exists;
-// always bumps lastTouched. Original PDF bytes are written once per hash, then
-// later autosaves update only the model-sized row and small metadata fields.
-// With `expectedVersion` (null: none seen), an existing row written by anyone
-// else since is kept and the save fails as a "conflict".
-export async function put(
-  incoming: Omit<
-    Draft,
-    "createdAt" | "history" | "completedLiveOperationIds"
-  > & {
-    createdAt?: number;
-    history?: HistoryEntry[];
-    completedLiveOperationIds?: string[];
-    expectedVersion?: DraftWriteVersion | null;
-  },
-): Promise<DraftWriteVersion> {
+type DraftInput = Omit<Draft, "createdAt" | "history" | "completedLiveOperationIds"> & {
+  createdAt?: number;
+  history?: HistoryEntry[];
+  completedLiveOperationIds?: string[];
+  expectedVersion?: DraftWriteVersion | null;
+};
+
+function nextVersion({ lastTouched }: DraftInput) {
+  return { revision: createDraftRevision(), lastTouched };
+}
+
+export async function put(incoming: DraftInput): Promise<DraftWriteVersion> {
+  const version = nextVersion(incoming);
+  await persist({ incoming, revision: version.revision });
+  return version;
+}
+
+// The editor can lose permission while queued on IndexedDB or making
+// space for a retry. A revoked save yields no version and no failure UI.
+export async function putIfCurrent({
+  canWrite, ...incoming
+}: DraftInput & {
+  expectedVersion: DraftWriteVersion | null;
+  canWrite: () => boolean;
+}): Promise<DraftWriteVersion | null> {
+  if (!canWrite()) return null;
+  const version = nextVersion(incoming);
+  const written = await persist({ incoming, revision: version.revision, canWrite });
+  return written ? version : null;
+}
+
+/** Only a revoked save returns false. Errors always reach the caller. */
+async function persist({
+  incoming, revision, canWrite,
+}: {
+  incoming: DraftInput;
+  revision: string;
+  canWrite?: () => boolean;
+}): Promise<boolean> {
   const now = Date.now();
-  const revision = createDraftRevision();
   const pdfByteLength = incoming.pdfBytes.byteLength;
   const modelByteLength = estimateJsonSize(incoming.model);
   const { history, byteLength: historyByteLength } = trimHistory(
@@ -398,6 +367,7 @@ export async function put(
     ]);
     if (expectedVersion !== undefined) {
       const current = existingModel ?? (await db.drafts.get(incoming.id));
+      if (canWrite && !canWrite()) return false;
       if (current && !isVersion(current, expectedVersion)) {
         throw new DraftSaveError("conflict", "The draft changed in another window");
       }
@@ -439,17 +409,22 @@ export async function put(
       historyByteLength,
       storageBytes,
     });
+    return true;
   });
   try {
-    await writeDraft();
+    if (!(await writeDraft())) return false;
   } catch (err) {
     if (err instanceof DraftSaveError) throw err;
     if (!isQuotaExceededError(err)) {
       throw new DraftSaveError("transient", storageErrorMessage(err));
     }
-    await evictAfterQuotaFailure(quotaCapBytes(), incoming.id, storageBytes);
+    if (canWrite && !canWrite()) return false;
+    await evictAfterQuotaFailure({
+      capBytes: quotaCapBytes(), protectId: incoming.id, incomingBytes: storageBytes, canWrite,
+    });
+    if (canWrite && !canWrite()) return false;
     try {
-      await writeDraft();
+      if (!(await writeDraft())) return false;
     } catch (retryErr) {
       if (retryErr instanceof DraftSaveError) throw retryErr;
       throw new DraftSaveError(
@@ -459,7 +434,7 @@ export async function put(
     }
   }
   try {
-    await enforceQuota(quotaCapBytes(), incoming.id);
+    await enforceQuota({ capBytes: quotaCapBytes(), protectId: incoming.id });
   } catch (err) {
     // The draft row is already durably written at this point; a failing LRU
     // sweep must not be reported as a lost save.
@@ -467,7 +442,7 @@ export async function put(
   }
   void requestPersistentStorage();
   notifyChanged();
-  return { lastTouched: incoming.lastTouched, revision };
+  return true;
 }
 
 async function removeDraftData(id: string): Promise<void> {
@@ -495,10 +470,13 @@ export async function removeDraftPreservingLiveOperationReceipts(
  * transaction across browser tabs, so a newer writer cannot be deleted
  * between the comparison and the delete.
  */
-export async function removeDraftPreservingLiveOperationReceiptsIfVersion(
-  id: string,
-  expected: DraftWriteVersion | null,
-): Promise<boolean> {
+export async function removeIfCurrent({
+  id, expectedVersion, canWrite,
+}: {
+  id: string;
+  expectedVersion: DraftWriteVersion | null;
+  canWrite?: () => boolean;
+}): Promise<boolean> {
   let removed = false;
   await db.transaction("rw", db.drafts, db.pdfBlobs, db.draftModels, async () => {
     const [model, legacy] = await Promise.all([
@@ -506,7 +484,8 @@ export async function removeDraftPreservingLiveOperationReceiptsIfVersion(
       db.drafts.get(id),
     ]);
     const current = model ?? legacy;
-    if (current && !isVersion(current, expected)) return;
+    if (canWrite && !canWrite()) return;
+    if (current && !isVersion(current, expectedVersion)) return;
     await Promise.all([
       db.drafts.delete(id),
       db.pdfBlobs.delete(id),
@@ -515,7 +494,7 @@ export async function removeDraftPreservingLiveOperationReceiptsIfVersion(
     removed = true;
   });
   if (removed) {
-    clearOperationLog(id);
+    if (!canWrite || canWrite()) clearOperationLog(id);
     notifyChanged();
   }
   return removed;
@@ -566,7 +545,7 @@ export async function clearAll(): Promise<void> {
 // storage pressure requires LRU eviction.
 export async function cleanup(): Promise<void> {
   const [evicted] = await Promise.all([
-    enforceQuota(quotaCapBytes()),
+    enforceQuota({ capBytes: quotaCapBytes() }),
     enforceLiveOperationLedgerQuota(),
   ]);
   const activeIds = new Set((await db.draftModels.toArray()).map((row) => row.id));
@@ -577,9 +556,10 @@ export async function cleanup(): Promise<void> {
 export const drafts = {
   get,
   put,
+  putIfCurrent,
   remove,
   removeDraftPreservingLiveOperationReceipts,
-  removeDraftPreservingLiveOperationReceiptsIfVersion,
+  removeIfCurrent,
   getLiveOperationReceipts,
   putLiveOperationReceipt,
   mergeLiveOperationReceipts,

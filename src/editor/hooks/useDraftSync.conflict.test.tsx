@@ -129,6 +129,39 @@ describe("useDraftSync across windows", () => {
     }
   });
 
+  for (const flushing of [true, false]) {
+    test(`discard includes an edit awaiting React (${flushing ? "during close" : "before close"})`, async () => {
+      const { default: drafts } = await import("../../storage/drafts");
+      const { readOperationLog } = await import("../../storage/operationLog");
+      const w = await twoWindowsOnOneHandle();
+      try {
+        w.openInThisWindow(await w.saveInWindowA("a-1"));
+        await w.saveInWindowA("a-2");
+        expect(await w.editAndFlush("b-1")).not.toBeNull();
+        // With no competing draft left, a late save would silently succeed.
+        await drafts.remove(w.id);
+        await act(async () => {
+          w.edit("b-2");
+          const closing = flushing ? w.view.result.current.flushNowOrThrow() : undefined;
+          expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+          await closing;
+        });
+        expect(await w.flush()).toBeNull();
+        expect(await w.overlays()).toBeUndefined();
+        expect(readOperationLog(w.id)).toBeNull();
+
+        // Keeping the tab open and deliberately editing it resumes saving.
+        expect(await w.editAndFlush("b-3")).toBeNull();
+        expect(await w.overlays()).toEqual(["b-3"]);
+        w.undo();
+        expect(await w.flush()).toBeNull();
+        expect(await w.overlays()).toEqual(["b-2"]);
+      } finally {
+        await w.dispose();
+      }
+    });
+  }
+
   // A close or quit can start a strict flush while the dialog is open; if the
   // other window then removes the row, that save is accepted. A discard
   // landing while it is in flight must still leave nothing behind, and the
