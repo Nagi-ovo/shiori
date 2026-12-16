@@ -8,7 +8,9 @@ import type { PdfEditorStoreApi } from "../../editor/store/store";
 import { LIVE_OPERATION_RECEIPT_MAX } from "../../live/liveReceiptPolicy";
 import type { PageModel } from "../../pdf/model/types";
 import { draftIdFor, webHandleDraftPrefix } from "../../storage/draftIdentity";
-import type { DraftWriteVersion } from "../../storage/drafts";
+import { captureDraftReview, resolveReviewedDraft } from "../../storage/draftReview";
+import { drafts as savedDrafts, type DraftWriteVersion } from "../../storage/drafts";
+import { readOperationLog } from "../../storage/operationLog";
 import {
   captureSuspendedPdfSnapshot,
   restoreSuspendedPdfSnapshot,
@@ -84,6 +86,83 @@ function matchingChoice({
   }
 }
 
+async function readSavedDraft({
+  drafts,
+  draftId,
+  hash,
+  fileName,
+  pages,
+  knownReceipts,
+}: {
+  drafts: Omit<IntakePorts["drafts"], "claim">;
+  draftId: string;
+  hash: string;
+  fileName: string;
+  pages: PageModel[];
+  knownReceipts: string[];
+}) {
+  // Drafts are per source, Live receipts per content. Finish migration of
+  // historical receipts before publishing a writable Live context.
+  const [row, receipts] = await Promise.all([
+    drafts.get(draftId),
+    drafts.getLiveOperationReceipts(hash),
+  ]);
+  const completedLiveOperationIds = [
+    ...new Set([
+      ...receipts,
+      ...knownReceipts,
+      ...(row?.completedLiveOperationIds ?? []),
+    ]),
+  ].slice(-LIVE_OPERATION_RECEIPT_MAX);
+  if (completedLiveOperationIds.some((id) => !receipts.includes(id))) {
+    await drafts.mergeLiveOperationReceipts(hash, completedLiveOperationIds);
+  }
+  const log = drafts.readOperationLog(draftId);
+  const review = captureDraftReview({ row, log });
+  const saved = chooseDraftRecovery(row, log, pages, completedLiveOperationIds);
+  const draft: PendingRestore | null = saved && {
+    review,
+    phase: "ready",
+    fileName,
+    hash,
+    draftId,
+    lastTouched: saved.lastTouched,
+    draftModelOverlays: saved.overlays,
+    draftModelFormEdits: saved.formEdits,
+    draftModelPages: saved.pages,
+    draftModelFlowChains: saved.flowChains,
+    draftHistory: saved.history,
+    completedLiveOperationIds,
+  };
+  return { draft, draftVersion: review.version, completedLiveOperationIds };
+}
+
+type DraftResolution =
+  | { kind: "applied" | "missing" }
+  | { kind: "changed"; draft: PendingRestore };
+
+/** Refresh an outdated choice using exactly the same recovery rules as open. */
+export async function resolvePdfDraft({
+  action,
+  draft,
+  sourcePages,
+  completedLiveOperationIds,
+}: {
+  action: "restore" | "discard";
+  draft: PendingRestore;
+  sourcePages: PageModel[];
+  completedLiveOperationIds: string[];
+}): Promise<DraftResolution> {
+  const { draftId, review, hash, fileName } = draft;
+  const kind = await resolveReviewedDraft({ id: draftId, action, review });
+  if (kind !== "changed") return { kind };
+  const latest = await readSavedDraft({
+    drafts: { ...savedDrafts, readOperationLog },
+    draftId, hash, fileName, pages: sourcePages, knownReceipts: completedLiveOperationIds,
+  });
+  return latest.draft ? { kind, draft: latest.draft } : { kind: "missing" };
+}
+
 /**
  * Resolve every read before admitting a resident editor. A cold open uses
  * the saved draft. A resumed tab always keeps its own model and Undo stack,
@@ -119,36 +198,9 @@ export async function preparePdfRecovery({
   const sourceId = draftIdFor(hash, source);
   const state = matchingChoice({ state: snapshot?.draftState, sourceId, hash });
   const draftId = snapshot ? state?.draftId ?? sourceId : await drafts.claim(hash, sourceId);
-  // Drafts are per source, Live receipts per content. Finish migration of
-  // historical receipts before publishing a writable Live context.
-  const [row, receipts] = await Promise.all([
-    drafts.get(draftId),
-    drafts.getLiveOperationReceipts(hash),
-  ]);
-  const completedLiveOperationIds = [
-    ...new Set([
-      ...receipts,
-      ...(snapshot?.completedLiveOperationIds ?? []),
-      ...(row?.completedLiveOperationIds ?? []),
-    ]),
-  ].slice(-LIVE_OPERATION_RECEIPT_MAX);
-  if (completedLiveOperationIds.some((id) => !receipts.includes(id))) {
-    await drafts.mergeLiveOperationReceipts(hash, completedLiveOperationIds);
-  }
-  const draftVersion = row ? { lastTouched: row.lastTouched, revision: row.revision ?? null } : null;
-  const saved = chooseDraftRecovery(row, drafts.readOperationLog(draftId), pages, completedLiveOperationIds);
-  const draft: PendingRestore | null = saved && {
-    fileName,
-    hash,
-    draftId,
-    lastTouched: saved.lastTouched,
-    draftModelOverlays: saved.overlays,
-    draftModelFormEdits: saved.formEdits,
-    draftModelPages: saved.pages,
-    draftModelFlowChains: saved.flowChains,
-    draftHistory: saved.history,
-    completedLiveOperationIds,
-  };
+  const { draft, draftVersion, completedLiveOperationIds } = await readSavedDraft({
+    drafts, draftId, hash, fileName, pages, knownReceipts: snapshot?.completedLiveOperationIds ?? [],
+  });
   if (!snapshot) {
     const metadata = { draftVersion, completedLiveOperationIds };
     return draft ? { ...metadata, kind: "restore", draft } : { ...metadata, kind: "original" };

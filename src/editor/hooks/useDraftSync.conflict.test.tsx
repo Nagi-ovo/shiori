@@ -40,6 +40,22 @@ describe("useDraftSync across windows", () => {
     }
   });
 
+  test("a fresh document cannot inherit another open copy's authority to overwrite a save", async () => {
+    const w = await twoWindowsOnOneHandle();
+    try {
+      w.openInThisWindow(null);
+      expect(await w.editAndFlush("first")).toBeNull();
+      // Another open of this handle read no row before the first save
+      // finished. Its editor becomes active after that save.
+      w.openInThisWindow(null);
+      expect(await w.editAndFlush("second")).not.toBeNull();
+      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(await w.overlays()).toEqual(["first"]);
+    } finally {
+      await w.dispose();
+    }
+  });
+
   test("a window that closed after saving keeps its draft from the other's stale save", async () => {
     const w = await twoWindowsOnOneHandle();
     try {

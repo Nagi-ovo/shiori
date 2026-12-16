@@ -136,7 +136,7 @@ export function captureSuspendedPdfSnapshot(
     textDefaults: { ...state.textDefaults },
     showThumbs: state.showThumbs,
     readerMode: state.readerMode,
-    draftVersion: observedDraftVersion(state.opened, null),
+    draftVersion: observedDraftVersion(state.opened),
   };
 }
 

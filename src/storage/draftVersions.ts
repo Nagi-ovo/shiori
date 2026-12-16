@@ -1,30 +1,24 @@
 import type { DraftWriteVersion } from "./drafts";
 
-// The draft row each open document last read or wrote, so a later save can
-// tell its own row from one another window wrote since.
-const draftVersionByDocument = new WeakMap<object, DraftWriteVersion | null>();
-// The same, by draft id: a tab resumed from its suspended snapshot has a new
-// document and opens without reading its draft.
-const draftVersionById = new Map<string, DraftWriteVersion | null>();
+// Two documents can share a storage ID without having read the same version.
+// A suspended editor carries its own version in the persisted snapshot.
+const saved = new WeakMap<object, DraftWriteVersion | null>();
 
-/** The draft row this document last read or wrote; null when none. */
+/** Only this document's open, approved restore or successful write counts. */
 export function observedDraftVersion(
   opened: { doc: object; draftVersion?: DraftWriteVersion | null } | null,
-  draftId: string | null,
 ): DraftWriteVersion | null {
-  if (!opened?.doc) return null;
-  if (draftVersionByDocument.has(opened.doc)) {
-    return draftVersionByDocument.get(opened.doc) ?? null;
-  }
-  return opened.draftVersion ?? (draftId ? draftVersionById.get(draftId) : null) ?? null;
+  if (!opened) return null;
+  const version = saved.get(opened.doc);
+  return version === undefined ? opened.draftVersion ?? null : version;
 }
 
-/** Records the row a save wrote (null: the draft was removed). */
-export function rememberDraftVersion(
-  doc: object,
-  draftId: string,
-  version: DraftWriteVersion | null,
-): void {
-  draftVersionByDocument.set(doc, version);
-  draftVersionById.set(draftId, version);
+export function rememberDraftVersion({
+  doc,
+  version,
+}: {
+  doc: object;
+  version: DraftWriteVersion | null;
+}): void {
+  saved.set(doc, version);
 }

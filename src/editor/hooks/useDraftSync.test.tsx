@@ -105,6 +105,36 @@ describe("useDraftSync disabled gate", () => {
     await drafts.remove(HASH);
   });
 
+  test("resuming after reviewing a newer draft saves against the approved revision", async () => {
+    const { useEditorStore } = await import("../store/store");
+    const { default: drafts } = await import("../../storage/drafts");
+    const { rememberDraftVersion } = await import("../../storage/draftVersions");
+    const { useDraftSync } = await import("./useDraftSync");
+    await drafts.remove(HASH);
+    openDirtyDoc(useEditorStore);
+    const opened = useEditorStore.getState().opened;
+    if (!opened) throw new Error("Missing test document");
+    const view = renderHook(
+      ({ disabled }) => useDraftSync(HASH, disabled),
+      { initialProps: { disabled: true } },
+    );
+    try {
+      // Another window saves while the decision is open. The user accepts
+      // that version and adds a mark in the same editor, without a remount.
+      const approved = await drafts.put({
+        id: HASH, fileName: opened.fileName, fileSize: opened.fileSize,
+        pdfBytes: opened.bytes, model: { pages: [page], overlays: [] }, lastTouched: 19,
+      });
+      rememberDraftVersion({ doc: opened.doc, version: approved });
+      view.rerender({ disabled: false });
+      await act(async () => { await view.result.current.flushNowOrThrow(); });
+      expect((await drafts.get(HASH))?.model.overlays.map((o) => o.id)).toEqual(["h1"]);
+    } finally {
+      view.unmount();
+      await drafts.remove(HASH);
+    }
+  });
+
   test("full Undo removes the old draft but preserves the Live receipt ledger", async () => {
     const { useEditorStore } = await import("../store/store");
     const { default: drafts } = await import("../../storage/drafts");
@@ -432,7 +462,7 @@ describe("useDraftSync disabled gate", () => {
       maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
       try {
         if (putCalls === 1) await firstWriteGate;
-        await originalPut(incoming);
+        return await originalPut(incoming);
       } finally {
         activeWrites -= 1;
       }

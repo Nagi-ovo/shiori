@@ -1,0 +1,71 @@
+.shioriDraftExplanation {
+  color: var(--opx-ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* The message receives focus for speech and reading order. A ring here
+   would make a static explanation look like a multiline text field. */
+.shioriDraftExplanation:focus {
+  outline: none;
+}
+
+.shioriDraftVersions {
+  margin: 16px 0 0;
+  color: var(--opx-ink);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.shioriDraftVersions > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.shioriDraftVersions dt {
+  font-weight: 600;
+}
+
+.shioriDraftVersions dd {
+  margin: 0;
+  color: var(--opx-ink2);
+}
+
+.shioriDraftVersions dt + dd {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.shioriDraftVersions > div + div {
+  margin-block-start: 10px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--opx-rule);
+}
+
+.shioriDraftVersions time {
+  font-size: 0.8125rem;
+}
+
+/* Keep both sets of counts above the footer on short landscape screens. */
+@media (max-height: 23rem) and (min-width: 32rem) {
+  .shioriDraftVersions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-block-start: 8px;
+  }
+
+  .shioriDraftVersions > div {
+    display: block;
+  }
+
+  .shioriDraftVersions > div + div {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}

@@ -101,6 +101,36 @@ describe("StatusBar on a compact viewport", () => {
     expect(container.textContent).toBe("");
   });
 
+  test("the phone withdraws the draft action as soon as its report leaves", () => {
+    let restored = 0;
+    const view = renderBar({ draftSetAside: true, onRestoreSetAsideDraft: () => { restored++; } });
+    const action = toasts[0]?.actions?.[0];
+    if (!action) throw new Error("Missing draft action");
+    view.unmount();
+    action.onClick();
+    expect(restored).toBe(0);
+    expect(toasts).toHaveLength(0);
+  });
+
+  test("opening a review cancels the action behind it, even after Escape", () => {
+    const { rerender } = renderBar({ draftSetAside: true });
+    const draw = (available: boolean) => (
+      <StatusBar
+        draft={savedDraft}
+        exportStatus={{ kind: "needsExport" }}
+        onOpenStorage={() => {}}
+        restoredDraftAt={null}
+        draftSetAside={available}
+        onOpenOriginal={() => {}}
+        onRestoreSetAsideDraft={() => {}}
+      />
+    );
+    rerender(draw(false));
+    expect(toasts).toHaveLength(0);
+    rerender(draw(true));
+    expect(toasts).toHaveLength(1);
+  });
+
   test("announces a restored draft once, with the way back to the original", () => {
     let opened = 0;
     const { rerender } = renderBar({ onOpenOriginal: () => (opened += 1) });

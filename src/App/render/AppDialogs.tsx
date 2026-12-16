@@ -21,7 +21,6 @@ import { useEditorStore } from "../../editor/store/store";
 import { draftConflictChoice } from "../draftConflictChoice";
 import { DraftConflictDialog } from "./DraftConflictDialog";
 import type { PdfEditKind } from "../../pdf/security/permissions";
-import type { PendingRestore } from "../../workspace/types";
 
 type AppDialogsProps = {
   showChangelog: boolean;
@@ -54,10 +53,7 @@ type AppDialogsProps = {
   doc: PdfDocument;
   showFind: boolean;
   setShowFind: (v: boolean) => void;
-  pendingRestore: Pick<PendingRestore, "fileName" | "lastTouched"> | null;
-  onRestoreDraft: () => void;
-  onDeferDraft: () => void;
-  onDiscardDraft: () => void;
+  draftPrompt: ComponentProps<typeof RestoreDraftDialog> | null;
 };
 
 /**
@@ -97,10 +93,7 @@ export function AppDialogs({
   doc,
   showFind,
   setShowFind,
-  pendingRestore,
-  onRestoreDraft,
-  onDeferDraft,
-  onDiscardDraft,
+  draftPrompt,
 }: AppDialogsProps) {
   const pages = useEditorStore((state) => state.model.pages);
   const opened = useEditorStore((state) => state.opened);
@@ -164,16 +157,7 @@ export function AppDialogs({
         open={showFind}
         onClose={() => setShowFind(false)}
       />
-      {pendingRestore ? (
-        <RestoreDraftDialog
-          open
-          fileName={pendingRestore.fileName}
-          lastTouched={pendingRestore.lastTouched}
-          onRestore={onRestoreDraft}
-          onCancel={onDeferDraft}
-          onDiscard={onDiscardDraft}
-        />
-      ) : null}
+      {draftPrompt ? <RestoreDraftDialog {...draftPrompt} /> : null}
     </>
   );
 }

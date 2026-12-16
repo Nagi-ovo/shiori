@@ -11,7 +11,7 @@ import { sha256Hex } from "../../storage/hash";
 import type { OperationLogEntry } from "../../storage/operationLog";
 import { captureSuspendedPdfSnapshot, type SuspendedPdfSnapshot } from "../../storage/runtimeSessions";
 import { metaFromRuntimeTab } from "../appWorkspace";
-import { deferDraft, openOriginal, raiseDeferredDraft, restoreDraft } from "../draftDecisions";
+import { decideDraft, openOriginal, raiseDeferredDraft, type DraftDecisionPorts } from "../draftDecisions";
 import { createPdfRuntime, PDF_RESIDENT_LIMIT } from "../pdfRuntime";
 import { openPdf } from "./openPdf";
 import { fakePorts, pdf, workspace } from "./testing";
@@ -48,6 +48,8 @@ function modelPage(model: DocumentModel) {
 
 afterEach(clearTabEditorStores);
 
+const resolve: DraftDecisionPorts["resolve"] = async () => ({ kind: "applied" });
+
 async function park({
   choice,
   input = report,
@@ -69,17 +71,19 @@ async function park({
   if (!tab) throw new Error("Missing report");
   const editor = editors.get(tab.id);
   if (!editor) throw new Error("Missing editor");
-  const actions = { store, editor: () => editor, removeDraft: () => {} };
+  const actions = { store, editor: () => editor, resolve };
   if (choice === "edited") editor.getState().insertBlankPage(null);
   else if (choice !== "restored") {
-    openOriginal(actions);
+    const notice = store.getState().session.restoredDraft;
+    if (!notice) throw new Error("Missing saved draft");
+    openOriginal({ ...actions, notice });
     if (choice !== "original") {
       const draft = store.getState().session.deferredDraft;
       if (!draft) throw new Error("Missing set-aside draft");
       editor.getState().insertBlankPage(null);
       raiseDeferredDraft(store, draft);
-      if (choice === "deferred") deferDraft(actions);
-      if (choice === "accepted") restoreDraft(actions);
+      if (choice === "deferred") await decideDraft({ ...actions, draft, action: "dismiss" });
+      if (choice === "accepted") await decideDraft({ ...actions, draft, action: "restore" });
     }
   }
   const before = editor.getState().model;
@@ -144,7 +148,13 @@ test("returning after Escape keeps the saved draft separate from local work and 
   expect(store.getState().session.restoredDraft).toBeNull();
   editor.getState().undo();
   expect(editor.getState().model.pages).toHaveLength(2);
-  restoreDraft({ store, editor: () => editor, removeDraft: () => {} });
+  const draft = store.getState().session.deferredDraft;
+  if (!draft) throw new Error("Missing deferred draft");
+  const actions = { store, editor: () => editor, resolve, draft };
+  await decideDraft({ ...actions, action: "recall" });
+  expect(store.getState().session.pendingRestore).toBe(draft);
+  expect(editor.getState().model.pages).toHaveLength(2);
+  await decideDraft({ ...actions, action: "restore" });
   expect(modelPage(editor.getState().model).id).toBe("saved");
   editor.getState().undo();
   expect(modelPage(editor.getState().model).id).toBe("earlier");
@@ -175,7 +185,9 @@ test("an untouched restore still offers the original, with a clean export baseli
   const { store, editor } = await reopen();
   if (!editor) throw new Error("Missing report");
   expect(store.getState().session.restoredDraft?.committedModel).toBe(editor.getState().model);
-  openOriginal({ store, editor: () => editor, removeDraft: () => {} });
+  const notice = store.getState().session.restoredDraft;
+  if (!notice) throw new Error("Missing recovered draft");
+  openOriginal({ store, editor: () => editor, notice });
   expect(editor.getState().model.pages).toHaveLength(2);
   expect(store.getState().session.exportBaselineSnapshot).toBe(exportSnapshotKey(editor.getState().model));
   expect(store.getState().session.deferredDraft?.draftId).toBe(sourceId);
@@ -198,7 +210,7 @@ test("a newer draft at the same time stays protected and is the one offered", as
   const { store, editor } = await reopen();
   expect(editor?.getState().model).toEqual(before);
   expect(store.getState().session.deferredDraft?.draftModelPages[0]?.id).toBe("elsewhere");
-  expect(observedDraftVersion(editor?.getState().opened ?? null, sourceId)?.revision).toBe("elsewhere");
+  expect(observedDraftVersion(editor?.getState().opened ?? null)?.revision).toBe("elsewhere");
 });
 
 test("a deliberately cleared draft does not reappear or grant permission over a later row", async () => {
@@ -207,7 +219,7 @@ test("a deliberately cleared draft does not reappear or grant permission over a 
   const { store, editor } = await reopen();
   if (!editor) throw new Error("Missing report");
   expect(store.getState().session.deferredDraft).toBeNull();
-  expect(observedDraftVersion(editor.getState().opened, sourceId)).toBeNull();
+  expect(observedDraftVersion(editor.getState().opened)).toBeNull();
 });
 
 test("an untouched restore becomes protected when a different revision arrives", async () => {

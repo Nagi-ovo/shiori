@@ -1,9 +1,12 @@
 import type { ExportedSnapshot } from "../editor/export/exportStatus";
 import type { HistoryEntry } from "../editor/store/store";
 import type { DocumentModel, Overlay, PageModel, TextFlowChain } from "../pdf/model/types";
+import type { DraftReview } from "../storage/draftReview";
 import type { WorkspaceTabMeta } from "../storage/workspace";
 
 export type PendingRestore = {
+  phase: "ready" | "checking" | "changed" | "failed" | "missing";
+  review: DraftReview;
   fileName: string;
   hash: string;
   /** The draft row this came from (storage/draftIdentity.ts). */

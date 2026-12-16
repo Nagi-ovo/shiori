@@ -83,7 +83,6 @@ export function useDraftSync(
   const persistenceDraftIdRef = useRef<string | null>(draftId);
   const persistenceDocumentRef = useRef(opened?.doc ?? null);
   const persistenceReceiptsRef = useRef(completedLiveOperationIds);
-  const draftVersionRef = useRef(observedDraftVersion(opened, draftId));
   // Two windows on one file share a draft id, so every save names the row this
   // one last saw. Once a save is refused, no crash logs go there until an
   // open reads the row again.
@@ -114,7 +113,6 @@ export function useDraftSync(
       persistenceDocumentRef.current = opened?.doc ?? null;
       persistenceStartedRef.current = false;
       persistenceReceiptsRef.current = completedLiveOperationIds;
-      draftVersionRef.current = observedDraftVersion(opened, draftId);
       if (opened?.draftVersion) conflictedDraftIdRef.current = null;
     } else if (persistenceReceiptsRef.current !== completedLiveOperationIds) {
       // A Live commit can be immediately undone before React observes a
@@ -214,11 +212,10 @@ export function useDraftSync(
         cleanRemovalSucceeded =
           await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(
             snap.draftId,
-            draftVersionRef.current,
+            observedDraftVersion(snap.opened),
           );
         if (cleanRemovalSucceeded) {
-          draftVersionRef.current = null;
-          rememberDraftVersion(snap.opened.doc, snap.draftId, null);
+          rememberDraftVersion({ doc: snap.opened.doc, version: null });
         }
       } else {
         if (discardGenerationRef.current !== generation) return;
@@ -233,19 +230,17 @@ export function useDraftSync(
           lastTouched: now,
           // Another window on the same file may have saved since this one
           // last read or wrote the row; its work must not be replaced.
-          expectedVersion: draftVersionRef.current,
+          expectedVersion: observedDraftVersion(snap.opened),
         });
         if (discardGenerationRef.current !== generation) {
           // Discarded while this write was in flight (the other window's row
           // had gone, so it was accepted): take this copy back out.
           if (await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(snap.draftId, writtenVersion)) {
-            draftVersionRef.current = null;
-            rememberDraftVersion(snap.opened.doc, snap.draftId, null);
+            rememberDraftVersion({ doc: snap.opened.doc, version: null });
           }
           return;
         }
-        draftVersionRef.current = writtenVersion;
-        rememberDraftVersion(snap.opened.doc, snap.draftId, writtenVersion);
+        rememberDraftVersion({ doc: snap.opened.doc, version: writtenVersion });
         savedDraftStampRef.current = now;
       }
 
@@ -346,7 +341,7 @@ export function useDraftSync(
           draftId,
           model,
           ownLogStampRef.current,
-          draftVersionRef.current,
+          observedDraftVersion(opened),
         );
         if (result !== "written") {
           // The op-log second tier couldn't capture this doc (too large for
@@ -401,7 +396,7 @@ export function useDraftSync(
       const { draftId: logId, model: logModel } = latestRef.current;
       if (logId && conflictedDraftIdRef.current !== logId) {
         ownLogStampRef.current = Date.now();
-        const base = draftVersionRef.current;
+        const base = observedDraftVersion(latestRef.current.opened);
         writeOperationLog(logId, logModel, ownLogStampRef.current, base);
       }
     } else {
@@ -414,7 +409,7 @@ export function useDraftSync(
         logOpened &&
         conflictedDraftIdRef.current !== logId &&
         isModelClean(logModel, logOpened.sourcePages) &&
-        (draftVersionRef.current !== null || readOperationLog(logId))
+        (observedDraftVersion(logOpened) !== null || readOperationLog(logId))
       ) {
         cleanOperationLogStampRef.current = Math.max(
           Date.now(),
@@ -425,7 +420,7 @@ export function useDraftSync(
           logId,
           logModel,
           cleanOperationLogStampRef.current,
-          draftVersionRef.current,
+          observedDraftVersion(logOpened),
         );
       }
     }
