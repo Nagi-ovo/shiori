@@ -25,6 +25,7 @@ import { Ic } from "./icons";
 import { IconBtn } from "./ui";
 import {
   DocumentControlBar,
+  type RemoteImageChoice,
   LoadingBlock,
   RenderError,
 } from "./DocumentViewerParts";
@@ -387,7 +388,7 @@ export function HtmlDocumentView({
   onScrollTopChange,
   zoom,
   onZoomChange,
-  imageNotice,
+  onImageChoice,
   toolbar,
   refreshKey,
   onRefresh,
@@ -404,7 +405,7 @@ export function HtmlDocumentView({
   onScrollTopChange: (scrollTop: number) => void;
   zoom: number;
   onZoomChange?: (zoom: number) => void;
-  imageNotice: ReactNode;
+  onImageChoice?: (choice: RemoteImageChoice) => void;
   toolbar?: ReactNode;
   refreshKey: number;
   onRefresh: () => void;
@@ -430,7 +431,7 @@ export function HtmlDocumentView({
   const hasScript = useMemo(() => /<script[\s/>]/i.test(rawText), [rawText]);
   const canRun = !loading && !error && hasScript;
   const canRefresh = !loading && !error;
-  const htmlStatus = imageNotice ?? (
+  const htmlStatus = (
     running ? (
       <span
         style={{
@@ -455,36 +456,17 @@ export function HtmlDocumentView({
         {t("documents.runningStatus")}
       </span>
     ) : canRun ? (
-      <span
-        style={{
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          color: T.dim,
-          font: `500 12px/1.35 ${T.sans}`,
-        }}
-      >
+      <span className="shioriHtmlRunHint">
         {t("documents.runHtmlHint")}
       </span>
     ) : null
   );
 
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        // minWidth:0 lets the viewer shrink inside its flex-row parent (it sits
-        // beside the optional terminal/browser rail); without it, wide content
-        // blows the flex item past the viewport and pushes everything right.
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
+    <div className="shioriTextViewport">
       <DocumentControlBar
         leading={htmlStatus}
+        onImageChoice={onImageChoice}
         trailing={
           <>
             {running ? (

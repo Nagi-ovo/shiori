@@ -4,6 +4,32 @@ import { resolveDocumentImageResources } from "./imageResources";
 import { buildRunnableHtml } from "./runnableHtml";
 
 describe("document image resources", () => {
+  test("only a blocked HTTPS image can make a consent decision useful", async () => {
+    const ineligible = [
+      '<img src="http://example.com/plain.png">',
+      '<img src="//example.com/map.png">',
+      '<link href="https://example.com/theme.css" rel="stylesheet">',
+      '<video poster="https://example.com/video.png"></video>',
+    ].join("");
+    const inspect = ({ markup, allow }: { markup: string; allow: boolean }) =>
+      resolveDocumentImageResources(ineligible + markup, { allowRemoteImages: allow });
+    const unavailable = await inspect({ markup: "", allow: false });
+    expect(unavailable.summary.canRequestRemoteImages).toBe(false);
+    for (const markup of [
+      '<img src="https://example.com/map.png">',
+      '<table background="https://example.com/map.png"><tr><td>Map</td></tr></table>',
+      '<div style="background-image:url(https://example.com/map.png)"></div>',
+    ]) {
+      const before = await inspect({ markup, allow: false });
+      expect(before.summary.canRequestRemoteImages).toBe(true);
+      expect(before.html).not.toContain("example.com");
+      const chosen = await inspect({ markup, allow: true });
+      expect(chosen.summary.canRequestRemoteImages).toBe(false);
+      expect(chosen.html).toContain("https://example.com/map.png");
+      expect(chosen.summary.blockedRemoteImages).toBe(2);
+    }
+  });
+
   test("blocks https remote images in ask mode until the document opts in", async () => {
     const result = await resolveDocumentImageResources(
       '<p>before</p><img src="https://example.com/track.png"><p>after</p>',

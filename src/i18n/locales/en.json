@@ -259,8 +259,10 @@
       "setGlobal": "Set current as global"
     },
     "runningStatus": "Running · offline sandbox",
-    "remoteImagesBlocked": "Remote images are not loaded by default because they can expose your IP address and which document you opened.",
-    "loadRemoteImages": "Load remote images",
+    "controls": "Document controls",
+    "imagesBlocked": "Images blocked",
+    "remoteImagesBlocked": "Remote images are blocked. Loading them can reveal your IP address and which document you opened.",
+    "loadRemoteImages": "Load images",
     "dismissRemoteImages": "Keep blocked",
     "runDepsBlocked_one": "This document references {{count}} remote dependency. Run mode is offline by default, so it was blocked.",
     "runDepsBlocked_other": "This document references {{count}} remote dependencies. Run mode is offline by default, so they were blocked.",

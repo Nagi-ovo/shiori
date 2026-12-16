@@ -259,8 +259,10 @@
       "setGlobal": "将当前设为全局"
     },
     "runningStatus": "运行中 · 离线沙箱",
-    "remoteImagesBlocked": "默认不加载远程图片，因为它们可能暴露你的 IP 地址和打开了哪份文档。",
-    "loadRemoteImages": "加载远程图片",
+    "controls": "文档操作",
+    "imagesBlocked": "已阻止图片",
+    "remoteImagesBlocked": "已阻止加载远程图片。加载后，图片提供方可能获知你的 IP 地址和你打开了哪份文档。",
+    "loadRemoteImages": "加载图片",
     "dismissRemoteImages": "继续阻止",
     "runDepsBlocked_other": "此文档引用了 {{count}} 个远程依赖，运行模式默认离线，已拦截。",
     "runDepsAllowed_other": "已允许 {{count}} 个远程依赖在本次运行中加载。",

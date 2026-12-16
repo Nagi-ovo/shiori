@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
@@ -69,65 +69,57 @@ export function MarkdownModeToggle({
   );
 }
 
-export function RemoteImageNotice({
-  count,
-  onLoad,
-  onDismiss,
-}: {
-  count: number;
-  onLoad: () => void;
-  onDismiss: () => void;
-}) {
+export type RemoteImageChoice = "block" | "load";
+
+function ImageNotice({ choose }: { choose: (choice: RemoteImageChoice) => void }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const descriptionId = useId();
+
   return (
     <div
-      style={{
-        minWidth: 0,
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        flexWrap: "wrap",
-        color: T.dim,
-        font: `500 12px/1.35 ${T.sans}`,
+      className="shioriImagePrompt"
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setExpanded(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !expanded || !trigger.current?.offsetHeight) return;
+        event.preventDefault();
+        event.stopPropagation();
+        trigger.current.focus({ preventScroll: true });
+        setExpanded(false);
       }}
     >
-      <span style={{ minWidth: 0, flex: 1 }}>
-        {t("documents.remoteImagesBlocked", { count })}
-      </span>
       <button
+        className="shioriImageToggle"
         type="button"
-        onClick={onLoad}
-        style={{
-          flex: "0 0 auto",
-          height: 26,
-          padding: "0 12px",
-          borderRadius: 6,
-          border: `1px solid ${T.accent}`,
-          background: T.accent,
-          color: T.onAccent,
-          font: `600 12px/1 ${T.sans}`,
-          cursor: "pointer",
-        }}
+        ref={trigger}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded(!expanded)}
       >
-        {t("documents.loadRemoteImages")}
+        {t("documents.imagesBlocked")}
+        <Ic.chevDown aria-hidden />
       </button>
-      <button
-        type="button"
-        onClick={onDismiss}
-        style={{
-          flex: "0 0 auto",
-          height: 26,
-          padding: "0 9px",
-          borderRadius: 6,
-          border: `1px solid ${T.rule}`,
-          background: T.surface,
-          color: T.ink2,
-          font: `500 12px/1 ${T.sans}`,
-          cursor: "pointer",
-        }}
+      <div
+        id={panelId}
+        className="shioriImageNotice"
+        onFocus={() => setExpanded(true)}
       >
-        {t("documents.dismissRemoteImages")}
-      </button>
+        <p id={descriptionId}>{t("documents.remoteImagesBlocked")}</p>
+        <div className="shioriImageChoices">
+          <button type="button" aria-describedby={descriptionId} onClick={() => choose("block")}>
+            {t("documents.dismissRemoteImages")}
+          </button>
+          <button type="button" aria-describedby={descriptionId} onClick={() => choose("load")}>
+            {t("documents.loadRemoteImages")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -135,14 +127,37 @@ export function RemoteImageNotice({
 export function DocumentControlBar({
   leading,
   trailing,
+  onImageChoice,
 }: {
   leading?: ReactNode;
   trailing?: ReactNode;
+  onImageChoice?: (choice: RemoteImageChoice) => void;
 }) {
-  if (!leading && !trailing) return null;
+  const { t } = useTranslation();
+  const controls = useRef<HTMLDivElement>(null);
+  if (!leading && !trailing && !onImageChoice) return null;
+
+  function choose(choice: RemoteImageChoice) {
+    // Both choices disappear. Keep focus here so a repeated Enter cannot
+    // activate the next action, which can be Run in an HTML document.
+    controls.current?.focus({ preventScroll: true });
+    onImageChoice?.(choice);
+  }
+
   return (
-    <div className="shioriDocumentControls">
-      {leading ? <div className="shioriDocumentStatus">{leading}</div> : null}
+    <div
+      className="shioriDocumentControls"
+      role="group"
+      aria-label={t("documents.controls")}
+      tabIndex={-1}
+      ref={controls}
+      data-image-choice={onImageChoice ? "" : undefined}
+    >
+      {onImageChoice ? (
+        <ImageNotice choose={choose} />
+      ) : leading ? (
+        <div className="shioriDocumentStatus">{leading}</div>
+      ) : null}
       {trailing ? <div className="shioriDocumentActions">{trailing}</div> : null}
     </div>
   );
