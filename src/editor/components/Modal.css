@@ -1,0 +1,50 @@
+.shioriModalBackdrop {
+  --modal-inset: clamp(12px, 3.75vmin, 20px);
+  padding:
+    max(var(--modal-inset), var(--shiori-safe-top, 0px))
+    max(var(--modal-inset), var(--shiori-safe-right, 0px))
+    max(var(--modal-inset), var(--shiori-safe-bottom, 0px))
+    max(var(--modal-inset), var(--shiori-safe-left, 0px));
+}
+
+.shioriModalPanel {
+  /* An unbroken filename must fit inside both the flex parent and the viewport. */
+  min-inline-size: 0;
+  max-inline-size: min(100%, calc(100vw - 2 * var(--modal-inset)));
+  max-block-size: 90%;
+}
+
+.shioriModalHeader {
+  /* Leave room for the 32px Close button, its 14px inset and a gap. */
+  padding: 20px 56px 14px 22px;
+  border-block-end: 1px solid var(--opx-rule);
+  flex: 0 0 auto;
+}
+
+.shioriModalHeader h2 {
+  font: var(--opx-type-title);
+  color: var(--opx-ink);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.shioriModalHeader h2:lang(ja) {
+  line-break: strict;
+}
+
+@media (max-width: 26rem), (max-height: 24rem) {
+  .shioriModalHeader {
+    padding-block: 14px 12px;
+  }
+
+  .shioriModalHeader h2 {
+    font-size: 1.125rem;
+    text-wrap: balance;
+  }
+}
+
+@media (max-height: 24rem) {
+  .shioriModalPanel {
+    max-block-size: 100%;
+  }
+}

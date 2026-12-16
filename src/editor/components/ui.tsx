@@ -15,6 +15,7 @@ import { useEscapeClose } from "./useEscapeClose";
 import { useFixedPopoverPosition } from "./useFixedPopoverPosition";
 import { useModalFocus } from "./useModalFocus";
 import { CAPABILITIES } from "../../platform";
+import "./Modal.css";
 
 export { ExpandableColorPicker } from "./ExpandableColorPicker";
 
@@ -156,31 +157,6 @@ export function MiniIconBtn({
     >
       {children}
     </button>
-  );
-}
-
-// ────── Kbd
-export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        minWidth: 26,
-        height: 22,
-        padding: "0 7px",
-        borderRadius: 4,
-        background: T.tint,
-        color: T.dim,
-        border: `1px solid ${T.rule}`,
-        // box-sizing is border-box globally, so content area needs enough
-        // room for wide glyphs like ⌘ (U+2318) in JetBrains Mono.
-        font: `500 11.5px/1 ${T.mono}`,
-      }}
-    >
-      {children}
-    </kbd>
   );
 }
 
@@ -1145,6 +1121,7 @@ export function Modal({
   width = 520,
   closeDisabled = false,
   hideClose = false,
+  focusBody = false,
 }: {
   children: ReactNode;
   onClose: () => void;
@@ -1154,18 +1131,22 @@ export function Modal({
   width?: number;
   closeDisabled?: boolean;
   hideClose?: boolean;
+  /** For reading a document, give scrolling keys to the body on entry. */
+  focusBody?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   useEscapeClose(!closeDisabled, onClose);
   useModalFocus({ panel: panelRef });
   useEffect(() => {
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
-      panel.focus({ preventScroll: true });
+      const target = focusBody ? bodyRef.current : panel;
+      target?.focus({ preventScroll: true });
     }
-  }, []);
+  }, [focusBody]);
   // A click is dispatched on the nearest common ancestor of pointerdown and
   // pointerup. Drag-select some text inside the panel and release a few pixels
   // outside it and that ancestor is this backdrop — the panel is not on the
@@ -1188,6 +1169,7 @@ export function Modal({
             }
       }
       data-shiori-modal-open=""
+      className="shioriModalBackdrop"
       style={{
         position: "fixed",
         inset: 0,
@@ -1198,7 +1180,6 @@ export function Modal({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: 20,
         // Without this, scrolling past the end of a tall dialog hands the
         // remaining delta to the document behind it, so the page creeps away
         // underneath while the dialog looks stationary.
@@ -1218,6 +1199,7 @@ export function Modal({
       ) : null}
       <div
         ref={panelRef}
+        className="shioriModalPanel"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -1230,14 +1212,6 @@ export function Modal({
           // when the viewport is shorter than the modal contents).
           position: "relative",
           width,
-          // `maxWidth: 100%` only protects against the parent flex
-          // container; flex items default to `min-width: auto` (≈
-          // min-content) which lets a single long unbreakable token
-          // inside the modal force the box wider than the viewport.
-          // Belt-and-braces: clamp by both the parent and the viewport.
-          maxWidth: "min(100%, calc(100vw - 40px))",
-          minWidth: 0,
-          maxHeight: "90%",
           background: T.cream,
           borderRadius: 4,
           border: `1px solid ${T.rule}`,
@@ -1289,19 +1263,8 @@ export function Modal({
             <Ic.x />
           </button>
         )}
-        <div
-          style={{
-            // Reserve room on the right for the absolute close button
-            // (14 inset + 26 button = 40, plus a small gap so long
-            // titles don't run under the X glyph).
-            padding: "20px 56px 14px 22px",
-            borderBottom: `1px solid ${T.rule}`,
-            flex: "0 0 auto",
-          }}
-        >
-          <h2 id={titleId} style={{ font: T.title, color: T.ink, margin: 0 }}>
-            {title}
-          </h2>
+        <div className="shioriModalHeader">
+          <h2 id={titleId}>{title}</h2>
           {subtitle ? (
             <div
               style={{
@@ -1315,7 +1278,12 @@ export function Modal({
           ) : null}
         </div>
         <div
+          ref={bodyRef}
+          role={focusBody ? "document" : undefined}
+          aria-labelledby={focusBody ? titleId : undefined}
+          tabIndex={focusBody ? 0 : undefined}
           style={{
+            outlineOffset: -3,
             padding: footer ? "16px 22px 18px" : "16px 22px 22px",
             overflowX: "hidden",
             overflowY: "auto",
