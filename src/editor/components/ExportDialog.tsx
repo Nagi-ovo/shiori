@@ -197,14 +197,10 @@ export function ExportDialog({
     return reviewedExport.candidate.acceptance.key === key ? reviewedExport : null;
   }, [previewRequest, quality, reviewedExport]);
 
-  // The first child of Modal's scrollable body. scrollIntoView can also
-  // move the outer panel, hiding the title and Close button.
+  // Modal reveals the focused explanation, even below a very long filename.
   const feedbackRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const feedback = feedbackRef.current;
-    if (!feedback) return;
-    if (feedback.parentElement) feedback.parentElement.scrollTop = 0;
-    feedback.querySelector<HTMLElement>('[role="alert"]')?.focus({ preventScroll: true });
+    feedbackRef.current?.querySelector<HTMLElement>('[role="alert"]')?.focus({ preventScroll: true });
   }, [error, review]);
 
   useEffect(() => {
