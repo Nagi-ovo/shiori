@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { dismissUndoNotice } from "../undoableEdits";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -105,6 +106,7 @@ export function useModalFocus({
     if (!active || !node) return;
     panels.push(node);
     if (panels.length === 1) {
+      dismissUndoNotice();
       observer = new MutationObserver(updateBackground);
       document.addEventListener("keydown", onTrapKeyDown, { capture: true });
     }

@@ -39,7 +39,7 @@ import {
 } from "./thumbnailCompositor";
 import { paintThumbnail } from "./thumbnailPaint";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { toast } from "../toast";
+import { usePageRemoval } from "../undoableEdits";
 import { pdfPaperColor } from "../../design/pdfPaperTone";
 import { useEscapeClose } from "./useEscapeClose";
 import { placePageMenu, type PageMenuPlacement } from "./pageMenuPlacement";
@@ -90,19 +90,9 @@ export function Thumbnails({
   const activePageId = useEditorStore((s) => s.activePageId);
   const goToPage = useEditorStore((s) => s.goToPage);
   const setShowThumbs = useEditorStore((s) => s.setShowThumbs);
-  const deletePage = useEditorStore((s) => s.deletePage);
-  const undo = useEditorStore((s) => s.undo);
+  const removePage = usePageRemoval();
   const rotatePage = useEditorStore((s) => s.rotatePage);
   const duplicatePage = useEditorStore((s) => s.duplicatePage);
-  const deletePageWithUndo = (id: string) => {
-    const idx = pages.findIndex((p) => p.id === id);
-    if (idx < 0) return;
-    deletePage(id);
-    toast.showAction(t("toast.deletedPage", { page: idx + 1 }), {
-      label: t("toast.undo"),
-      onClick: () => undo(),
-    });
-  };
   const insertBlankPage = useEditorStore((s) => s.insertBlankPage);
   const movePage = useEditorStore((s) => s.movePage);
   const preRenderThumbs = useAppStore((s) => s.prefs.preRenderThumbs);
@@ -406,7 +396,7 @@ export function Thumbnails({
                   preRender={preRender}
                   paperColor={paperColor}
                   onClick={() => jumpToPage(p.id)}
-                  onDelete={() => deletePageWithUndo(p.id)}
+                  onDelete={removePage && (() => removePage(p.id))}
                   onRotate={() => rotatePage(p.id, 90)}
                   onDuplicate={() => duplicatePage(p.id)}
                   onContextMenu={(x, y) => setMenu({ pageId: p.id, x, y })}
@@ -425,7 +415,7 @@ export function Thumbnails({
           pdfInsertionBusy={pdfInsertionBusy}
           onRotate={() => rotatePage(menu.pageId, 90)}
           onDuplicate={() => duplicatePage(menu.pageId)}
-          onDelete={() => deletePageWithUndo(menu.pageId)}
+          onDelete={removePage && (() => removePage(menu.pageId))}
           onClose={() => setMenu(null)}
         />
       ) : null}
@@ -737,7 +727,6 @@ function PageMenuItem({
         color: tone === "danger" ? T.rect : T.ink2,
         textAlign: "start",
         fontFamily: T.sans,
-        cursor: disabled ? "progress" : "pointer",
       }}
     >
       <span
@@ -815,7 +804,7 @@ function Thumb({
   preRender: boolean;
   paperColor: string | null;
   onClick: () => void;
-  onDelete: () => void;
+  onDelete: (() => void) | undefined;
   onRotate: () => void;
   onDuplicate: () => void;
   onContextMenu: (x: number, y: number) => void;
@@ -1031,9 +1020,10 @@ function Thumb({
             </MiniIconBtn>
             <MiniIconBtn
               title={t("thumbs.delete")}
+              disabled={!onDelete}
               onClick={(e) => {
                 e.stopPropagation();
-                onDelete();
+                onDelete?.();
               }}
             >
               <Ic.trash />
@@ -1063,7 +1053,7 @@ function ThumbContextMenu({
   pdfInsertionBusy: boolean;
   onRotate: () => void;
   onDuplicate: () => void;
-  onDelete: () => void;
+  onDelete: (() => void) | undefined;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -1120,7 +1110,8 @@ function ThumbContextMenu({
     },
     {
       label: t("thumbs.delete"),
-      action: onDelete,
+      action: () => onDelete?.(),
+      disabled: !onDelete,
       icon: <Ic.trash width={16} height={16} />,
       tone: "danger",
     },
