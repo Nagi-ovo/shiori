@@ -960,11 +960,10 @@
     }
   },
   "landing": {
-    "heroLine1": "読むものすべてを、",
-    "heroAccent": "静かに読み、注釈し、届ける。",
-    "dropTitleIdle": "文書をここにドロップ",
     "dropTitleActive": "ドロップして開く",
-    "dropHint": "または選んで開く — Word / Markdown / HTML も対応 · ベータ制限 {{maxSize}} / {{maxPages}} ページ · その場で開きます",
+    "dropHint": "またはここにファイルをドロップ",
+    "formats": "PDF、DOCX、Markdown、HTML",
+    "pdfLimits": "PDF は {{maxSize}} MiB、{{maxPages}} ページまで",
     "openFile": "ファイルを開く",
     "openTabs": "開いているタブ",
     "tabNumber": "タブ {{number}}",
@@ -975,21 +974,14 @@
     "formatMarkdown": "Markdown",
     "formatHtml": "HTML",
     "formatPdf": "PDF",
-    "valueProps": {
-      "offline": "完全オフライン動作",
-      "noSignin": "サインイン不要",
-      "keyboard": "キーボード優先",
-      "oss": "データはデバイスから出ません"
-    },
     "footer": {
-      "version": "Shiori · v {{version}}",
+      "version": "v{{version}}",
       "feedback": "フィードバック",
       "feedbackTitle": "フィードバックとロードマップを開く",
-      "shortcuts": "⌘ ? でショートカット"
+      "shortcuts": "⌘ + /"
     },
     "recentHeader": "最近の文書",
-    "recentEmpty": "まだ何もありません。文書を開くとここに表示されます。",
-    "recentUnsupported": "このブラウザでは最近使った文書を自動で開けません。ファイルを開くから同じファイルを選び直してください — 注釈は端末内に保存されており、そのまま戻ります。",
+    "recentUnsupported": "このブラウザーで文書を開き直すには、同じファイルをもう一度選んでください。注釈はこの端末に保存されます。",
     "forgetRecent": "「{{name}}」を最近の文書から削除",
     "recentChanged": "最近の文書が更新されました。一覧を確認してもう一度お試しください。",
     "recentUnavailable": "最近の文書を更新できませんでした。もう一度お試しください。",

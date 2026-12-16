@@ -960,11 +960,10 @@
     }
   },
   "landing": {
-    "heroLine1": "更安静地读、批注、",
-    "heroAccent": "交付你读到的一切。",
-    "dropTitleIdle": "把文档拖到这里",
     "dropTitleActive": "松开以打开",
-    "dropHint": "或点击打开 — 也支持 Word / Markdown / HTML · beta 限制 {{maxSize}} 或 {{maxPages}} 页 · 原地打开",
+    "dropHint": "或将文件拖到这里",
+    "formats": "PDF、DOCX、Markdown 和 HTML",
+    "pdfLimits": "PDF 最大 {{maxSize}} MiB，最多 {{maxPages}} 页",
     "openFile": "打开文件",
     "openTabs": "已打开的标签页",
     "tabNumber": "标签页 {{number}}",
@@ -975,21 +974,14 @@
     "formatMarkdown": "Markdown",
     "formatHtml": "HTML",
     "formatPdf": "PDF",
-    "valueProps": {
-      "offline": "完全离线运行",
-      "noSignin": "无需登录",
-      "keyboard": "键盘优先",
-      "oss": "数据不离开你的机器"
-    },
     "footer": {
-      "version": "Shiori · v {{version}}",
+      "version": "v{{version}}",
       "feedback": "反馈",
       "feedbackTitle": "打开反馈和路线图",
-      "shortcuts": "⌘ ? 查看快捷键"
+      "shortcuts": "⌘ + /"
     },
     "recentHeader": "最近的文档",
-    "recentEmpty": "还没有打开过文档。打开一个，这里会出现它。",
-    "recentUnsupported": "当前浏览器无法自动重开最近文档。用打开文件重新选择同一个文件即可 — 批注保存在本机，会原样找回。",
+    "recentUnsupported": "如需在此浏览器中重新打开文档，请再次选择同一文件。批注保存在此设备上。",
     "forgetRecent": "从最近文档中移除“{{name}}”",
     "recentChanged": "最近文档已更新，请确认后重试。",
     "recentUnavailable": "无法更新最近文档，请重试。",

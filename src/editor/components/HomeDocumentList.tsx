@@ -58,14 +58,14 @@ export function HomeDocumentList({
 
   return (
     <>
-      <div className="shioriHomeDocuments" data-landing-recent-list ref={list}>
+      <div className="shioriHomeDocuments" ref={list}>
         {tabs.length > 0 && (
           <section aria-labelledby="landing-open-heading">
             <h2 id="landing-open-heading">{t("landing.openTabs")} <span>{tabs.length}</span></h2>
             {rows(tabs)}
           </section>
         )}
-        {(recent.length > 0 || retry || tabs.length === 0) && (
+        {(recent.length > 0 || retry) && (
           <section aria-labelledby="landing-recent-heading">
             <h2 id="landing-recent-heading">{t("landing.recentHeader")}</h2>
             {retry ? (
@@ -78,12 +78,11 @@ export function HomeDocumentList({
                   {t("landing.retryHistory")}
                 </button>
               </div>
-            ) : recent.length > 0 ? rows(recent) : (
-              <p className="shioriHomeEmpty">
-                {t(showPickerHint ? "landing.recentUnsupported" : "landing.recentEmpty")}
-              </p>
-            )}
+            ) : rows(recent)}
           </section>
+        )}
+        {!tabs.length && !recent.length && !retry && showPickerHint && (
+          <p className="shioriHomeEmpty">{t("landing.recentUnsupported")}</p>
         )}
       </div>
       {review && <RemoveDialog review={review} onConfirm={review.confirm} />}

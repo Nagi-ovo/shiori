@@ -85,32 +85,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Smooth light ⇄ dark swap. Added as a transient class on <html>
-   for ~320ms around the setPrefs call, so transitions only fire
-   during the theme toggle — not during every hover that happens to
-   change background/colour. !important is needed to beat inline
-   `transition:` declarations on interactive elements (buttons etc.)
-   for the duration of the swap. */
-html.theme-transitioning,
-html.theme-transitioning *,
-html.theme-transitioning *::before,
-html.theme-transitioning *::after {
-  transition: background-color 320ms ease,
-              color 320ms ease,
-              border-color 320ms ease,
-              fill 320ms ease,
-              stroke 320ms ease,
-              box-shadow 320ms ease !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  html.theme-transitioning,
-  html.theme-transitioning *,
-  html.theme-transitioning *::before,
-  html.theme-transitioning *::after {
-    transition: none !important;
-  }
-}
-
 /* Live CLI annotation choreography. The PDF model is committed in full before
    these presentation-only keyframes begin; only composited paint properties
    move, so large PDF canvases never reflow while a batch is being revealed. */
@@ -195,38 +169,10 @@ html.theme-transitioning *::after {
   background: var(--opx-rectGhost);
 }
 
-/* Landing metadata sits in normal flow now, so its controls can use real
-   hit areas instead of a tiny floating pill. Keep the interaction treatment
-   deliberately quiet: the document CTA remains the page's primary action. */
-.shioriLandingSystemButton,
-.shioriLandingFooterAction {
-  appearance: none;
-  transition-property: background-color, border-color, color;
-  transition-duration: 120ms;
-  transition-timing-function: ease-out;
-}
-
-.shioriLandingSystemButton:hover {
-  background: var(--opx-accentGhost) !important;
-  border-color: var(--opx-accent) !important;
-  color: var(--opx-accentText) !important;
-}
-
-.shioriLandingFooterAction:hover {
-  background: var(--opx-hoverTint) !important;
-  color: var(--opx-ink) !important;
-}
-
-.shioriLandingSystemButton:active,
-.shioriLandingFooterAction:active {
-  background: var(--opx-accentSoft) !important;
-}
-
 /* Global reduced-motion (WCAG 2.3.3): snap every CSS animation and transition
    to near-instant when the OS asks to minimise motion — covers the toast and
    settings-panel keyframes and any future ones. Kept at 0.01ms rather than
-   `none` so animationend/transitionend still fire for code awaiting them.
-   Decorative JS loops (the landing ink-drip) gate themselves via matchMedia. */
+   `none` so animationend/transitionend still fire for code awaiting them. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

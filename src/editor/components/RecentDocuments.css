@@ -95,6 +95,10 @@
   color: var(--opx-ink);
 }
 
+.shioriHomeDocuments:not(:empty) {
+  margin-block-start: clamp(24px, 4vh, 40px);
+}
+
 .shioriHomeDocuments section + section {
   margin-block-start: 32px;
 }
@@ -119,12 +123,12 @@
 }
 
 .shioriHomeFiles li {
-  padding: 5px 0;
+  padding: 3px 0;
   border-block-end: 1px solid var(--opx-rule);
 }
 
 .shioriHomeRow {
-  --preview: 57px;
+  --preview: 48px;
   --gutter: 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -163,7 +167,7 @@
   inset: 0;
   inline-size: 600px;
   block-size: 774px;
-  transform: scale(0.095);
+  transform: scale(0.08);
   transform-origin: top left;
   border: 0;
   background: white;

@@ -973,11 +973,10 @@
     }
   },
   "landing": {
-    "heroLine1": "Read, annotate, and deliver",
-    "heroAccent": "everything you read — quietly.",
-    "dropTitleIdle": "Drop a document anywhere",
     "dropTitleActive": "Drop to open",
-    "dropHint": "Or open one — also Word, Markdown & HTML · beta limit {{maxSize}} or {{maxPages}} pages · opens in place",
+    "dropHint": "or drop files here",
+    "formats": "PDF, DOCX, Markdown and HTML",
+    "pdfLimits": "PDFs up to {{maxSize}} MiB and {{maxPages}} pages",
     "openFile": "Open file",
     "openTabs": "Open tabs",
     "tabNumber": "Tab {{number}}",
@@ -988,21 +987,14 @@
     "formatMarkdown": "Markdown",
     "formatHtml": "HTML",
     "formatPdf": "PDF",
-    "valueProps": {
-      "offline": "Runs entirely offline",
-      "noSignin": "No sign-in required",
-      "keyboard": "Keyboard-first",
-      "oss": "Nothing leaves your machine"
-    },
     "footer": {
-      "version": "Shiori · v {{version}}",
+      "version": "v{{version}}",
       "feedback": "Feedback",
       "feedbackTitle": "Open feedback and roadmap",
-      "shortcuts": "⌘ ? for shortcuts"
+      "shortcuts": "⌘ + /"
     },
     "recentHeader": "Recent documents",
-    "recentEmpty": "Nothing here yet. Open a document and it'll show up.",
-    "recentUnsupported": "This browser cannot reopen recent documents automatically. Use Open file to pick the same file again — your annotations are saved on this device and come right back.",
+    "recentUnsupported": "To reopen a document in this browser, pick the same file again. Shiori keeps your annotations on this device.",
     "forgetRecent": "Remove {{name}} from recent documents",
     "recentChanged": "Recent documents changed. Check the list and try again.",
     "recentUnavailable": "Shiori couldn’t update recent documents. Try again.",
