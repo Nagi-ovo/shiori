@@ -7,10 +7,11 @@ import {
   resolveMarkdownAppearance,
 } from "../../documents/markdownAppearance";
 import { DocumentViewer } from "../../editor/components/DocumentViewer";
+import { Ic } from "../../editor/components/icons";
 import { MarkdownAppearancePicker } from "../../editor/components/MarkdownAppearancePicker";
 import { ZoomControls } from "../../editor/components/ZoomControls";
 import { useAppStore, type PrefsTheme } from "../../editor/store/store";
-import { readLocalDocumentImage } from "../../platform";
+import { CAPABILITIES, readLocalDocumentImage, writeBackTarget } from "../../platform";
 import type { WorkspaceTextViewMode } from "../../storage/workspace";
 import {
   patchTabTextView,
@@ -52,6 +53,14 @@ export function TextViewport({
   // A file that was not UTF-8 is shown read only: its text is a lossy reading,
   // and saving edits would replace the original bytes with U+FFFD.
   const editable = textKind === "markdown" && tab.textLossy !== true;
+  const saveAction = writeBackTarget(tab.source)
+    ? "saveToFile"
+    : CAPABILITIES.nativePaths
+      ? "saveCopy"
+      : CAPABILITIES.mobileShareExport
+        ? "shareCopy"
+        : "downloadCopy";
+  const saveLabel = t(`documents.${saveAction}`);
   const markdownMode: WorkspaceTextViewMode = editable
     ? (tab.textView?.mode ?? "preview")
     : "preview";
@@ -109,35 +118,17 @@ export function TextViewport({
           {tab.textDirty === true ? (
             <button
               type="button"
-              title={t("documents.saveToFileHint")}
-              aria-label={t("documents.saveToFileHint")}
+              className="shioriTextSave"
+              data-download={saveAction === "downloadCopy" || undefined}
+              title={saveAction === "saveToFile" ? t("documents.saveToFileHint") : saveLabel}
+              aria-label={saveLabel}
+              aria-keyshortcuts="Control+S Meta+S"
               onClick={() => {
                 void textSources.saveToSource(tab.id);
               }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                height: 28,
-                padding: "0 10px",
-                font: `600 12.5px/1 ${T.sans}`,
-                color: T.accent,
-                background: T.surface,
-                border: `1px solid ${T.accent}`,
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
             >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: T.accent,
-                }}
-              />
-              {t("documents.saveToFile")}
+              {saveAction === "downloadCopy" ? <Ic.download width={16} height={16} aria-hidden /> : null}
+              <span>{saveLabel}</span>
             </button>
           ) : null}
           {textKind === "markdown" ? (

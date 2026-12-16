@@ -1,6 +1,8 @@
-import { sourceKey, type DocumentKind, type DocumentSource } from "../../documents/types";
+import {
+  isTextDocumentKind, sourceKey, type DocumentKind, type DocumentSource,
+} from "../../documents/types";
 import { documentOpenMayContinue } from "../../editor/openIntent";
-import { canDedupeByContent } from "../tabSources";
+import { canDedupeByContent, textReopenCacheId } from "../tabSources";
 import type { WorkspaceRuntimeTab } from "../types";
 import type { NavigationClaim } from "../workspaceStore";
 import type { IntakePorts } from "./types";
@@ -67,15 +69,28 @@ async function cachedSourceIsUsable(
 }
 
 /** The open tab that already holds this document, by source or by content. */
-export async function findExistingTab(
-  ports: IntakePorts,
-  kind: DocumentKind,
-  candidate: DocumentSource,
-  hash: string,
-): Promise<WorkspaceRuntimeTab | null> {
+export async function findExistingTab({
+  ports, kind, candidate, hash, selectedCopyId,
+}: {
+  ports: IntakePorts;
+  kind: DocumentKind;
+  candidate: DocumentSource;
+  hash: string;
+  selectedCopyId?: string;
+}): Promise<WorkspaceRuntimeTab | null> {
   const candidateKey = sourceKey(candidate);
+  let cleanText: WorkspaceRuntimeTab | null = null;
   for (const tab of ports.store.getState().tabs) {
     if (tab.kind !== kind) continue;
+    // A reader picking a saved edit asked for those bytes, even if another
+    // editor still has the same original open. A plain file pick below can
+    // reuse that file's tab, preferring its edited edition if both are open.
+    if (selectedCopyId && isTextDocumentKind(kind)) {
+      if (textReopenCacheId(tab) === selectedCopyId && await cachedSourceIsUsable(ports, tab)) {
+        return tab;
+      }
+      continue;
+    }
     const sameSource = Boolean(
       candidateKey && sourceKey(tab.source) === candidateKey,
     );
@@ -87,7 +102,8 @@ export async function findExistingTab(
     );
     if (!sameSource && !sameContent) continue;
     if (!(await cachedSourceIsUsable(ports, tab))) continue;
-    return tab;
+    if (!isTextDocumentKind(kind) || tab.textDirty) return tab;
+    cleanText ??= tab;
   }
-  return null;
+  return cleanText;
 }

@@ -98,7 +98,10 @@ export async function openNonPdf(
     (tabSource.type !== "cache" ? sourcePayload.cacheId : undefined);
   const existing = options.skipDuplicateCheck
     ? null
-    : await findExistingTab(ports, payload.kind, tabSource, contentHash);
+    : await findExistingTab({
+        ports, kind: payload.kind, candidate: tabSource, hash: contentHash,
+        selectedCopyId: payload.cacheId,
+      });
   if (existing && existing.id !== options.tabId) {
     if (
       sourcePayload.cacheId &&

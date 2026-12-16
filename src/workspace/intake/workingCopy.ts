@@ -12,6 +12,7 @@ type OpenedContent = {
   hash: string;
   textDirty?: boolean;
   sourceHash?: string;
+  publishedTextCopyId?: string;
 };
 
 // Verify the association with these exact bytes before trusting any saved
@@ -45,7 +46,10 @@ export async function resolveWorkingCopy({
       candidate.id === options.tabId &&
       candidate.workingCopyCacheId === options.workingCopyCacheId,
     );
-    return { payload, hash, textDirty: tab?.textDirty ?? true, sourceHash: tab?.sourceHash };
+    return {
+      payload, hash, textDirty: tab?.textDirty ?? true, sourceHash: tab?.sourceHash,
+      publishedTextCopyId: tab?.publishedTextCopyId,
+    };
   }
 
   const source = sourceForPayload(payload);

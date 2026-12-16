@@ -18,7 +18,7 @@ export type TextSourceNotice =
   | { kind: "workingCopySaveFailed"; error: unknown }
   | { kind: "savedNoChanges" }
   | { kind: "saved"; name: string }
-  | { kind: "savedAs"; path: string }
+  | { kind: "savedAs"; path: string; platform: Extract<SaveResult, { status: "saved" }>["platform"] }
   | { kind: "saveOriginMissing"; title: string }
   | { kind: "savePermissionDenied"; title: string }
   | { kind: "saveEncodingUnsupported"; title: string }
@@ -270,19 +270,19 @@ export function createTextSources(ports: TextSourcePorts) {
           const result = await ports.writeBack.saveAs(bytes, tab.title, mime);
           if (result.status !== "saved") return;
           await markSaved();
-          ports.notify({ kind: "savedAs", path: result.path });
+          ports.notify({ kind: "savedAs", path: result.path, platform: result.platform });
         };
-        if (!target) {
-          // On the web a dropped or cached document has no handle, so it is
-          // downloaded. On desktop it is backed only by the workspace cache.
-          if (ports.writeBack.requiresOrigin) {
-            ports.notify({ kind: "saveOriginMissing", title: tab.title });
+        try {
+          if (!target) {
+            // Independent local copies have no file to overwrite. Save As
+            // lets the user keep one even if another editor owns the file.
+            if (ports.writeBack.requiresOrigin && tab.source.type !== "cache") {
+              ports.notify({ kind: "saveOriginMissing", title: tab.title });
+              return;
+            }
+            await saveAs();
             return;
           }
-          await saveAs();
-          return;
-        }
-        try {
           // Read when the write runs, not when it was asked for: an earlier
           // save still in the queue moves it.
           const expected = store

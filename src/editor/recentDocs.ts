@@ -289,8 +289,46 @@ type RecentChange =
   | { kind: "relocate"; entry: NewEntry; previous: RecentEntry }
   | { kind: "revision"; entry: NewEntry; previousCacheId: string };
 
-function remember(change: RecentChange): boolean {
+type LinkedEdit = {
+  entry: NewEntry;
+  previousCacheId?: string;
+};
+
+// A path or handle names a file, not the version being edited. Only the
+// editor whose last published copy is still here may advance that version.
+// A second window can publish its own independent copy using the ordinary
+// cache-only history rules. It carries no authority over the original.
+export function recordLinkedText({ entry, previousCacheId }: LinkedEdit): boolean {
   const rows = readIndex();
+  if (!rows) return false;
+  const current = rows.find((row) =>
+    row.kind === "document" && (entry.path
+      ? row.data.path === entry.path
+      : entry.webFileHandleId && row.data.webFileHandleId === entry.webFileHandleId),
+  );
+  const linked = current?.kind === "document" ? current.data : undefined;
+  const synced = !entry.textDirty && entry.hash && entry.hash === entry.sourceHash;
+  if (
+    linked && hasLocalWork(linked) &&
+    linked.cacheId !== entry.cacheId && linked.cacheId !== previousCacheId &&
+    !(synced && entry.hash === linked.hash)
+  ) {
+    if (!entry.cacheId) return true;
+    // A clean visit has no work to preserve. After an explicit save still
+    // clear the unsaved marker on an independent copy we already published.
+    if (synced && !rows.some((row) =>
+      row.kind === "document" && !row.data.path && !row.data.webFileHandleId &&
+      row.data.cacheId === previousCacheId,
+    )) return true;
+    entry = { ...entry, path: undefined, webFileHandleId: undefined, sourceHash: undefined };
+  }
+  return remember(previousCacheId
+    ? { kind: "revision", entry, previousCacheId, rows }
+    : { kind: "visit", entry, rows });
+}
+
+function remember(change: RecentChange & { rows?: StoredRow[] }): boolean {
+  const rows = change.rows ?? readIndex();
   if (!rows) return false;
   const { entry } = change;
   const key = recentEntryKey(entry);

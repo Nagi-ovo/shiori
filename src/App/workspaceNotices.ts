@@ -32,10 +32,7 @@ export function showTextSourceNotice(notice: TextSourceNotice, t: Translate): vo
       toast.show(t("documents.saved", { name: notice.name }));
       break;
     case "savedAs":
-      toast.show(
-        t("toast.savedAs", { path: notice.path }),
-        t("toast.savedAsHint"),
-      );
+      toast.showSaved(notice.platform, notice.path);
       break;
     case "saveOriginMissing":
       toast.error(t("documents.saveOriginMissing"), notice.title);

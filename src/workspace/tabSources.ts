@@ -31,6 +31,14 @@ export function publishTextRecent({
 }): boolean {
   if (!record(tab)) return false;
   const { workingCopyCacheId, source } = tab;
+  if (workingCopyCacheId && (source.type === "path" || source.type === "webFileHandle") &&
+      tab.publishedTextCopyId !== workingCopyCacheId) {
+    store.getState().updateTab(tab.id, (current) =>
+      current.workingCopyCacheId === workingCopyCacheId
+        ? { ...current, publishedTextCopyId: workingCopyCacheId }
+        : current,
+    );
+  }
   if (workingCopyCacheId && source.type === "cache" && source.id !== workingCopyCacheId) {
     store.getState().updateTab(tab.id, (current) =>
       current.source.type === "cache" && current.source.id === source.id &&

@@ -112,6 +112,24 @@ describe("Landing recent documents", () => {
     expect(opened[0]).toMatchObject(notes);
   });
 
+  test("distinguishes an edited original and a separate unsaved copy with the same name", () => {
+    const note = {
+      kind: "markdown", name: "Meeting.md", pages: 0, textDirty: true, size: 92,
+    } satisfies Omit<RecentEntry, "savedAt">;
+    recordRecent({ ...note, webFileHandleId: "file", cacheId: "linked" });
+    recordRecent({ ...note, cacheId: "separate" });
+    const reopened: string[] = [];
+    const view = renderLanding({
+      onReopen: async (entry) => {
+        if (entry.cacheId) reopened.push(entry.cacheId);
+        return true;
+      },
+    });
+    expect(view.getByText("Unsaved edits")).toBeTruthy();
+    fireEvent.click(view.getByText("Unsaved copy"));
+    expect(reopened).toEqual(["separate"]);
+  });
+
   test("shows an app-local Markdown recent on desktop and web", async () => {
     recordRecent({
       name: "notes.md",

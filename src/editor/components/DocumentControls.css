@@ -1,0 +1,57 @@
+.shioriDocumentControls,
+.shioriDocumentStatus,
+.shioriDocumentActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-inline-size: 0;
+}
+
+.shioriDocumentControls {
+  container: document-controls / inline-size;
+  flex: none;
+  min-block-size: 36px;
+  padding: 4px 12px;
+  background: var(--opx-paper);
+  border-block-end: 1px solid var(--opx-rule);
+}
+
+.shioriDocumentStatus {
+  flex: 1 1 auto;
+}
+
+.shioriDocumentActions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.shioriTextSave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 4px 10px;
+  font: var(--opx-type-control);
+  color: var(--opx-accentText);
+  background: var(--opx-surface);
+  border: 1px solid var(--opx-accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.shioriTextSave:hover {
+  background: var(--opx-accentSoft);
+}
+
+@container document-controls (max-width: 22rem) {
+  .shioriTextSave[data-download] {
+    min-inline-size: 36px;
+    padding-inline: 6px;
+  }
+
+  .shioriTextSave[data-download] span {
+    display: none;
+  }
+}

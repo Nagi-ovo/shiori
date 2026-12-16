@@ -98,7 +98,7 @@ async function runPdfOpen(
       explicitPdfView ?? defaultPdfView(settings.compactLayout);
     const existing = options.skipDuplicateCheck
       ? null
-      : await findExistingTab(ports, "pdf", tabSource, hash);
+      : await findExistingTab({ ports, kind: "pdf", candidate: tabSource, hash });
     if (existing && existing.id !== options.tabId) {
       if (
         sourcePayload.cacheId &&
