@@ -29,6 +29,12 @@ export async function retryPassword({
   ports: IntakePorts;
 }): Promise<PendingPassword | undefined> {
   const { input, options } = pending;
+  if (options.tabId) {
+    // A restore may have been closed or replaced while its prompt waited
+    // behind another PDF. Never replace an editor that is already live.
+    const tab = ports.store.getState().tabs.find((item) => item.id === options.tabId);
+    if (tab?.status !== "loading" && tab?.status !== "unavailable") return;
+  }
   // A new navigation during the cache read must win the screen.
   const claim = ports.store.getState().claimOpen(options.foregroundIntent);
   const bytes = await selectedBytes({ input, sources: ports.sources });

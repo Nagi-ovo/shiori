@@ -97,7 +97,7 @@ export type IntakePorts = {
 
   /** Saves the document on screen before another replaces it; false = stay. */
   persistActive: () => Promise<boolean>;
-  activateLoadedTab: (tabId: string) => Promise<void>;
+  reuseTab: (request: { tabId: string; claim: NavigationClaim }) => Promise<void>;
   /** A restore that lost its claim; the cold loader reads this back. */
   markSuperseded: (tabId: string) => void;
 

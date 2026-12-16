@@ -241,7 +241,7 @@ function AppContent({
     setLiveContextTransitioning,
     tabFlows,
   ]);
-  const activateLoadedTab = tabFlows.activate;
+  const { reuseTab } = tabFlows;
 
   useEffect(() => {
     if (
@@ -320,7 +320,7 @@ function AppContent({
       isMobile,
       flushTextSources: flushPendingTextSources,
       persistActivePdf: persistActivePdfSession,
-      activateLoadedTab,
+      reuseTab,
       activeEditor: getActiveEditorStore,
       showEditor: activateEditorStore,
       reserveResidentSlot: reservePdfResidentCapacity,
@@ -331,7 +331,7 @@ function AppContent({
   }, [
     acquisition,
     activateEditorStore,
-    activateLoadedTab,
+    reuseTab,
     flushPendingTextSources,
     getActiveEditorStore,
     intake,
@@ -372,7 +372,7 @@ function AppContent({
   // file associations, mobile share/open queue, browser panel nav/open.
   const { openPlatformPath } = useDocumentIntake({
     handleDocumentPayload,
-    handleFile: acquisition.openFile,
+    handleFiles: acquisition.openFiles,
     handleFolderPath: mountFolderPath,
     setNativeExpired,
   });

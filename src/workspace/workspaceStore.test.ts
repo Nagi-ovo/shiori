@@ -22,10 +22,28 @@ describe("navigation claims", () => {
     const batch = store.getState().claimForegroundIntent();
     store.getState().claimOpen(batch);
 
-    store.getState().claimNavigation();
+    const clicked = store.getState().claimNavigation();
     const late = store.getState().claimOpen(batch);
 
-    expect(late.isCurrent()).toBe(true);
     expect(late.ownsForeground()).toBe(false);
+    expect(clicked.ownsForeground()).toBe(true);
+  });
+
+  test("slow reads and password retries cannot cancel the next selection", () => {
+    const store = workspace();
+    const first = store.getState().claimForegroundIntent();
+    const next = store.getState().claimForegroundIntent();
+    const report = store.getState().claimOpen(next);
+    const oldFile = store.getState().claimOpen(first);
+    const retry = store.getState().claimOpen(oldFile.retryIntent);
+
+    expect(oldFile.ownsForeground()).toBe(false);
+    expect(retry.ownsForeground()).toBe(false);
+    expect(report.ownsForeground()).toBe(true);
+
+    const choice = store.getState().claimNavigation();
+    expect(oldFile.ownsForeground()).toBe(false);
+    expect(report.ownsForeground()).toBe(false);
+    expect(choice.ownsForeground()).toBe(true);
   });
 });

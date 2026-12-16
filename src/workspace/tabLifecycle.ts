@@ -1,6 +1,6 @@
 import { publishTextRecent } from "./tabSources";
 import type { WorkspaceRuntimeTab } from "./types";
-import type { WorkspaceStore } from "./workspaceStore";
+import type { NavigationClaim, WorkspaceStore } from "./workspaceStore";
 
 /**
  * Switching to and closing workspace tabs.
@@ -15,27 +15,38 @@ import type { WorkspaceStore } from "./workspaceStore";
 
 type Tab = WorkspaceRuntimeTab;
 
+export type TabActivation =
+  | { kind: "navigate"; target: Tab | null }
+  | { kind: "reuse"; target: Tab; claim: NavigationClaim };
+
+type ApplyActivation = (activation: TabActivation) => void | Promise<void>;
+
 export type ActivateTabPorts = {
   store: WorkspaceStore;
   flushTextSources: (tabId: string | undefined) => Promise<void>;
   /** Persists the visible PDF; false means it could not, so stay put. */
   persistActivePdf: () => Promise<boolean>;
-  /** Clears per-document UI state (password prompt, errors) before the swap. */
-  beforeActivate: () => void;
-  applyActivation: (target: Tab | null) => void;
+  clearPasswordPrompt: () => void;
+  clearError: () => void;
+  applyActivation: ApplyActivation;
   setTransitioning: (transitioning: boolean) => void;
   /** The text tab being left could not be saved; the switch did not happen. */
   reportTextSaveFailed: (leaving: Tab | undefined, error: unknown) => void;
 };
 
-export async function activateTab(
-  tabId: string,
-  ports: ActivateTabPorts,
-): Promise<void> {
+type ActivateRequest = { tabId: string; ports: ActivateTabPorts } & (
+  | { kind: "navigate" }
+  | { kind: "reuse"; claim: NavigationClaim }
+);
+
+export async function activateTab(request: ActivateRequest): Promise<void> {
+  const { kind, tabId, ports } = request;
   const { store } = ports;
-  // Claimed even for a no-op click: the click still supersedes in-flight
-  // opens, which then finish in the background.
-  const claim = store.getState().claimNavigation();
+  // Even a click on the current tab supersedes in-flight opens. Intake
+  // already claimed its selection before it discovered the existing tab.
+  const claim = kind === "reuse"
+    ? request.claim
+    : store.getState().claimNavigation();
   const target = store.getState().tabs.find((tab) => tab.id === tabId);
   if (!target || tabId === store.getState().activeTabId) return;
   ports.setTransitioning(true);
@@ -54,12 +65,18 @@ export async function activateTab(
     }
     if (!(await ports.persistActivePdf())) return;
     // The reader's latest choice wins, not whichever flow finishes last.
-    if (!claim.isCurrent()) return;
+    if (!claim.ownsForeground()) return;
     // The tab may have been closed or rewritten while the flushes ran.
     const freshTarget = store.getState().tabs.find((tab) => tab.id === tabId);
     if (!freshTarget) return;
-    ports.beforeActivate();
-    ports.applyActivation(freshTarget);
+    if (kind === "navigate") ports.clearPasswordPrompt();
+    ports.clearError();
+    if (kind === "reuse") {
+      // The next file waits for this restore or its password request. The
+      // visible swap ends synchronously, just as it does on a tab click.
+      return ports.applyActivation({ kind, target: freshTarget, claim });
+    }
+    void ports.applyActivation({ kind, target: freshTarget });
   } finally {
     ports.setTransitioning(false);
   }
@@ -76,7 +93,7 @@ export type GoHomePorts = {
   recordTextRecent: (tab: Tab) => boolean;
   reportTextSaveFailed: () => void;
   clearPasswordPrompt: () => void;
-  applyActivation: (target: Tab | null) => void;
+  applyActivation: ApplyActivation;
 };
 
 /**
@@ -88,7 +105,7 @@ export async function goHome(ports: GoHomePorts): Promise<void> {
   const claim = store.getState().claimNavigation();
   if (store.getState().activeTabId) {
     if (!(await ports.persistActive())) return;
-    if (!claim.isCurrent()) return;
+    if (!claim.ownsForeground()) return;
     // The landing lists recents, so every open text tab must be reachable
     // from there. PDFs record on open with their real page count.
     let recorded = true;
@@ -101,7 +118,7 @@ export async function goHome(ports: GoHomePorts): Promise<void> {
     }
     ports.clearPasswordPrompt();
   }
-  ports.applyActivation(null);
+  void ports.applyActivation({ kind: "navigate", target: null });
 }
 
 export type CloseTabPorts = {
@@ -126,7 +143,7 @@ export type CloseTabPorts = {
   reportDraftSaveFailed: (tab: Tab, error: unknown) => void;
   reportClosedUnexported: (tab: Tab) => void;
   clearPasswordPrompt: () => void;
-  applyActivation: (target: Tab | null) => void;
+  applyActivation: ApplyActivation;
 };
 
 type Snapshot = {
@@ -220,7 +237,7 @@ export async function closeTab(
     ports.clearPasswordPrompt();
     // A suspended next tab gets the same empty loading boundary as an explicit
     // tab click, and loads the same way (planTabActivation's last step).
-    ports.applyActivation(next);
+    void ports.applyActivation({ kind: "navigate", target: next });
   }
   await ports.releaseRuntime(closing, activeDocument);
 }

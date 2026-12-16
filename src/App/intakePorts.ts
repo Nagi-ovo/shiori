@@ -66,7 +66,7 @@ type Live = {
   isMobile: boolean;
   flushTextSources: (tabId?: string) => Promise<void>;
   persistActivePdf: () => Promise<boolean>;
-  activateLoadedTab: (tabId: string) => Promise<void>;
+  reuseTab: ColdLoadPorts["reuseTab"];
   activeEditor: () => PdfEditorStoreApi;
   showEditor: (store: PdfEditorStoreApi) => void;
   reserveResidentSlot: (tabId: string) => Promise<boolean>;
@@ -96,7 +96,7 @@ export function createAppIntake() {
     isMobile: false,
     flushTextSources: notConnected,
     persistActivePdf: notConnected,
-    activateLoadedTab: notConnected,
+    reuseTab: notConnected,
     activeEditor: () => emptyPdfEditorStore,
     showEditor: notConnected,
     reserveResidentSlot: notConnected,
@@ -132,7 +132,7 @@ export function createAppIntake() {
       }
       return live.persistActivePdf();
     },
-    activateLoadedTab: (tabId) => live.activateLoadedTab(tabId),
+    reuseTab: (request) => live.reuseTab(request),
     markSuperseded: markSupersededLoad,
     sources: {
       ensure: ensureWorkspaceSource,

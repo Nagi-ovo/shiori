@@ -57,7 +57,7 @@ export function fakePorts(store: WorkspaceStore, overrides: Partial<IntakePorts>
     enqueuePdfOpen: (job) => job(),
     settings: () => ({ compactLayout: false, animateOverlays: false }),
     persistActive: async () => true,
-    activateLoadedTab: async (tabId) => {
+    reuseTab: async ({ tabId }) => {
       log.activated.push(tabId);
       store.getState().setActiveTab(tabId);
     },

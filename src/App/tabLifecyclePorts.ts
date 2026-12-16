@@ -29,7 +29,9 @@ import {
   activateTab,
   closeTab,
   goHome,
+  type ActivateTabPorts,
   type CloseTabOptions,
+  type TabActivation,
 } from "../workspace/tabLifecycle";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
 import { draftConflictChoice } from "./draftConflictChoice";
@@ -117,7 +119,8 @@ export function createAppTabs(deps: {
   const enqueueTabClose = createSerialQueue();
 
   /** Makes `target` the visible tab (or none). */
-  function applyActivation(target: WorkspaceRuntimeTab | null): void {
+  function applyActivation(activation: TabActivation): void | Promise<void> {
+    const { target } = activation;
     const residentStore =
       target?.kind === "pdf" ? getTabEditorStore(target.id) : null;
     const steps = planTabActivation(target, {
@@ -155,8 +158,7 @@ export function createAppTabs(deps: {
           setLastExport(step.lastExport);
           break;
         case "loadDocument":
-          void coldLoadTab(step.tabId, intake);
-          break;
+          return coldLoadTab(step.tabId, intake, activation);
       }
     }
   }
@@ -207,23 +209,26 @@ export function createAppTabs(deps: {
       ),
     );
 
+  const ports: ActivateTabPorts = {
+    store: workspaceStore(),
+    flushTextSources: textSources.flush,
+    persistActivePdf: pdfRuntime.persistLeaving,
+    clearPasswordPrompt: () => live.cancelPassword(),
+    clearError: () => useAppStore.getState().setError(null),
+    applyActivation,
+    setTransitioning: (on) => live.setTransitioning(on),
+    reportTextSaveFailed: (leaving, error) => {
+      console.error("Failed to persist text document before switching tabs", error);
+      toast.error(t("documents.textSaveFailed"), leaving?.title);
+    },
+  };
+
+  const reuseTab: ColdLoadPorts["reuseTab"] = ({ tabId, claim }) =>
+    activateTab({ kind: "reuse", tabId, claim, ports });
+
   return {
-    activate: (tabId: string) =>
-      activateTab(tabId, {
-        store: workspaceStore(),
-        flushTextSources: textSources.flush,
-        persistActivePdf: pdfRuntime.persistLeaving,
-        beforeActivate: () => {
-          live.cancelPassword();
-          useAppStore.getState().setError(null);
-        },
-        applyActivation,
-        setTransitioning: (on) => live.setTransitioning(on),
-        reportTextSaveFailed: (leaving, error) => {
-          console.error("Failed to persist text document before switching tabs", error);
-          toast.error(t("documents.textSaveFailed"), leaving?.title);
-        },
-      }),
+    activate: (tabId: string) => activateTab({ kind: "navigate", tabId, ports }),
+    reuseTab,
 
     close,
 

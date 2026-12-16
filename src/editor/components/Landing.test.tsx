@@ -399,14 +399,12 @@ describe("Landing drop handling", () => {
     }
   });
 
-  test("one unreadable file does not abandon the rest of the drop", async () => {
-    const opened: string[] = [];
+  test("dropping multiple files keeps their selection order", async () => {
+    let selection: string[] = [];
     const view = render(
       <Landing
-        onOpen={async (file) => {
-          if (!file) throw new Error("Expected a dropped file");
-          if (file.name === "broken.pdf") throw new Error("unreadable");
-          opened.push(file.name);
+        onOpen={(files) => {
+          selection = files?.map((file) => file.name) ?? [];
         }}
         onReopen={async () => false}
         onOpenChangelog={() => undefined}
@@ -416,11 +414,11 @@ describe("Landing drop handling", () => {
     dropOn(view, {
       files: [
         new File(["a"], "first.pdf", { type: "application/pdf" }),
-        new File(["b"], "broken.pdf", { type: "application/pdf" }),
+        new File(["b"], "notes.md"),
         new File(["c"], "third.pdf", { type: "application/pdf" }),
       ],
     });
 
-    await waitFor(() => expect(opened).toEqual(["first.pdf", "third.pdf"]));
+    await waitFor(() => expect(selection).toEqual(["first.pdf", "notes.md", "third.pdf"]));
   });
 });

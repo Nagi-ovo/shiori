@@ -30,7 +30,7 @@ export function openClaim(
     claim.ownsForeground() && (options.shouldActivate?.() ?? true);
   const shouldContinue = () =>
     documentOpenMayContinue(options.tabId, shouldActivate());
-  return { shouldActivate, shouldContinue };
+  return { claim, shouldActivate, shouldContinue };
 }
 
 /**

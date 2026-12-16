@@ -116,6 +116,62 @@ const failedTab = (overrides: Partial<WorkspaceRuntimeTab> = {}) =>
   }) as WorkspaceRuntimeTab;
 
 describe("picking documents", () => {
+  test("a browser selection lets a delayed password rejoin after another file", async () => {
+    const { acquire, opened, store } = setup("web");
+    await acquire.openFiles([new File(["a"], "locked.pdf"), new File(["b"], "notes.md")]);
+
+    const [a, b] = opened;
+    const first = a?.options?.foregroundIntent;
+    expect(first).toBeDefined();
+    expect(b?.options?.foregroundIntent).toBe(first);
+    expect(store.getState().claimOpen(first).ownsForeground()).toBe(true);
+  });
+
+  test("a tab clicked while the first file is read keeps the screen", async () => {
+    const { acquire, opened, store } = setup("web");
+    const opening = acquire.openFiles([new File(["a"], "big.pdf"), new File(["b"], "notes.md")]);
+    store.getState().claimNavigation();
+    await opening;
+    expect(opened.map((entry) => entry.name)).toEqual(["big.pdf", "notes.md"]);
+    for (const { options } of opened) {
+      expect(store.getState().claimOpen(options?.foregroundIntent).ownsForeground()).toBe(false);
+    }
+  });
+
+  test("looking at an unsupported or empty drop leaves the pending open alone", async () => {
+    const { acquire, opened, store, notices } = setup("web");
+    const previous = store.getState().claimOpen();
+    await acquire.openFiles([]);
+    await acquire.openFiles([new File([], "image.unknown")]);
+    expect(opened).toEqual([]);
+    expect(notices).toMatchObject([{ kind: "unsupported", name: "image.unknown" }]);
+    expect(previous.ownsForeground()).toBe(true);
+  });
+
+  test("one unreadable or oversized file does not abandon the rest of a drop", async () => {
+    class Unreadable extends File {
+      override async arrayBuffer(): Promise<ArrayBuffer> {
+        throw new Error("No access");
+      }
+    }
+    class LargeNote extends Unreadable {
+      override get size() { return 200_000_000; }
+    }
+    const { acquire, opened, notices } = setup("web");
+    await acquire.openFiles([
+      new File(["first"], "first.pdf"),
+      new Unreadable([], "broken.pdf"),
+      new LargeNote([], "long.md"),
+      new File(["last"], "last.pdf"),
+    ]);
+    expect(notices).toMatchObject([
+      { kind: "openFailed", name: "broken.pdf" },
+      { kind: "policyRefused", name: "long.md" },
+    ]);
+    expect(opened.map((item) => item.name)).toEqual(["first.pdf", "last.pdf"]);
+    expect(opened[0]?.options?.foregroundIntent).toBe(opened[1]?.options?.foregroundIntent);
+  });
+
   test("several picks open one after another, in pick order, as one batch", async () => {
     let finishFirst!: () => void;
     const started: string[] = [];

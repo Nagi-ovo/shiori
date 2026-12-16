@@ -30,7 +30,7 @@ import { toast } from "../toast";
 import { FEEDBACK_URL } from "../../shared/links";
 
 type Props = {
-  onOpen: (file?: File) => void | Promise<void>;
+  onOpen: (files?: File[]) => void | Promise<void>;
   onReopen: (entry: RecentEntry) => Promise<boolean>;
   onOpenChangelog: () => void;
 };
@@ -119,36 +119,17 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
         e.preventDefault();
         setDragging(false);
         if (recent.review) return;
-        // This is the handler that actually runs when files are dropped on the
-        // home screen, so it has to accept a multi-file drop like the others.
-        // Serially: opening claims a generation and the newest claim wins, so
-        // firing all of them at once means only the last file survives.
-        // A dropped folder shows up as an entry with no file behind it, so
-        // the loop below silently did nothing at all — no page, no error, no
-        // explanation. There is already a translated string for this; it had
-        // never been rendered anywhere.
+        // Directory entries may have no File. Inspect them before the
+        // browser releases the drop and give acquisition all files at once.
         const droppedFolder = Array.from(e.dataTransfer?.items ?? []).some(
           (item) =>
             item.kind === "file" && item.webkitGetAsEntry?.()?.isDirectory,
         );
         const dropped = Array.from(e.dataTransfer?.files ?? []);
-        void (async () => {
-          for (const file of dropped) {
-            // Per file: one unreadable document must not abandon the rest of
-            // the drop. This was the only multi-file entry point without it.
-            try {
-              await onOpen(file);
-            } catch (err) {
-              toast.error(
-                t("error.unknown.title"),
-                `${file.name} · ${err instanceof Error ? err.message : String(err)}`,
-              );
-            }
-          }
-          if (droppedFolder && !CAPABILITIES.nativePaths) {
-            toast.error(t("documentTree.mountUnsupported"));
-          }
-        })();
+        if (dropped.length) void onOpen(dropped);
+        if (droppedFolder && !CAPABILITIES.nativePaths) {
+          toast.error(t("documentTree.mountUnsupported"));
+        }
       }}
     >
       {/* A thin invisible strip at the top of the Landing that the OS can

@@ -39,15 +39,20 @@ import type { IntakePorts, PdfOpenInput, PdfOpenOptions } from "./types";
  * supersedes this one, and a superseded open still builds its tab, it just
  * does not take the screen.
  */
-export function openPdf(
+export async function openPdf(
   input: PdfOpenInput,
   options: PdfOpenOptions,
   ports: IntakePorts,
 ): Promise<void> {
-  const { shouldActivate, shouldContinue } = openClaim(ports, options);
-  return ports.enqueuePdfOpen(() =>
+  const { claim, shouldActivate, shouldContinue } = openClaim(ports, options);
+  const reuse = await ports.enqueuePdfOpen(() =>
     runPdfOpen(input, options, ports, shouldActivate, shouldContinue),
   );
+  // An unloaded tab restores through this same queue. Release its slot
+  // before waiting for that restore, then check who still owns the screen.
+  if (reuse && shouldActivate()) {
+    await ports.reuseTab({ tabId: reuse.tabId, claim });
+  }
 }
 
 async function runPdfOpen(
@@ -56,7 +61,7 @@ async function runPdfOpen(
   ports: IntakePorts,
   shouldActivate: () => boolean,
   shouldContinue: () => boolean,
-): Promise<void> {
+): Promise<{ tabId: string } | void> {
   const { store, engine } = ports;
   let pendingCacheId = input.cacheId;
   let sourceHash = input.hash;
@@ -106,8 +111,7 @@ async function runPdfOpen(
         if (options.tabId) abandon();
         return;
       }
-      await ports.activateLoadedTab(existing.id);
-      return;
+      return { tabId: existing.id };
     }
     const { doc, bytes: keep } = await engine.load(input.bytes, {
       password: input.password,

@@ -112,7 +112,7 @@ export function HomeScreen({
   onReopen,
   ...props
 }: WindowOverlayProps & {
-  onOpen: (file?: File) => Promise<void>;
+  onOpen: (files?: File[]) => Promise<void>;
   onReopen: (entry: RecentEntry) => Promise<boolean>;
 }) {
   return (
