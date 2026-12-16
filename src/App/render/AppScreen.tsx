@@ -117,6 +117,7 @@ export function AppScreen(props: AppScreenProps) {
     return (
       <HomeScreen
         {...overlayProps}
+        tabFlows={props.tabFlows}
         onOpen={acquisition.pick}
         onReopen={acquisition.reopenRecent}
       />

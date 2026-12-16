@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { DocumentKind } from "../documents/types";
 import {
   canReopenRecent,
+  createRecentFeed,
   forgetRecent,
   getRecent,
   getRecentLastPage,
@@ -279,6 +280,35 @@ describe("Recent documents", () => {
     expect(getRecent().some((entry) => entry.cacheId === "merged-cache-2")).toBe(
       true,
     );
+  });
+
+  test("a mounted history view observes committed previews and keeps the last successful write", () => {
+    class LimitedStorage extends MemoryStorage {
+      limit = 210;
+      override setItem(key: string, value: string) {
+        if (value.length > this.limit) throw new DOMException("Full", "QuotaExceededError");
+        super.setItem(key, value);
+      }
+    }
+    const storage = new LimitedStorage();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+    const feed = createRecentFeed();
+    const stop = feed.subscribe(() => undefined);
+    try {
+      expect(recordRecent({
+        name: "Note.md", pages: 0, kind: "markdown", cacheId: "note",
+        size: 810, textPreview: "w".repeat(400), textDirty: true,
+      })).toBe(true);
+      const first = feed.getSnapshot();
+      expect(first?.map(({ entry }) => [entry.name, entry.textPreview])).toEqual([
+        ["Note.md", undefined],
+      ]);
+      storage.limit = 20;
+      expect(recordRecent({ name: "Next.pdf", pages: 4, cacheId: "next", size: 123 })).toBe(false);
+      expect(feed.getSnapshot()?.map(({ entry }) => entry.name)).toEqual(["Note.md"]);
+    } finally {
+      stop();
+    }
   });
 
   test("a full index sacrifices optional previews before refusing a local edit", () => {

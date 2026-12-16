@@ -9,7 +9,7 @@ import {
   type RecentEntry,
 } from "../recentDocs";
 import { subscribe } from "../toast";
-import { Landing } from "./Landing";
+import { TestLanding } from "../../test/TestLanding";
 
 const defaultMatchMedia = window.matchMedia;
 
@@ -25,6 +25,13 @@ describe("Landing recent documents", () => {
   afterEach(() => {
     cleanup();
     Reflect.deleteProperty(window, "showOpenFilePicker");
+  });
+
+  test("a newly recorded document is available without returning to Home again", async () => {
+    const view = renderLanding();
+    act(() => { seedWebRecent(); });
+    const row = await findRecentRow(view.container);
+    expect(row.getAttribute("aria-label")).toBe("paper.pdf");
   });
 
   test("keeps a failed web recent visible and marks it as needing access", async () => {
@@ -297,7 +304,7 @@ function renderLanding({
   onReopen?: (entry: RecentEntry) => Promise<boolean>;
 } = {}) {
   return render(
-    <Landing
+    <TestLanding
       onOpen={() => undefined}
       onReopen={onReopen}
       onOpenChangelog={() => undefined}
@@ -400,7 +407,7 @@ describe("Landing drop handling", () => {
     });
     try {
       const view = render(
-        <Landing
+        <TestLanding
           onOpen={() => undefined}
           onReopen={async () => false}
           onOpenChangelog={() => undefined}
@@ -420,7 +427,7 @@ describe("Landing drop handling", () => {
   test("dropping multiple files keeps their selection order", async () => {
     let selection: string[] = [];
     const view = render(
-      <Landing
+      <TestLanding
         onOpen={(files) => {
           selection = files?.map((file) => file.name) ?? [];
         }}

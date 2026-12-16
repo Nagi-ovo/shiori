@@ -21,7 +21,7 @@
   "src/editor/components/DocumentTree.tsx": 21180,
   "src/editor/components/DocumentViewerHtml.tsx": 31968,
   "src/editor/components/DocxViewer.tsx": 30535,
-  "src/editor/components/Landing.tsx": 30827,
+  "src/editor/components/Landing.tsx": 30413,
   "src/editor/components/MarkdownAppearancePicker.tsx": 41333,
   "src/editor/components/MarkdownLiveEditorCore.ts": 40023,
   "src/editor/components/OverlayLayer.dragRender.test.tsx": 24284,

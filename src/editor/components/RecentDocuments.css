@@ -89,3 +89,180 @@
     flex-basis: 100%;
   }
 }
+
+.shioriHomeDocuments {
+  container: home-documents / inline-size;
+  color: var(--opx-ink);
+}
+
+.shioriHomeDocuments section + section {
+  margin-block-start: 32px;
+}
+
+.shioriHomeDocuments h2 {
+  margin: 0 0 12px;
+  font: 600 0.9375rem / 1.4 var(--opx-font-sans);
+}
+
+.shioriHomeDocuments h2 span {
+  margin-inline-start: 0.25em;
+  color: var(--opx-dim);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.shioriHomeFiles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--opx-rule);
+}
+
+.shioriHomeFiles li {
+  padding: 5px 0;
+  border-block-end: 1px solid var(--opx-rule);
+}
+
+.shioriHomeRow {
+  --preview: 57px;
+  --gutter: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.shioriHomePreview {
+  grid-area: 1 / 1;
+  z-index: 1;
+  margin-inline-start: 6px;
+  inline-size: var(--preview);
+  aspect-ratio: 76 / 98;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 4px;
+  border: 1px solid var(--opx-rule);
+  color: var(--opx-dim);
+  background: var(--opx-surface);
+  box-sizing: border-box;
+  pointer-events: none;
+  position: relative;
+}
+
+.shioriHomePreview img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+}
+
+.shioriHomePreview iframe {
+  position: absolute;
+  inset: 0;
+  inline-size: 600px;
+  block-size: 774px;
+  transform: scale(0.095);
+  transform-origin: top left;
+  border: 0;
+  background: white;
+}
+
+.shioriHomeExcerpt {
+  position: absolute;
+  inset: 5px;
+  color: var(--opx-ink2);
+  font: 4px / 1.6 var(--opx-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.shioriHomeVisit,
+.shioriHomeFileAction,
+.shioriHomeHistoryError button {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--opx-ink);
+  text-align: start;
+  cursor: pointer;
+  font: var(--opx-type-label);
+  min-block-size: 44px;
+}
+
+.shioriHomeVisit {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  min-inline-size: 0;
+  min-block-size: calc(var(--preview) * 98 / 76 + 16px);
+  padding: 8px 6px;
+  padding-inline-start: calc(6px + var(--preview) + var(--gutter));
+  overflow-wrap: anywhere;
+}
+
+.shioriHomeFilename {
+  display: block;
+  font: 500 1rem / 1.4 var(--opx-font-sans);
+}
+
+.shioriHomeInfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-block-start: 4px;
+  color: var(--opx-dim);
+  font: var(--opx-type-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+.shioriHomeInfo strong {
+  color: var(--opx-ink);
+  font-weight: 600;
+}
+
+.shioriHomeFileAction {
+  display: grid;
+  place-items: center;
+  color: var(--opx-ink2);
+  inline-size: 44px;
+  padding: 0;
+}
+
+.shioriHomeEmpty,
+.shioriHomeHistoryError {
+  margin: 0;
+  padding-block: 16px;
+  border-block: 1px solid var(--opx-rule);
+  font: 400 0.9375rem / 1.55 var(--opx-font-sans);
+  color: var(--opx-ink2);
+}
+
+.shioriHomeHistoryError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.shioriHomeHistoryError button {
+  padding-inline: 12px;
+  border: 1px solid var(--opx-rule);
+}
+
+.shioriHomeDocuments button:hover {
+  background: var(--opx-hoverTint);
+}
+
+@container home-documents (width < 20rem) {
+  .shioriHomeRow {
+    --preview: 0px;
+    --gutter: 0px;
+  }
+
+  .shioriHomePreview {
+    display: none;
+  }
+}

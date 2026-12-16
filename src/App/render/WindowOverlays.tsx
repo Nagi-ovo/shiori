@@ -12,9 +12,13 @@ import {
 import { Landing } from "../../editor/components/Landing";
 import { ShortcutsSheet } from "../../editor/components/ShortcutsSheet";
 import { ToastHost } from "../../editor/components/ToastHost";
+import { useHomeDocuments } from "../../editor/hooks/useHomeDocuments";
 import type { RecentEntry } from "../../editor/recentDocs";
 import { CAPABILITIES } from "../../platform";
+import { workspaceStore } from "../../workspace/appWorkspace";
 import type { useAutoUpdate } from "../hooks/useAutoUpdate";
+import type { AppTabs } from "../tabLifecyclePorts";
+import { inactiveTabNeedsExport } from "../workspaceLists";
 import { FILE_INPUT_A11Y, FILE_INPUT_STYLE } from "./fileInput";
 
 const DOCUMENT_ACCEPT = CAPABILITIES.textDocuments
@@ -110,11 +114,19 @@ export function WindowOverlays(props: WindowOverlayProps) {
 export function HomeScreen({
   onOpen,
   onReopen,
+  tabFlows,
   ...props
 }: WindowOverlayProps & {
+  tabFlows: Pick<AppTabs, "activate" | "close">;
   onOpen: (files?: File[]) => Promise<void>;
   onReopen: (entry: RecentEntry) => Promise<boolean>;
 }) {
+  const documents = useHomeDocuments({
+    workspace: workspaceStore(),
+    tabFlows,
+    reopen: onReopen,
+    needsExport: inactiveTabNeedsExport,
+  });
   return (
     <div
       style={{
@@ -126,10 +138,7 @@ export function HomeScreen({
         flexDirection: "column",
       }}
     >
-      {/* No tab strip on the landing: the home screen stays a clean start
-          page and the Recent list is the way back to open work. Tabs persist
-          in memory and reappear once a document opens. */}
-      <Landing onOpen={onOpen} onReopen={onReopen} onOpenChangelog={props.openChangelog} />
+      <Landing onOpen={onOpen} documents={documents} onOpenChangelog={props.openChangelog} />
       <Changelog {...props} />
       <Update {...props} />
       {/* Shortcuts sheet has to live on the home screen too — otherwise ⌘/

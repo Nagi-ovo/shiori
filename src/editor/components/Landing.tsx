@@ -12,10 +12,9 @@ import { IconBtn } from "./ui";
 import { Ic } from "./icons";
 import { ShioriTile } from "../../brand/Mark";
 import { InkDripStage } from "../../brand/InkDripStage";
-import type { RecentEntry } from "../recentDocs";
-import { useRecentDocuments } from "../hooks/useRecentDocuments";
+import type { HomeDocuments } from "../hooks/useHomeDocuments";
 import { randomQuoteForLanguage } from "../quotes";
-import { RecentDocuments } from "./RecentDocuments";
+import { HomeDocumentList } from "./HomeDocumentList";
 import { formatBytes } from "../../shared/format";
 import { CAPABILITIES, openExternalUrl } from "../../platform";
 import { WINDOW_CAPTION_HEIGHT } from "../../platform/windowCaption";
@@ -31,11 +30,11 @@ import { FEEDBACK_URL } from "../../shared/links";
 
 type Props = {
   onOpen: (files?: File[]) => void | Promise<void>;
-  onReopen: (entry: RecentEntry) => Promise<boolean>;
+  documents: HomeDocuments;
   onOpenChangelog: () => void;
 };
 
-export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
+export function Landing({ onOpen, documents, onOpenChangelog }: Props) {
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
   const captionBand = CAPABILITIES.customWindowCaption && !isMobile;
@@ -46,7 +45,6 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
   // fading the whole Landing out first hides the repaint transition.
   const [langSwapping, setLangSwapping] = useState(false);
   const setShowShortcuts = useAppStore((s) => s.setShowShortcuts);
-  const recent = useRecentDocuments(onReopen);
   const openZone = useRef<HTMLDivElement>(null);
 
   const switchLanguage = (lng: SupportedLanguage) => {
@@ -112,13 +110,13 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
       }}
       onDragOver={(e) => {
         e.preventDefault();
-        if (!recent.review) setDragging(true);
+        if (!documents.review) setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        if (recent.review) return;
+        if (documents.review) return;
         // Directory entries may have no File. Inspect them before the
         // browser releases the drop and give acquisition all files at once.
         const droppedFolder = Array.from(e.dataTransfer?.items ?? []).some(
@@ -324,16 +322,6 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
             </div>
             <IconBtn tone="primary">{t("landing.openFile")}</IconBtn>
           </div>
-          {recent.rows[0] ? (
-            <div style={{ marginTop: 12 }}>
-              <IconBtn
-                tone="outline"
-                onClick={recent.rows[0].open}
-              >
-                {t("landing.continueLast")}
-              </IconBtn>
-            </div>
-          ) : null}
           {/* Value props — four short trust signals (`landing.valueProps.*`),
               authored long ago but never rendered. A quiet reinforcement
               strip under the CTA rather than another paragraph of prose. */}
@@ -373,7 +361,7 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
       <section
         data-landing-recent-panel
         data-landing-safe-area={isMobile ? "inline bottom" : undefined}
-        aria-labelledby="landing-recent-heading"
+        aria-label={t("documentTree.label")}
         style={{
           flex: isMobile ? "0 0 auto" : "1 1 40%",
           background: T.cream,
@@ -411,8 +399,8 @@ export function Landing({ onOpen, onReopen, onOpenChangelog }: Props) {
           flexDirection: "column",
         }}
       >
-        <RecentDocuments
-          documents={recent}
+        <HomeDocumentList
+          documents={documents}
           focusOpenFile={() => openZone.current?.querySelector("button")?.focus()}
         />
 
