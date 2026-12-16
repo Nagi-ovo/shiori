@@ -1,13 +1,8 @@
 import { nanoid } from "nanoid";
 import { sourceForPayload } from "../../documents/types";
 import { initialPdfPageIndex } from "../../editor/openViewState";
-import {
-  filterExistingCollapsedCalloutIds,
-  filterExistingCollapsedNoteIds,
-} from "../../editor/overlays/notePresentation";
 import { applyReopenedWorkspaceTab } from "../../editor/workspaceTabs";
 import { exportSnapshotKey } from "../../editor/export/exportStatus";
-import { LIVE_OPERATION_RECEIPT_MAX } from "../../live/liveReceiptPolicy";
 import type { PdfDocument } from "../../pdf/engine/types";
 import type { Overlay, PageModel } from "../../pdf/model/types";
 import {
@@ -16,17 +11,11 @@ import {
   assertPdfWithinPageLimit,
   classifyPdfOpenError,
 } from "../../pdf/openPolicy";
-import { draftIdFor } from "../../storage/draftIdentity";
 import { sha256Hex } from "../../storage/hash";
-import { restoreSuspendedPdfSnapshot } from "../../storage/runtimeSessions";
 import { defaultPdfView, pdfViewForLayout, pdfViewFromStore } from "../pdfView";
-import type {
-  PendingRestore,
-  RestoredDraftNotice,
-  WorkspaceRuntimeTab,
-} from "../types";
+import type { WorkspaceRuntimeTab } from "../types";
 import { finalizePdfOpen } from "./finalizePdfOpen";
-import { chooseDraftRecovery, restoredDraftModel } from "./recovery";
+import { installPdfRecovery, preparePdfRecovery } from "./pdfRecovery";
 import { abandonOpen, findExistingTab, openClaim } from "./shared";
 import type { IntakePorts, PdfOpenInput, PdfOpenOptions } from "./types";
 
@@ -157,59 +146,15 @@ async function runPdfOpen(
       importedModel ?? { pages: nextPages, overlays: [] },
     );
 
-    // Drafts are per source (fact 4), receipts per content. Receipt
-    // tombstones live outside recoverable drafts. Await them before the
-    // document goes on screen so it cannot publish a writable Live context
-    // during a lost-response retry window.
-    const draftId = draftIdFor(hash, tabSource);
-    const readDraftId = options.runtimeSnapshot
-      ? draftId
-      : await ports.drafts.claim(hash, draftId);
-    const [draft, persistedReceipts] = options.runtimeSnapshot
-      ? [null, options.runtimeSnapshot.completedLiveOperationIds]
-      : await Promise.all([
-          ports.drafts.get(readDraftId),
-          ports.drafts.getLiveOperationReceipts(hash),
-        ]);
-    const completedLiveOperationIds = [
-      ...new Set([
-        ...persistedReceipts,
-        ...(draft?.completedLiveOperationIds ?? []),
-      ]),
-    ].slice(-LIVE_OPERATION_RECEIPT_MAX);
-    const versionOf = (row: typeof draft | undefined) =>
-      row ? { lastTouched: row.lastTouched, revision: row.revision ?? null } : null;
-    // A resumed tab keeps the row it saw before it slept; a snapshot from an
-    // older build has none and takes the row as it is now.
-    const resumedVersion = options.runtimeSnapshot?.draftVersion;
-    const draftVersion = !options.runtimeSnapshot
-      ? versionOf(draft)
-      : resumedVersion !== undefined
-        ? resumedVersion
-        : versionOf(await ports.drafts.get(draftId));
-    if (
-      completedLiveOperationIds.some(
-        (operationId) => !persistedReceipts.includes(operationId),
-      )
-    ) {
-      // One-time migration for drafts written before the independent ledger
-      // existed. These ids came from successful historical commits.
-      await ports.drafts.mergeLiveOperationReceipts(
-        hash,
-        completedLiveOperationIds,
-      );
-    }
-    const recovery = chooseDraftRecovery(
-      draft,
-      options.runtimeSnapshot ? null : ports.drafts.readOperationLog(readDraftId),
-      nextPages,
-      completedLiveOperationIds,
-    );
-    const fileLike: File =
-      input.file ??
-      new File([new Uint8Array(input.bytes)], input.name, {
-        type: "application/pdf",
-      });
+    const file = input.file ?? input;
+    const recovery = await preparePdfRecovery({
+      drafts: ports.drafts,
+      source: tabSource,
+      hash,
+      pages: nextPages,
+      fileName: file.name,
+      snapshot: options.runtimeSnapshot,
+    });
 
     if (!shouldContinue()) {
       void engine.destroy(loadedDoc);
@@ -249,7 +194,7 @@ async function runPdfOpen(
     });
     finalizePdfOpen({
       store: targetStore,
-      file: fileLike,
+      file,
       hash,
       pages: nextPages,
       doc,
@@ -261,74 +206,22 @@ async function runPdfOpen(
       },
       password: input.password,
       encrypted: encryptedSource,
-      draftVersion,
+      draftVersion: recovery.draftVersion,
       model: importedModel,
-      resumePageIndex: recovery ? undefined : resumePageIndex,
+      resumePageIndex: recovery.kind === "original" ? resumePageIndex : undefined,
       view: initialPdfView,
-      completedLiveOperationIds,
+      completedLiveOperationIds: recovery.completedLiveOperationIds,
       // Draft-owned collapsed ids match nothing until the draft is applied.
-      keepUnmatchedCollapsedIds: Boolean(recovery),
+      keepUnmatchedCollapsedIds: recovery.kind === "restore",
       animateImportedCallouts: settings.animateOverlays,
     });
     loadedDoc = null;
-    let restoredDraftNotice: RestoredDraftNotice | undefined;
-    if (recovery) {
-      const recoveryDraft: PendingRestore = {
-        file: fileLike,
-        hash,
-        // Discard deletes this row, which is `draftId` unless the claim fell
-        // back to reading another one in place.
-        draftId: readDraftId,
-        pages: nextPages,
-        fileSize: input.size,
-        lastTouched: recovery.lastTouched,
-        draftModelOverlays: recovery.overlays,
-        ...(recovery.formEdits ? { draftModelFormEdits: recovery.formEdits } : null),
-        draftModelPages: recovery.pages,
-        ...(recovery.flowChains ? { draftModelFlowChains: recovery.flowChains } : null),
-        draftHistory: recovery.history,
-        completedLiveOperationIds: recovery.completedLiveOperationIds,
-      };
-      // Restore the draft silently: it IS the reader's current state, not a
-      // backup awaiting approval. The as-opened model is captured first so
-      // the status bar can offer "open the original", which sets the draft
-      // aside without deleting it.
-      const originalModel = targetStore.getState().model;
-      targetStore.getState().commitRestoredDraft(
-        restoredDraftModel(recoveryDraft),
-        recoveryDraft.draftHistory,
-        recoveryDraft.completedLiveOperationIds,
-      );
-      // Saved positions refer to the draft's visible order. Inserted pages
-      // can be at the end of the file, and blanks have no source page.
-      const restored = targetStore.getState();
-      const { pages, overlays } = restored.model;
-      const page = pages[resumePageIndex ?? 0] ?? pages[0];
-      if (page && page.id !== restored.activePageId) restored.setActivePage(page.id);
-      targetStore
-        .getState()
-        .setCollapsedNoteIds(
-          filterExistingCollapsedNoteIds(
-            targetStore.getState().collapsedNoteIds,
-            overlays,
-          ),
-        );
-      targetStore
-        .getState()
-        .setCollapsedCalloutIds(
-          filterExistingCollapsedCalloutIds(
-            targetStore.getState().collapsedCalloutIds,
-            overlays,
-          ),
-        );
-      restoredDraftNotice = {
-        draft: recoveryDraft,
-        originalModel,
-        committedModel: targetStore.getState().model,
-      };
-    }
-    if (options.runtimeSnapshot) {
-      restoreSuspendedPdfSnapshot(targetStore, options.runtimeSnapshot);
+    const { draftRestore, restoredDraft } = installPdfRecovery({
+      editor: targetStore,
+      plan: recovery,
+      pageIndex: resumePageIndex,
+    });
+    if (recovery.kind === "resume") {
       try {
         await ports.runtime.removeSession(nextTabId);
       } catch (error) {
@@ -370,7 +263,8 @@ async function runPdfOpen(
       status: "loaded",
       exportBaselineSnapshot: exportBaseline,
       lastExport: null,
-      restoredDraft: restoredDraftNotice,
+      restoredDraft,
+      draftRestore,
       updatedAt: Date.now(),
     };
     // applyReopenedWorkspaceTab decides what the export state must become:
@@ -389,9 +283,9 @@ async function runPdfOpen(
       store.getState().setSession({
         activeHash: hash,
         exportBaselineSnapshot: exportBaseline,
-        restoredDraft: restoredDraftNotice ?? null,
-        pendingRestore: null,
-        deferredDraft: null,
+        restoredDraft: restoredDraft ?? null,
+        pendingRestore: draftRestore?.mode === "pending" ? draftRestore.draft : null,
+        deferredDraft: draftRestore?.mode === "deferred" ? draftRestore.draft : null,
       });
       ports.ui.setError(null);
       store.getState().setActiveTab(nextTabId);

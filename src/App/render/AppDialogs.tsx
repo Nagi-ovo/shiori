@@ -21,6 +21,7 @@ import { useEditorStore } from "../../editor/store/store";
 import { draftConflictChoice } from "../draftConflictChoice";
 import { DraftConflictDialog } from "./DraftConflictDialog";
 import type { PdfEditKind } from "../../pdf/security/permissions";
+import type { PendingRestore } from "../../workspace/types";
 
 type AppDialogsProps = {
   showChangelog: boolean;
@@ -53,7 +54,7 @@ type AppDialogsProps = {
   doc: PdfDocument;
   showFind: boolean;
   setShowFind: (v: boolean) => void;
-  pendingRestore: { file: { name: string }; lastTouched: number } | null;
+  pendingRestore: Pick<PendingRestore, "fileName" | "lastTouched"> | null;
   onRestoreDraft: () => void;
   onDeferDraft: () => void;
   onDiscardDraft: () => void;
@@ -166,7 +167,7 @@ export function AppDialogs({
       {pendingRestore ? (
         <RestoreDraftDialog
           open
-          fileName={pendingRestore.file.name}
+          fileName={pendingRestore.fileName}
           lastTouched={pendingRestore.lastTouched}
           onRestore={onRestoreDraft}
           onCancel={onDeferDraft}

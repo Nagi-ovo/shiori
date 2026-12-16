@@ -1,3 +1,4 @@
+import { exportSnapshotKey } from "../editor/export/exportStatus";
 import type { PdfEditorStoreApi } from "../editor/store/store";
 import {
   filterExistingCollapsedCalloutIds,
@@ -110,9 +111,13 @@ export function openOriginal({ store, editor }: DraftDecisionPorts): void {
   const { draft, originalModel } = restoredDraft;
   target.getState().restoreBaselineModel(originalModel);
   keepCollapsedFor(target, originalModel.overlays);
-  store.getState().setSession({ restoredDraft: null, deferredDraft: draft });
+  // After a suspended tab returns the original has fresh page IDs, while
+  // the draft kept its own. The original is still the clean baseline.
+  const exportBaselineSnapshot = exportSnapshotKey(originalModel);
+  store.getState().setSession({ restoredDraft: null, deferredDraft: draft, exportBaselineSnapshot });
   updateActiveTab(store, (tab) => ({
     ...tab,
+    exportBaselineSnapshot,
     restoredDraft: undefined,
     draftRestore: { mode: "deferred", draft },
   }));

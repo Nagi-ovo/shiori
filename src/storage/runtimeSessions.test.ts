@@ -62,6 +62,26 @@ describe("suspended PDF runtime sessions", () => {
     }
   });
 
+  test("accepts older sessions but rejects damaged draft choices", async () => {
+    const { workspaceDb } = await import("./workspace");
+    const { createPdfEditorStore } = await import("../editor/store/store");
+    const { captureSuspendedPdfSnapshot, putRuntimeSession, readRuntimeSession } = await import("./runtimeSessions");
+    const snapshot = captureSuspendedPdfSnapshot(createPdfEditorStore());
+    const tabId = "report";
+    await putRuntimeSession({ tabId, bytes: new Uint8Array([1, 2, 3]), snapshot });
+    expect((await readRuntimeSession(tabId))?.snapshot).toEqual(snapshot);
+    for (const draftState of [
+      null,
+      { kind: "unknown" },
+      { kind: "pending", draftId: "saved" },
+      { kind: "deferred", sourceId: "source", draftId: 1 },
+      { kind: "restored", sourceId: "source", draftId: "" },
+    ]) {
+      await workspaceDb.runtimeSessions.update(tabId, { snapshot: { ...snapshot, draftState } });
+      expect(await readRuntimeSession(tabId)).toBeNull();
+    }
+  });
+
   test("counts storage without deserializing suspended PDF bytes", async () => {
     const { workspaceDb } = await import("./workspace");
     const { runtimeSessionStorageBytes } = await import("./runtimeSessions");

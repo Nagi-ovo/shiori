@@ -4,12 +4,10 @@ import type { DocumentModel, Overlay, PageModel, TextFlowChain } from "../pdf/mo
 import type { WorkspaceTabMeta } from "../storage/workspace";
 
 export type PendingRestore = {
-  file: File;
+  fileName: string;
   hash: string;
   /** The draft row this came from (storage/draftIdentity.ts). */
   draftId: string;
-  pages: PageModel[];
-  fileSize: number;
   lastTouched: number;
   draftModelOverlays: Overlay[];
   draftModelFormEdits?: DocumentModel["formEdits"];
