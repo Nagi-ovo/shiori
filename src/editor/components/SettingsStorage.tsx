@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
@@ -18,6 +18,7 @@ import {
   relativeLabelsFor,
 } from "../../shared/format";
 import { useNow } from "../hooks/useNow";
+import { toast } from "../toast";
 import { draftSource } from "../../storage/draftIdentity";
 
 /** The path a draft belongs to, when it was saved from one (fact 4). */
@@ -39,6 +40,10 @@ export function StorageControls() {
     quota: null,
     persisted: null,
   });
+
+  // The reader can see the drafts here. A close notice would cover their
+  // controls and could still promise recovery after the draft is deleted.
+  useLayoutEffect(() => toast.dismissByKind({ kind: "closedDraft" }), []);
 
   useEffect(() => {
     let cancelled = false;

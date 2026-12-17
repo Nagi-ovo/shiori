@@ -201,7 +201,7 @@ export function createAppTabs(deps: {
             toast.error(t("drafts.saveFailedToast"), closing.title);
           },
           reportClosedUnexported: (closing) =>
-            toast.show(t("export.closedUnexported"), closing.title),
+            toast.show({ kind: "closedDraft", name: closing.title }),
           clearPasswordPrompt: live.cancelPassword,
           applyActivation,
         },
