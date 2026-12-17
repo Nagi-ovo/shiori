@@ -1,5 +1,5 @@
 import type { HistoryEntry } from "../editor/store/store";
-import { estimateJsonSize } from "./draftsDb";
+import { estimateJsonSize, type DraftModelRecord } from "./draftsDb";
 
 // Cross-session undo: cap the persisted history at this many snapshots…
 export const HISTORY_MAX_STEPS = 50;
@@ -31,6 +31,22 @@ function historyEntrySize(entry: HistoryEntry): number {
   const size = estimateJsonSize(entry);
   historySizeCache.set(entry, size);
   return size;
+}
+
+// One structured clone carries the current model and the entire history.
+// An unchanged page list shared by those snapshots is stored only once.
+// Compare references, since equal-looking copies can be distinct values.
+// Only measure this on a browser quota failure.
+export function sharedPageBytes({ model, history }: Pick<DraftModelRecord, "model" | "history">) {
+  const copies = new Map([[model.pages, 1]]);
+  for (const entry of history ?? []) {
+    if ("pages" in entry) copies.set(entry.pages, (copies.get(entry.pages) ?? 0) + 1);
+  }
+  let bytes = 0;
+  for (const [pages, count] of copies) {
+    if (count > 1) bytes += estimateJsonSize(pages) * (count - 1);
+  }
+  return bytes;
 }
 
 // Keep the newest top-level history groups that fit within both limits;

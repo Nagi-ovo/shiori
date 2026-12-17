@@ -229,5 +229,10 @@ function operationLogKeys(storage: Storage): string[] {
 }
 
 function getStorage(): Storage | null {
-  return typeof localStorage === "undefined" ? null : localStorage;
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    // A sandboxed frame can deny access to the localStorage getter itself.
+    return null;
+  }
 }

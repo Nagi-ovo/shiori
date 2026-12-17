@@ -1,4 +1,4 @@
-import { trimHistory } from "./draftHistory";
+import { sharedPageBytes, trimHistory } from "./draftHistory";
 import type Dexie from "dexie";
 import type { HistoryEntry } from "../editor/store/store";
 import {
@@ -26,11 +26,7 @@ import {
   storageErrorMessage,
 } from "./errors";
 import { sanitizeHistory } from "./draftValidation";
-import {
-  enforceQuota,
-  evictAfterQuotaFailure,
-  legacyDraftBytesById,
-} from "./draftEviction";
+import { enforceQuota, legacyDraftBytes } from "./draftCleanup";
 import {
   clearEvictionNotices,
   getEvictionNotices,
@@ -53,6 +49,7 @@ export const CAP_BYTES = 1024 * 1024 * 1024; // 1 GB total
 let capBytesOverrideForTest: number | undefined;
 let ledgerCapBytesOverrideForTest: number | undefined;
 let persistentStorageAsked = false;
+const failedReplacements = new Set<string>();
 
 export type DraftWriteVersion = {
   lastTouched: number;
@@ -273,13 +270,6 @@ export async function list(): Promise<DraftMeta[]> {
   }));
 }
 
-async function legacyDraftBytes(): Promise<number> {
-  const sizes = await legacyDraftBytesById();
-  let total = 0;
-  for (const size of sizes.values()) total += size;
-  return total;
-}
-
 export async function totalBytes(): Promise<number> {
   const [draftRows, receiptRows, legacyBytes] = await Promise.all([
     db.draftModels.toArray(),
@@ -357,6 +347,10 @@ async function persist({
     modelByteLength + historyByteLength + receiptByteLength,
   );
   const { expectedVersion } = incoming;
+  const authorized = canWrite ?? (() => true);
+  const accepts = (current: Pick<Draft, "lastTouched" | "revision"> | undefined) =>
+    !current || expectedVersion === undefined || isVersion(current, expectedVersion);
+  let storedPdf = false;
   const writeDraft = async () => db.transaction("rw", db.pdfBlobs, db.draftModels, db.drafts, async () => {
     // Read and conditionally write under the same transaction. An eviction or
     // clear running between an earlier read and this write must not leave a
@@ -367,8 +361,8 @@ async function persist({
     ]);
     if (expectedVersion !== undefined) {
       const current = existingModel ?? (await db.drafts.get(incoming.id));
-      if (canWrite && !canWrite()) return false;
-      if (current && !isVersion(current, expectedVersion)) {
+      if (!authorized()) return false;
+      if (!accepts(current)) {
         throw new DraftSaveError("conflict", "The draft changed in another window");
       }
     }
@@ -377,6 +371,8 @@ async function persist({
       existingBlob?.createdAt ??
       incoming.createdAt ??
       now;
+    storedPdf = !!existingBlob && existingBlob.fileName === incoming.fileName &&
+      existingBlob.fileSize === incoming.fileSize;
     if (!existingBlob) {
       await db.pdfBlobs.put({
         id: incoming.id,
@@ -385,10 +381,7 @@ async function persist({
         bytes: toUint8(incoming.pdfBytes),
         createdAt,
       });
-    } else if (
-      existingBlob.fileName !== incoming.fileName ||
-      existingBlob.fileSize !== incoming.fileSize
-    ) {
+    } else if (!storedPdf) {
       await db.pdfBlobs.update(incoming.id, {
         fileName: incoming.fileName,
         fileSize: incoming.fileSize,
@@ -411,6 +404,7 @@ async function persist({
     });
     return true;
   });
+  let retry = false;
   try {
     if (!(await writeDraft())) return false;
   } catch (err) {
@@ -418,27 +412,39 @@ async function persist({
     if (!isQuotaExceededError(err)) {
       throw new DraftSaveError("transient", storageErrorMessage(err));
     }
-    if (canWrite && !canWrite()) return false;
-    await evictAfterQuotaFailure({
-      capBytes: quotaCapBytes(), protectId: incoming.id, incomingBytes: storageBytes, canWrite,
+    if (!authorized()) return false;
+    retry = true;
+    const { id } = incoming;
+    // The existing PDF is in a separate store and usually stays untouched.
+    const bytes = storageBytes - (storedPdf ? pdfByteLength : 0) -
+      sharedPageBytes({ model: incoming.model, history });
+    const evicted = !failedReplacements.has(id) && await enforceQuota({
+      kind: "retry", protectId: id, bytes, canWrite: authorized,
+      accepts: current => (!storedPdf || !!current) && accepts(current),
     });
-    if (canWrite && !canWrite()) return false;
+    // Chrome only releases space after the cleanup transaction commits.
+    // Keep attempting the write, but never pay with a new victim on each
+    // autosave if the last replacement still failed.
+    if (evicted) failedReplacements.add(id);
+    let recovered = false;
     try {
-      if (!(await writeDraft())) return false;
+      if (!authorized() || !(await writeDraft())) return false;
+      recovered = true;
     } catch (retryErr) {
       if (retryErr instanceof DraftSaveError) throw retryErr;
       throw new DraftSaveError(
         isQuotaExceededError(retryErr) ? "quota" : "transient",
         storageErrorMessage(retryErr),
       );
+    } finally {
+      if (evicted && !recovered) notifyChanged();
     }
   }
-  try {
-    await enforceQuota({ capBytes: quotaCapBytes(), protectId: incoming.id });
-  } catch (err) {
-    // The draft row is already durably written at this point; a failing LRU
-    // sweep must not be reported as a lost save.
-    console.warn("Draft quota sweep failed after a successful save", err);
+  failedReplacements.delete(incoming.id);
+  // A second pass after a retry would immediately reconsider newer versions
+  // deliberately spared during the first pass.
+  if (!retry) {
+    await enforceQuota({ kind: "limit", capBytes: quotaCapBytes(), protectId: incoming.id });
   }
   void requestPersistentStorage();
   notifyChanged();
@@ -537,6 +543,7 @@ export async function clearAll(): Promise<void> {
       ]);
     },
   );
+  failedReplacements.clear();
   clearAllOperationLogs();
   notifyChanged();
 }
@@ -545,7 +552,7 @@ export async function clearAll(): Promise<void> {
 // storage pressure requires LRU eviction.
 export async function cleanup(): Promise<void> {
   const [evicted] = await Promise.all([
-    enforceQuota({ capBytes: quotaCapBytes() }),
+    enforceQuota({ kind: "limit", capBytes: quotaCapBytes() }),
     enforceLiveOperationLedgerQuota(),
   ]);
   const activeIds = new Set((await db.draftModels.toArray()).map((row) => row.id));

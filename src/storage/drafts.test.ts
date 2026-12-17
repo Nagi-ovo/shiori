@@ -1,11 +1,8 @@
+import "../test/setupDom";
 import { describe, expect, spyOn, test } from "bun:test";
 import Dexie, { type Table } from "dexie";
 import { PDFDocument } from "pdf-lib";
 import { exportPdf } from "../pdf/export/exportPdf";
-import {
-  IDBKeyRange as FakeIDBKeyRange,
-  indexedDB as fakeIndexedDB,
-} from "fake-indexeddb";
 import type { DocumentModel, PageModel } from "../pdf/model/types";
 import { createPdfEditorStore } from "../editor/store/store";
 import { planPhysicalAppendInsertion } from "../editor/pdfMergeState";
@@ -17,15 +14,6 @@ const TEST_CAP_BYTES = 2 * 1024;
 function firstPage(m: Draft["history"][number] | undefined) {
   return m && "pages" in m ? m.pages[0]?.id : undefined;
 }
-
-const globals = globalThis as typeof globalThis & {
-  indexedDB: IDBFactory;
-  IDBKeyRange: typeof IDBKeyRange;
-};
-globals.indexedDB = fakeIndexedDB as unknown as IDBFactory;
-globals.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
-Dexie.dependencies.indexedDB = fakeIndexedDB as unknown as IDBFactory;
-Dexie.dependencies.IDBKeyRange = FakeIDBKeyRange as unknown as typeof IDBKeyRange;
 
 describe("draft storage", () => {
   test("migrates v1 rows, keeps PDF bytes stable, and evicts by LRU pressure", async () => {
@@ -143,25 +131,14 @@ describe("draft storage", () => {
   test("records eviction notices and clears them on dismiss", async () => {
     const { __draftsTest, getEvictionNotices, clearEvictionNotices } =
       await import("./drafts");
-    const original = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: new MemoryStorage(),
-    });
-    try {
-      expect(getEvictionNotices()).toEqual([]);
-      __draftsTest.recordEvictions(["old-a.pdf", "old-b.pdf"], 1000);
-      const notices = getEvictionNotices();
-      expect(notices.map((n) => n.fileName)).toEqual(["old-a.pdf", "old-b.pdf"]);
-      expect(notices[0]?.evictedAt).toBe(1000);
-      clearEvictionNotices();
-      expect(getEvictionNotices()).toEqual([]);
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        value: original,
-      });
-    }
+    clearEvictionNotices();
+    expect(getEvictionNotices()).toEqual([]);
+    __draftsTest.recordEvictions(["old-a.pdf", "old-b.pdf"], 1000);
+    const notices = getEvictionNotices();
+    expect(notices.map((n) => n.fileName)).toEqual(["old-a.pdf", "old-b.pdf"]);
+    expect(notices[0]?.evictedAt).toBe(1000);
+    clearEvictionNotices();
+    expect(getEvictionNotices()).toEqual([]);
   });
 
   test("evicting a migrated draft also clears its legacy row", async () => {
@@ -579,9 +556,8 @@ describe("draft storage", () => {
     const { default: drafts, __draftsTest } = await import("./drafts");
     await __draftsTest.reset();
 
-    // Size the cap so old + new fit together (the regular post-write sweep
-    // would evict nothing) but the evict-to-80% retry target forces the old
-    // draft out: eviction can then only be explained by the quota-retry path.
+    // The old and new files fit the app cap. Only the real refusal
+    // justifies reclaiming the older draft.
     const oldDraft = makeDraft("quota-old", "old.pdf", new Uint8Array(400), 10);
     await drafts.put(oldDraft);
     const oldStorage = await drafts.totalBytes();
@@ -856,32 +832,4 @@ function deleteDatabase(name: string): Promise<void> {
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error(`Blocked deleting ${name}`));
   });
-}
-
-class MemoryStorage implements Storage {
-  private readonly data = new Map<string, string>();
-
-  get length(): number {
-    return this.data.size;
-  }
-
-  clear(): void {
-    this.data.clear();
-  }
-
-  getItem(key: string): string | null {
-    return this.data.get(key) ?? null;
-  }
-
-  key(index: number): string | null {
-    return Array.from(this.data.keys())[index] ?? null;
-  }
-
-  removeItem(key: string): void {
-    this.data.delete(key);
-  }
-
-  setItem(key: string, value: string): void {
-    this.data.set(key, value);
-  }
 }
