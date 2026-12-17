@@ -1,3 +1,4 @@
+import { isOverlayBatchHistoryEntry } from "../../editor/store/modelClone";
 import type { HistoryEntry } from "../../editor/store/store";
 import { isFormEdits } from "../../pdf/forms/model";
 import type { DocumentModel, Overlay, PageModel, TextFlowChain } from "../../pdf/model/types";
@@ -32,18 +33,18 @@ function reconcileRecoveredHistoryWithSource(
   freshPages: PageModel[],
 ): HistoryEntry[] {
   return history.map((entry) => {
-    if ((entry as { kind?: unknown }).kind === "overlay-batch") return entry;
-    const snapshot = entry as DocumentModel;
+    if (isOverlayBatchHistoryEntry(entry)) return entry;
     return {
-      pages: reconcileRecoveredPagesWithSource(snapshot.pages, freshPages),
-      overlays: snapshot.overlays,
-      ...(snapshot.formEdits ? { formEdits: snapshot.formEdits } : null),
-      ...(snapshot.flowChains ? { flowChains: snapshot.flowChains } : null),
+      pages: reconcileRecoveredPagesWithSource(entry.pages, freshPages),
+      overlays: entry.overlays,
+      ...(entry.formEdits ? { formEdits: entry.formEdits } : null),
+      ...(entry.flowChains ? { flowChains: entry.flowChains } : null),
     };
   });
 }
 
 export type DraftRecovery = {
+  kind: "stored" | "log";
   lastTouched: number;
   pages: PageModel[];
   overlays: DocumentModel["overlays"];
@@ -117,6 +118,7 @@ export function chooseDraftRecovery(
         logIsBasedOn(operationLog.base, draft)))
   ) {
     return {
+      kind: "log",
       lastTouched: operationLog.lastTouched,
       pages: reconcileRecoveredPagesWithSource(
         operationLog.model.pages,
@@ -134,6 +136,7 @@ export function chooseDraftRecovery(
   }
   if (!draft) return null;
   return {
+    kind: "stored",
     lastTouched: draft.lastTouched,
     pages: reconcileRecoveredPagesWithSource(draft.model.pages, freshPages),
     overlays: draft.model.overlays,

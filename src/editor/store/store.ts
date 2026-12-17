@@ -30,7 +30,6 @@ import { CALLOUT_DEFAULT_COLOR } from "../../pdf/model/callout";
 import type { SavedSignature } from "../../storage/signatures";
 import { createPreferenceWriter, loadInitialPrefs, type Prefs } from "./preferences";
 import {
-  prepareLiveOverlayRevealBatch,
   prepareMountedOverlayRevealBatch,
   prefersReducedLiveOverlayMotion,
   startLiveOverlayRevealBatch,
@@ -41,8 +40,11 @@ import {
 import { LIVE_OPERATION_RECEIPT_MAX } from "../../live/liveReceiptPolicy";
 import { selectedOverlayActions } from "./selectedOverlayActions";
 import { pdfFontRegistry } from "./pdfFontRegistry";
+import { draftRestoreActions, type DraftRestoreActions } from "./restoreDraft";
 import { openDocumentActions } from "./openDocument";
-import { cloneModel, mergeModel } from "./modelClone";
+import {
+  cloneHistoryEntry, cloneModel, cloneOverlays, isOverlayBatchHistoryEntry, mergeModel,
+} from "./modelClone";
 import { pageActions, type FlowChainActions } from "./pageActions";
 import { initialSearch, searchActions, type SearchActions, type SearchState } from "./searchSelection";
 
@@ -277,7 +279,7 @@ type AppState = {
   errorInfo: ErrorInfo | null;
 };
 
-type Actions = SearchActions & {
+type Actions = SearchActions & DraftRestoreActions & {
   setOpened: (
     opened: Omit<OpenedPdf, "sourcePages">,
     pages: PageModel[],
@@ -337,15 +339,6 @@ type Actions = SearchActions & {
     prepared: PreparedOverlayBatchCommit,
     ui?: PreparedCommitUi,
   ) => boolean;
-  // Like commit, but seeds `history` (persisted undo snapshots from a restored
-  // draft, oldest first) as the immediate undo targets, so stepping back walks
-  // the draft's own edit timeline across sessions before reaching this
-  // session's pre-restore state when both page topologies are compatible.
-  commitRestoredDraft: (
-    next: Partial<DocumentModel>,
-    history: HistoryEntry[],
-    completedLiveOperationIds?: Iterable<string>,
-  ) => void;
   // Swap the document back to a pristine baseline (the as-opened model) with
   // fresh history, as if the file had just been opened. Used by "open the
   // original" after a silent draft restore: the set-aside draft stays on disk,
@@ -442,61 +435,6 @@ export type PdfEditorSessionState = {
   showThumbs: boolean;
   readerMode: boolean;
 };
-
-function isOverlayBatchHistoryEntry(
-  entry: HistoryEntry,
-): entry is OverlayBatchHistoryEntry {
-  return "kind" in entry && entry.kind === "overlay-batch";
-}
-
-function cloneHistoryEntry(entry: HistoryEntry): HistoryEntry {
-  if (!isOverlayBatchHistoryEntry(entry)) return cloneModel(entry);
-  return {
-    ...entry,
-    overlays: cloneOverlays(entry.overlays),
-  };
-}
-
-function hasSamePageSourceTopology(
-  left: readonly PageModel[],
-  right: readonly PageModel[],
-): boolean {
-  if (left.length !== right.length) return false;
-  return left.every((page, index) => {
-    const other = right[index];
-    if (!other) return false;
-    const pageIsBlank = page.blank === true || page.sourceIndex < 0;
-    const otherIsBlank = other.blank === true || other.sourceIndex < 0;
-    return (
-      pageIsBlank === otherIsBlank &&
-      (pageIsBlank || page.sourceIndex === other.sourceIndex)
-    );
-  });
-}
-
-function canJoinPreRestoreHistory(
-  snapshot: DocumentModel,
-  restored: DocumentModel,
-  history: readonly HistoryEntry[],
-): boolean {
-  // History can be empty either because this is a legacy draft or because its
-  // newest snapshot exceeded the persistence byte budget. Only a matching
-  // source topology proves that the freshly opened model is a real older
-  // state; otherwise Undo could expose physical append order as user history.
-  if (history.length === 0) {
-    return hasSamePageSourceTopology(snapshot.pages, restored.pages);
-  }
-  const oldestSnapshot = history.find(
-    (entry): entry is DocumentModel => !isOverlayBatchHistoryEntry(entry),
-  );
-  // A compact overlay batch does not carry pages and cannot change their
-  // order, so the restored model is its page-topology anchor.
-  const pageTimelineAnchor = oldestSnapshot ?? restored;
-  return hasSamePageSourceTopology(
-    snapshot.pages,
-    pageTimelineAnchor.pages,
-  );
-}
 
 function selectedIdsPresentInModel(
   selectedIds: string[],
@@ -1101,56 +1039,11 @@ export function createPdfEditorStore(): PdfEditorStoreApi {
     return committed;
   },
 
-  commitRestoredDraft: (next, history, completedLiveOperationIds = []) => {
-    const state = get();
-    const prev = state.model;
-    const snapshot = cloneModel(prev);
-    const merged = mergeModel(prev, next);
-    const shouldRevealRestoredCallouts =
-      useAppStore.getState().prefs.annotationAnimations &&
-      !prefersReducedLiveOverlayMotion();
-    const restoredReveal = shouldRevealRestoredCallouts
-      ? prepareLiveOverlayRevealBatch(
-          `draft-callouts-${nanoid()}`,
-          merged.overlays.filter((overlay) => overlay.type === "callout"),
-        )
-      : null;
-    const pendingOverlayReveals = restoredReveal
-      ? new Map([
-          ...get().pendingOverlayReveals,
-          ...restoredReveal.itemsById,
-        ])
-      : get().pendingOverlayReveals;
-    const joinPreRestoreHistory = canJoinPreRestoreHistory(
-      snapshot,
-      merged,
-      history,
-    );
-    set({
-      model: merged,
-      activePageId: activePageIdAfterPageReplacement(
-        state.activePageId,
-        prev.pages,
-        merged.pages,
-      ),
-      // Undo must walk the restored draft's own timeline first. A normal
-      // source can then rejoin this session's pre-restore states. Replacement
-      // PDFs are different: page insertion physically appends pages while its
-      // persisted history presents them at a logical position, so the fresh
-      // physical model is not an older state in that timeline. In that case,
-      // discard the whole incompatible session leg instead of letting a later
-      // Undo resurrect an inserted page at the physical tail. History-free
-      // legacy drafts still keep the original restore-step semantics.
-      undoStack: [
-        ...(joinPreRestoreHistory ? [...state.undoStack, snapshot] : []),
-        ...history.map(cloneHistoryEntry),
-      ].slice(-100),
-      redoStack: [],
-      liveOverlayReveals: [],
-      pendingOverlayReveals,
-      completedLiveOperationIds: new Set(completedLiveOperationIds),
-    });
-  },
+  ...draftRestoreActions({
+    set,
+    activePageIdAfterPageReplacement,
+    animationsEnabled: () => useAppStore.getState().prefs.annotationAnimations,
+  }),
 
   restoreBaselineModel: (model) => {
     const state = get();
@@ -1490,10 +1383,6 @@ function cloneOpenedPdf(opened: OpenedPdf): OpenedPdf {
     ...opened,
     sourcePages: opened.sourcePages.map((page) => ({ ...page })),
   };
-}
-
-function cloneOverlays(overlays: Overlay[]): Overlay[] {
-  return cloneModel({ pages: [], overlays }).overlays;
 }
 
 export function capturePdfEditorSession(options?: {

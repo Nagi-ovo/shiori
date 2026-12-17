@@ -38,7 +38,7 @@ import {
   type Store,
 } from "../editor/store/store";
 import type { DraftWriteVersion } from "./drafts";
-import { observedDraftVersion } from "./draftVersions";
+import { captureDraftPosition, isDraftVersion } from "./draftVersions";
 import { sha256Hex } from "./hash";
 import { isQuotaExceededError, storageErrorMessage } from "./errors";
 import { RUNTIME_PDF_BLOB_METADATA_INDEX, workspaceDb } from "./workspace";
@@ -81,6 +81,8 @@ export type SuspendedPdfSnapshot = {
   // own row from one another window wrote meanwhile. Absent in snapshots
   // from older builds.
   draftVersion?: DraftWriteVersion | null;
+  /** Resume checks this optional marker against the destination and version. */
+  draftCheckpoint?: unknown;
   /** Older snapshots have no decision. Compare the models before writing. */
   draftState?: SuspendedDraftState;
 };
@@ -136,7 +138,7 @@ export function captureSuspendedPdfSnapshot(
     textDefaults: { ...state.textDefaults },
     showThumbs: state.showThumbs,
     readerMode: state.readerMode,
-    draftVersion: observedDraftVersion(state.opened),
+    ...captureDraftPosition(state),
   };
 }
 
@@ -310,7 +312,7 @@ export async function readRuntimeSession(
   return {
     tabId,
     blobHash: row.blobHash,
-    snapshot: row.snapshot,
+    snapshot: restoredSnapshot(row.snapshot),
     bytes: new Uint8Array(blob.bytes),
     lastTouched: row.lastTouched,
   };
@@ -423,7 +425,18 @@ function isSuspendedDraftState(value: unknown): value is SuspendedDraftState {
   );
 }
 
-function isSuspendedPdfSnapshot(snapshot: unknown): snapshot is SuspendedPdfSnapshot {
+type StoredSnapshot = Omit<SuspendedPdfSnapshot, "draftVersion"> & { draftVersion?: unknown };
+
+function restoredSnapshot(snapshot: StoredSnapshot): SuspendedPdfSnapshot {
+  const { draftVersion } = snapshot;
+  // Keep the session's edits even if its authority to replace a row is lost.
+  if (draftVersion !== undefined && !isDraftVersion(draftVersion)) {
+    return { ...snapshot, draftVersion: null, draftCheckpoint: undefined };
+  }
+  return { ...snapshot, draftVersion };
+}
+
+function isSuspendedPdfSnapshot(snapshot: unknown): snapshot is StoredSnapshot {
   if (!isRecord(snapshot)) return false;
   return (
     snapshot.version === SUSPENDED_PDF_SNAPSHOT_VERSION &&

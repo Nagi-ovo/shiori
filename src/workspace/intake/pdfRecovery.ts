@@ -10,6 +10,9 @@ import type { PageModel } from "../../pdf/model/types";
 import { draftIdFor, webHandleDraftPrefix } from "../../storage/draftIdentity";
 import { captureDraftReview, resolveReviewedDraft } from "../../storage/draftReview";
 import { drafts as savedDrafts, type DraftWriteVersion } from "../../storage/drafts";
+import {
+  rememberDraftLoad, resumeDraftPosition, type DraftPosition,
+} from "../../storage/draftVersions";
 import { readOperationLog } from "../../storage/operationLog";
 import {
   captureSuspendedPdfSnapshot,
@@ -59,8 +62,8 @@ type PdfRecovery = {
   completedLiveOperationIds: string[];
 } & (
   | { kind: "original" }
-  | { kind: "restore"; draft: PendingRestore }
-  | { kind: "resume"; snapshot: SuspendedPdfSnapshot; choice: ResumeChoice }
+  | { kind: "restore"; draft: PendingRestore; position: DraftPosition }
+  | { kind: "resume"; snapshot: SuspendedPdfSnapshot; choice: ResumeChoice; position: DraftPosition }
 );
 
 type DraftNotices =
@@ -134,7 +137,7 @@ async function readSavedDraft({
     draftHistory: saved.history,
     completedLiveOperationIds,
   };
-  return { draft, draftVersion: review.version, completedLiveOperationIds };
+  return { draft, draftVersion: review.version, completedLiveOperationIds, origin: saved?.kind };
 }
 
 type DraftResolution =
@@ -183,33 +186,49 @@ export async function preparePdfRecovery({
   fileName: string;
   snapshot?: SuspendedPdfSnapshot;
 }): Promise<PdfRecovery> {
+  const sourceId = draftIdFor(hash, source);
+  const position = snapshot
+    ? resumeDraftPosition({ snapshot, draftId: sourceId })
+    : { kind: "untracked" } satisfies DraftPosition;
   if (snapshot?.draftState?.kind === "current" && snapshot.draftVersion !== undefined) {
     // Keep the last observed version. Reading a newer row here would let
     // the next save overwrite an edit the reader has never seen.
     return {
       kind: "resume",
       snapshot,
+      position,
       choice: { kind: "current" },
       draftVersion: snapshot.draftVersion,
       completedLiveOperationIds: snapshot.completedLiveOperationIds,
     };
   }
 
-  const sourceId = draftIdFor(hash, source);
   const state = matchingChoice({ state: snapshot?.draftState, sourceId, hash });
   const draftId = snapshot ? state?.draftId ?? sourceId : await drafts.claim(hash, sourceId);
-  const { draft, draftVersion, completedLiveOperationIds } = await readSavedDraft({
+  const { draft, draftVersion, completedLiveOperationIds, origin } = await readSavedDraft({
     drafts, draftId, hash, fileName, pages, knownReceipts: snapshot?.completedLiveOperationIds ?? [],
   });
   if (!snapshot) {
     const metadata = { draftVersion, completedLiveOperationIds };
-    return draft ? { ...metadata, kind: "restore", draft } : { ...metadata, kind: "original" };
+    if (!draft) return { ...metadata, kind: "original" };
+    // A log still needs promotion, and a failed claim must write a copy
+    // to the destination rather than treating the fallback row as ours.
+    return {
+      ...metadata, kind: "restore", draft,
+      position: {
+        kind: origin === "stored" && draftId === sourceId ? "saved" : "pending",
+        draftId: sourceId,
+      },
+    };
   }
 
   const resume = (choice: ResumeChoice): PdfRecovery => ({
     kind: "resume",
     snapshot,
     choice,
+    position: choice.kind === "current" || choice.kind === "restored"
+      ? position
+      : { kind: "untracked" },
     draftVersion,
     completedLiveOperationIds,
   });
@@ -219,7 +238,14 @@ export async function preparePdfRecovery({
   }
   // Before choices were stored, the snapshot could be an edited original
   // with a separate protected draft. Never infer permission to replace it.
-  if (exportSnapshotKey(restoredDraftModel(draft)) !== exportSnapshotKey(snapshot.model)) {
+  // A newer save can have the same visible page but a different Undo
+  // timeline. It still needs review before the old session can replace it.
+  const changed = state?.kind === "restored" && position.kind === "saved" && (
+    origin === "log" ||
+    snapshot.draftVersion?.revision !== draftVersion?.revision ||
+    snapshot.draftVersion?.lastTouched !== draftVersion?.lastTouched
+  );
+  if (changed || exportSnapshotKey(restoredDraftModel(draft)) !== exportSnapshotKey(snapshot.model)) {
     return resume({ kind: "deferred", draft });
   }
   if (state?.kind === "restored") return resume({ kind: "restored", draft });
@@ -248,6 +274,7 @@ export function installPdfRecovery({
       ...plan.snapshot,
       completedLiveOperationIds: plan.completedLiveOperationIds,
     });
+    rememberDraftLoad({ state: editor.getState(), position: plan.position });
     if (choice.kind === "current") return {};
     if (choice.kind !== "restored") {
       return { draftRestore: { mode: choice.kind, draft: choice.draft } };
@@ -255,13 +282,14 @@ export function installPdfRecovery({
     draft = choice.draft;
   } else {
     draft = plan.draft;
-    editor.getState().commitRestoredDraft(
-      restoredDraftModel(draft),
-      draft.draftHistory,
-      draft.completedLiveOperationIds,
-    );
+    editor.getState().loadSavedDraft({
+      model: restoredDraftModel(draft),
+      history: draft.draftHistory,
+      completedLiveOperationIds: draft.completedLiveOperationIds,
+    });
     // Positions refer to the visible order, including inserted or blank pages.
     const restored = editor.getState();
+    rememberDraftLoad({ state: restored, position: plan.position });
     const { pages, overlays } = restored.model;
     const page = pages[pageIndex ?? 0] ?? pages[0];
     if (page && page.id !== restored.activePageId) restored.setActivePage(page.id);

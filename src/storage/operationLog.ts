@@ -1,5 +1,6 @@
 import type { DocumentModel } from "../pdf/model/types";
 import type { DraftWriteVersion } from "./drafts";
+import { isDraftVersion } from "./draftVersions";
 
 const KEY_PREFIX = "shiori:oplog:v1:";
 
@@ -74,7 +75,7 @@ export function readOperationLog(id: string): OperationLogEntry | null {
     const parsed = JSON.parse(raw) as Partial<OperationLogEntry>;
     if (parsed.version !== 1 || parsed.id !== id || !parsed.model) return null;
     if (typeof parsed.lastTouched !== "number") return null;
-    if (parsed.base !== undefined && !isVersion(parsed.base)) return null;
+    if (parsed.base !== undefined && !isDraftVersion(parsed.base)) return null;
     return parsed as OperationLogEntry;
   } catch {
     return null;
@@ -179,16 +180,6 @@ export function pruneOperationLogs(activeIds: Set<string>): boolean {
     // ignore
   }
   return changed;
-}
-
-function isVersion(value: unknown): boolean {
-  if (value === null) return true;
-  if (typeof value !== "object") return false;
-  const { lastTouched, revision } = value as Partial<DraftWriteVersion>;
-  return (
-    typeof lastTouched === "number" &&
-    (revision === null || typeof revision === "string")
-  );
 }
 
 function keyFor(id: string): string {
