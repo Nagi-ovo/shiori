@@ -20,7 +20,7 @@ import type { DocumentModel } from "../../pdf/model/types";
 
 export type PdfDraftControllerApi = Pick<
   DraftSyncState,
-  "flushNow" | "flushNowOrThrow" | "discardRefusedEdits"
+  "flushNow" | "flushNowOrThrow"
 > & {
   completeNativeExitRequest: () => Promise<void>;
 };
@@ -64,7 +64,6 @@ export function PdfDraftController({
     apiRef.current = {
       flushNow: draftState.flushNow,
       flushNowOrThrow: draftState.flushNowOrThrow,
-      discardRefusedEdits: draftState.discardRefusedEdits,
       completeNativeExitRequest,
     };
     return () => {
@@ -73,7 +72,6 @@ export function PdfDraftController({
   }, [
     apiRef,
     completeNativeExitRequest,
-    draftState.discardRefusedEdits,
     draftState.flushNow,
     draftState.flushNowOrThrow,
   ]);

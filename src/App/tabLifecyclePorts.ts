@@ -86,8 +86,6 @@ type Live = {
   cancelPassword: () => void;
   setTransitioning: (transitioning: boolean) => void;
   flushActiveDraft: () => Promise<void>;
-  /** useDraftSync.discardRefusedEdits for the document on screen. */
-  discardRefusedEdits: () => boolean;
   activeNeedsExport: () => boolean;
 };
 
@@ -110,7 +108,6 @@ export function createAppTabs(deps: {
     cancelPassword: () => {},
     setTransitioning: () => {},
     flushActiveDraft: async () => {},
-    discardRefusedEdits: () => false,
     activeNeedsExport: () => false,
   };
   // Closing can await draft/cache writes. Keep those transitions in click
@@ -194,7 +191,6 @@ export function createAppTabs(deps: {
             // Refused for another window's newer draft: export or discard.
             const handled = draftConflictChoice.handleBlockedLeave({
               error,
-              discardRefusedEdits: () => live.discardRefusedEdits(),
               leave: () => void close(tabId, { changesDiscarded: true }),
             });
             if (handled) return;

@@ -48,21 +48,20 @@ export function useDraftPersistence({
 
   const flushDraftNow = draftState.flushNowOrThrow;
   const flushDraftBeforeSuspension = draftState.flushNow;
-  const { discardRefusedEdits, failure, holdsRefusedEdits } = draftState;
+  const { failure, holdsRefusedEdits } = draftState;
 
   const persistThen = useCallback(
     (context: string, leave: () => Promise<void>): LeaveSteps => ({
       flushDraft: flushDraftNow,
       flushTextSources: () => flushPendingTextSources(),
       leave,
-      discardRefusedEdits,
       handleBlockedLeave: draftConflictChoice.handleBlockedLeave,
       reportSaveFailed: (err) => {
         console.error(`Failed to persist documents before ${context}`, err);
         toast.error(t("documents.closeSaveFailed"));
       },
     }),
-    [discardRefusedEdits, flushDraftNow, flushPendingTextSources, t],
+    [flushDraftNow, flushPendingTextSources, t],
   );
 
   const completeNativeExitRequest = useCallback(
@@ -145,13 +144,13 @@ export function useDraftPersistence({
       showWarning(failure);
       return;
     }
-    if (draftConflictChoice.pending()) {
+    if (draftConflictChoice.current()) {
       showWarning(null);
       return;
     }
     showWarning(failure);
     return draftConflictChoice.subscribe(() => {
-      if (draftConflictChoice.pending()) showWarning(null);
+      if (draftConflictChoice.current()) showWarning(null);
     });
   }, [failure, showWarning]);
 

@@ -162,7 +162,7 @@ function snapshot(store: WorkspaceStore, tabId: string): Snapshot {
 export type CloseTabOptions = {
   /**
    * The reader discarded the active copy, refused for another window's newer
-   * draft (useDraftSync.discardRefusedEdits): none of it was kept.
+   * draft. No local edits from the refused copy were kept.
    */
   changesDiscarded?: boolean;
 };

@@ -17,8 +17,6 @@ import { translate as t } from "./translate";
 type Live = {
   activeEditor: () => PdfEditorStoreApi;
   flushDraft: () => Promise<void>;
-  /** useDraftSync.discardRefusedEdits for the document on screen. */
-  discardRefusedEdits: () => boolean;
   /** Closes a tab whose refused copy the reader discarded. */
   closeDiscardedTab: (tabId: string) => void;
 };
@@ -32,7 +30,6 @@ type Live = {
 function reportFlushFailed(live: Live, tab: WorkspaceRuntimeTab, error: unknown): void {
   const handled = draftConflictChoice.handleBlockedLeave({
     error,
-    discardRefusedEdits: () => live.discardRefusedEdits(),
     leave: () => live.closeDiscardedTab(tab.id),
   });
   if (handled) return;
@@ -52,7 +49,6 @@ export function appPdfRuntime() {
     const live: Live = {
       activeEditor: () => emptyPdfEditorStore,
       flushDraft: async () => {},
-      discardRefusedEdits: () => false,
       closeDiscardedTab: () => {},
     };
     runtime = {

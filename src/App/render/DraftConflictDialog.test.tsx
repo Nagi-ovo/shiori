@@ -2,6 +2,7 @@ import "../../test/setupDom";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import i18n from "../../i18n";
+import { DraftConflict } from "../../editor/hooks/draftRecovery";
 import { DraftSaveError } from "../../storage/drafts";
 import { createDraftConflictChoice } from "../draftConflictChoice";
 import { DraftConflictDialog } from "./DraftConflictDialog";
@@ -21,11 +22,10 @@ function blockedClose() {
   const block = () =>
     act(() => {
       choice.handleBlockedLeave({
-        error: refused(),
-        discardRefusedEdits: () => {
-          calls.push("discard");
-          return true;
-        },
+        error: new DraftConflict({
+          cause: refused(),
+          discard: () => calls.push("discard"),
+        }),
         leave: () => calls.push("close"),
       });
     });

@@ -1,60 +1,60 @@
+import { DraftConflict } from "../editor/hooks/draftRecovery";
 import { DraftSaveError } from "../storage/drafts";
 
-/**
- * A leave the strict draft flush refused because another window on the same
- * file saved newer work (audit B034): closing the tab or the window,
- * quitting, or putting another document on screen.
- */
-export type BlockedLeave = {
-  /**
-   * Drops the copy the refusal left unsaved (useDraftSync); false when there
-   * is none any more, and then nothing may leave.
-   */
-  discardRefusedEdits: () => boolean;
-  /** Carries out the leave that was blocked; the strict flush now passes. */
-  leave: () => void;
+type Decision = {
+  discard: () => void;
+  exportCopy: (openExport: () => void) => void;
+  dismiss: () => void;
 };
 
 /**
- * The reader's way out of a leave blocked by a refused copy. Exporting stays
- * the safe default (once exported, the flush passes on its own); discarding
- * drops this window's copy and lets the blocked leave go on. Any other save
- * failure is not offered here: a save may still keep those edits.
+ * The editor owns the refusal. The shell owns what was trying to leave
+ * (tab, window or app). A second request can target a different destination
+ * even when the same refused copy is still open.
  */
 export function createDraftConflictChoice() {
-  let blocked: BlockedLeave | null = null;
+  let current: Decision | null = null;
+  let unsubscribe: (() => void) | null = null;
   const listeners = new Set<() => void>();
-  const settle = () => {
-    const was = blocked;
-    blocked = null;
-    if (was) for (const listener of listeners) listener();
-    return was;
+  const notify = () => {
+    for (const listener of listeners) listener();
   };
+
   return {
-    // The draft controller already reports a failed write. Only a conflict
-    // needs a decision. Leave errors outside that write to the caller.
-    handleBlockedLeave({ error, ...leave }: BlockedLeave & { error: unknown }): boolean {
+    // Reported draft failures already have a warning. Only a live refusal
+    // authorizes Discard. Other errors still need the caller's fallback.
+    handleBlockedLeave({ error, leave }: { error: unknown; leave: () => void }): boolean {
       if (!(error instanceof DraftSaveError)) return false;
-      if (error.kind !== "conflict") return true;
-      blocked = leave;
-      for (const listener of listeners) listener();
+      if (!(error instanceof DraftConflict) || error.signal.aborted) return true;
+
+      const settle = () => {
+        if (current !== decision) return false;
+        unsubscribe?.();
+        unsubscribe = null;
+        current = null;
+        notify();
+        return true;
+      };
+      const decision: Decision = {
+        dismiss: settle,
+        discard() {
+          if (settle() && error.discard()) leave();
+        },
+        exportCopy(openExport) {
+          if (settle() && !error.signal.aborted) openExport();
+        },
+      };
+      unsubscribe?.();
+      current = decision;
+      error.signal.addEventListener("abort", settle);
+      unsubscribe = () => error.signal.removeEventListener("abort", settle);
+      notify();
       return true;
     },
-    pending: () => blocked !== null,
+    current: () => current,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
-    },
-    discard(): void {
-      const leave = settle();
-      if (leave?.discardRefusedEdits()) leave.leave();
-    },
-    exportCopy(openExport: () => void): void {
-      settle();
-      openExport();
-    },
-    dismiss(): void {
-      settle();
     },
   };
 }

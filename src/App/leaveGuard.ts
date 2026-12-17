@@ -7,7 +7,6 @@ export type LeaveSteps = {
   leave: () => Promise<void>;
   /** Runs whenever leaving stops, e.g. to release the native quit handshake. */
   blocked?: () => void;
-  discardRefusedEdits: () => boolean;
   handleBlockedLeave: DraftConflictChoice["handleBlockedLeave"];
   reportSaveFailed: (error: unknown) => void;
 };
@@ -35,7 +34,6 @@ export function createLeaveGuard() {
       steps.blocked?.();
       const handled = savingDraft && steps.handleBlockedLeave({
         error,
-        discardRefusedEdits: steps.discardRefusedEdits,
         leave: () => void leaveAfterPersisting(steps),
       });
       if (!handled) steps.reportSaveFailed(error);

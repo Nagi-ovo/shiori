@@ -24,9 +24,6 @@ export type DraftSyncState = {
   // `status`/`failure` without creating unhandled promise rejections. A save
   // refused for another window's newer draft passes once `isExported` holds.
   flushNowOrThrow: () => Promise<void>;
-  // The reader chose to drop the copy such a refusal left unsaved, so the
-  // strict flush lets the blocked leave go on. False when no copy was refused.
-  discardRefusedEdits: () => boolean;
   // A save of this copy was refused that way, and it is neither discarded nor
   // saved since: on the web, closing the tab asks first (useDraftPersistence).
   holdsRefusedEdits: boolean;

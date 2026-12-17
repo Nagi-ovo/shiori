@@ -47,8 +47,8 @@ async function refusedTab() {
   const w = await webTabWithPersistence();
   w.openInThisWindow(await w.saveInWindowA("a-1"));
   await w.saveInWindowA("a-2");
-  expect(await w.editAndFlush("b-1")).not.toBeNull();
-  return w;
+  const refusal = await w.refuseEdit("b-1");
+  return { ...w, refusal };
 }
 
 describe("useDraftPersistence on the web", () => {
@@ -82,7 +82,7 @@ describe("useDraftPersistence on the web", () => {
     const w = await refusedTab();
     try {
       act(() => {
-        expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+        expect(w.refusal.discard()).toBe(true);
       });
       expect(leaveIsHeld()).toBe(false);
     } finally {
@@ -99,7 +99,7 @@ describe("useDraftPersistence on the web", () => {
       await act(async () => {
         w.edit("b-2");
         const inFlight = w.view.result.current.flushNowOrThrow().catch((err: unknown) => err);
-        expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+        expect(w.refusal.discard()).toBe(true);
         expect(await inFlight).not.toBeNull();
       });
       expect(leaveIsHeld()).toBe(false);
@@ -188,6 +188,51 @@ describe("draft save notices", () => {
     await i18n.changeLanguage("en");
   });
 
+  for (const resolution of ["save", "undo", "reopen", "unmount", "restore"]) {
+    test(`a refused close expires on ${resolution} without leaving the editor`, async () => {
+      let leaves = 0;
+      const w = await refusedTab();
+      const ui = render(
+        <DraftConflictDialog
+          choice={draftConflictChoice}
+          fileName="paper.pdf"
+          onExport={() => {}}
+        />,
+      );
+      try {
+        const error = await w.flush();
+        const offer = () => {
+          expect(draftConflictChoice.handleBlockedLeave({
+            error,
+            leave: () => leaves++,
+          })).toBe(true);
+        };
+        act(offer);
+        expect(ui.queryByRole("dialog")).not.toBeNull();
+        if (resolution === "unmount") w.view.unmount();
+        else if (resolution === "reopen") w.openInThisWindow(null);
+        else if (resolution === "restore") w.setDisabled(true);
+        else {
+          if (resolution === "undo") w.undo();
+          else {
+            const { default: drafts } = await import("../../storage/drafts");
+            await drafts.remove(w.id);
+          }
+          expect(await w.flush()).toBeNull();
+          expect(await w.overlays()).toEqual([resolution === "undo" ? "a-2" : "b-1"]);
+        }
+        expect(leaveIsHeld()).toBe(false);
+        expect(ui.queryAllByRole("dialog")).toHaveLength(0);
+        act(offer);
+        expect(ui.queryAllByRole("dialog")).toHaveLength(0);
+        expect(leaves).toBe(0);
+      } finally {
+        act(() => draftConflictChoice.current()?.dismiss());
+        await w.dispose();
+      }
+    });
+  }
+
   test("the conflict dialog takes over the warning without releasing the unsaved copy", async () => {
     let exports = 0;
     let leaves = 0;
@@ -207,7 +252,6 @@ describe("draft save notices", () => {
       act(() => {
         expect(draftConflictChoice.handleBlockedLeave({
           error,
-          discardRefusedEdits: w.view.result.current.discardRefusedEdits,
           leave: () => leaves++,
         })).toBe(true);
       });
@@ -241,7 +285,7 @@ describe("draft save notices", () => {
       expect(alert.textContent).toBe("Unrelated");
       expect(await w.overlays()).toEqual(["a-2"]);
     } finally {
-      act(draftConflictChoice.dismiss);
+      act(() => draftConflictChoice.current()?.dismiss());
       await w.dispose();
     }
   });
@@ -259,7 +303,7 @@ describe("draft save notices", () => {
         toast.errorAction("Failed to open", { label: "Retry", onClick: () => retries++ });
         toast.showSaved("web", "notes.pdf");
       });
-      act(() => { expect(w.view.result.current.discardRefusedEdits()).toBe(true); });
+      act(() => { expect(w.refusal.discard()).toBe(true); });
 
       expect(leaveIsHeld()).toBe(false);
       expect(ui.queryAllByText(warning).length).toBe(0);
