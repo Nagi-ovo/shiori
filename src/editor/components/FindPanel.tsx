@@ -9,6 +9,7 @@ import { T } from "../../design/tokens";
 import { Ic } from "./icons";
 import { IconBtn } from "./ui";
 import { FindPanelFrame } from "./FindPanelFrame";
+import { isModalOpen } from "./useModalFocus";
 import { SearchTextLimitError } from "../search/findMatches";
 import {
   findLayoutSearchMatches,
@@ -33,6 +34,34 @@ type Props = {
 type IndexStatus = "idle" | "loading" | "ready" | "error";
 
 const MAX_FIND_INDEXED_TEXT_CHARACTERS = 10_000_000;
+
+function canHandleFindKey(event: KeyboardEvent): boolean {
+  // The key that finishes a composition can still carry 229 after the
+  // browser clears isComposing. The IME owns that key too.
+  return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 && !isModalOpen();
+}
+
+function findShortcut({
+  event, input,
+}: {
+  event: KeyboardEvent;
+  input: HTMLInputElement | null;
+}): "close" | -1 | 1 | null {
+  const { key, target, ctrlKey, metaKey, shiftKey, altKey } = event;
+  const inField = target === input;
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    // Elsewhere the focused control or reader owns the arrows. Inside
+    // the query, leave modified arrows available for text selection.
+    if (!inField || shiftKey || ctrlKey || metaKey || altKey) return null;
+    return key === "ArrowUp" ? -1 : 1;
+  }
+  const findNext = key === "F3" || ((ctrlKey || metaKey) && (key === "g" || key === "G"));
+  if (!findNext && key !== "Escape") return null;
+  if (!inField && isEditableKeyboardTarget(target)) return null;
+  if (target instanceof window.Element && target.closest('[role="menu"]')) return null;
+  if (key === "Escape") return "close";
+  return shiftKey ? -1 : 1;
+}
 
 export function FindPanel({ doc, pages, open, onClose }: Props) {
   const { t } = useTranslation();
@@ -298,54 +327,18 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") {
-        // A dialog stacked above the panel owns Escape; the Modal shell marks
-        // itself with this attribute and runs its own handler.
-        if (document.querySelector("[data-shiori-modal-open]")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      // Arrow keys belong to whatever is being typed in. Without this guard,
-      // editing a text annotation while the find panel was open meant Up/Down
-      // moved the search selection and scrolled the page away instead of
-      // moving the caret. The find field itself is exempt — stepping through
-      // matches with the arrows is the point of it.
-      const inField = e.target === inputRef.current;
-      if (!inField && isEditableKeyboardTarget(e.target)) return;
-
-      if (mod && (e.key === "g" || e.key === "G")) {
-        e.preventDefault();
-        // Canvas binds Cmd/Ctrl+G to Go To Page. Both listeners fired, so
-        // pressing it while searching jumped matches AND opened the dialog,
-        // closing the find panel and losing the position.
-        e.stopPropagation();
-        go(e.shiftKey ? -1 : 1);
-        return;
-      }
-      if (e.key === "F3") {
-        e.preventDefault();
-        e.stopPropagation();
-        go(e.shiftKey ? -1 : 1);
-        return;
-      }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        e.stopPropagation();
-        go(e.key === "ArrowUp" ? -1 : 1);
-      }
+    const onKey = (event: KeyboardEvent) => {
+      const command = findShortcut({ event, input: inputRef.current });
+      if (command === null || !canHandleFindKey(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (command === "close") onClose();
+      else go(command);
     };
-    // CAPTURE phase, deliberately. Canvas binds its own window keydown in the
-    // bubble phase and registered first, so neither preventDefault nor
-    // stopImmediatePropagation from a bubble-phase listener here could stop it
-    // — both listeners simply ran. Capturing on window happens before any
-    // bubble-phase listener on window, so stopPropagation here really does
-    // keep the event from reaching it.
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    // Bubble after the focused widget can cancel its own edit, but before
+    // the window listener that binds Ctrl+G to Go to page.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose, go]);
 
   if (!open) return null;
@@ -380,11 +373,10 @@ export function FindPanel({ doc, pages, open, onClose }: Props) {
             setCursor({ index: 0 });
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") onClose();
-            if (e.key === "Enter") {
-              e.preventDefault();
-              go(e.shiftKey ? -1 : 1);
-            }
+            if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.defaultPrevented || !canHandleFindKey(e.nativeEvent)) return;
+            e.preventDefault();
+            go(e.shiftKey ? -1 : 1);
           }}
           placeholder={t("find.placeholder")}
           aria-label={t("find.placeholder")}
