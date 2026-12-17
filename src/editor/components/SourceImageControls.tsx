@@ -4,6 +4,7 @@ import type { SourceImageInfo } from "../../pdf/export/sourceImages";
 import type { PageModel, PdfPoint, PdfRect, SourceImageEditOverlay } from "../../pdf/model/types";
 import { assertPdfWithinFileLimit } from "../../pdf/openPolicy";
 import { fullImage, type SourceImagePatch } from "../store/sourceImageEdits";
+import { isModalOpen } from "./useModalFocus";
 import { isEditableKeyboardTarget } from "./overlays/overlayPointer";
 import {
   imageDisplayPoint, imageGesturePatch, imageMatrix, imagePagePoint, imageRectCorners, imageResizePoint, imageVisibleCrop, imageVisibleOutline, mapPoint, type ImageHandle,
@@ -60,8 +61,7 @@ export function SourceImageControls({ image, page, scale, edit, outline: rendere
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isEditableKeyboardTarget(e.target) ||
-          document.querySelector('[aria-modal="true"], [data-shiori-modal-open]')) return;
+      if (e.defaultPrevented || isEditableKeyboardTarget(e.target) || isModalOpen()) return;
       if (e.key === "Escape") {
         if (drag.current) cancelDrag();
         else if (replacing) {

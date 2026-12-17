@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { isEditableKeyboardTarget } from "../../editor/components/overlays/overlayPointer";
+import { isModalOpen } from "../../editor/components/useModalFocus";
 import { toast } from "../../editor/toast";
 import { useAnnotationEdits } from "../../editor/undoableEdits";
 import { imageBytesToPdf } from "../../pdf/image/imagePdf";
@@ -102,8 +103,7 @@ export function useAppShortcuts({
   useEffect(() => {
     if (!opened) return;
     const onPaste = (e: ClipboardEvent) => {
-      if (isEditableKeyboardTarget(e.target)) return;
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || isEditableKeyboardTarget(e.target) || isModalOpen()) return;
       if (annotations.paste()) {
         e.preventDefault();
         return;

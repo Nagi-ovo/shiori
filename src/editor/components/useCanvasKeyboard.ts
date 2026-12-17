@@ -7,6 +7,7 @@ import {
 } from "../store/store";
 import { rotatedSize } from "../../pdf/geometry/coords";
 import { dismissUndoNotice, useAnnotationEdits } from "../undoableEdits";
+import { isModalOpen } from "./useModalFocus";
 import { finishCreationDrag } from "./overlays/overlayCreation";
 import {
   RECT_KEYBOARD_HEIGHT_PT,
@@ -257,15 +258,9 @@ export function useCanvasKeyboard({
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      // A dialog over the canvas owns the keyboard. Its keys still bubble
-      // to this window listener, and with its panel (not a field) focused
-      // a letter switched the tool behind it, J turned the page and Delete
-      // removed the selected annotation.
-      if (document.querySelector('[aria-modal="true"], [data-shiori-modal-open]')) return;
-      // A focused widget that handled the key has claimed it: the thumbnail
-      // rail pages on arrows, the tab strip walks its tabs, the navigator's
-      // resize handle resizes. Acting on it too nudged the selection.
-      if (e.defaultPrevented || e.isComposing) return;
+      // Dialogs own their shortcuts even with focus on the panel. Widgets
+      // such as the tab strip also claim arrows before they reach the canvas.
+      if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
       const targetFocusedByPointer = e.target === pointerFocusedRef.current;
       const command = resolveCanvasKey({
         key: e.key,
