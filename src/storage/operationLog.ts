@@ -1,4 +1,5 @@
 import type { DocumentModel } from "../pdf/model/types";
+import { snapshotKeyFromJson } from "../shared/snapshotKey";
 import type { DraftWriteVersion } from "./drafts";
 import { isDraftVersion } from "./draftVersions";
 
@@ -79,6 +80,38 @@ export function readOperationLog(id: string): OperationLogEntry | null {
     return parsed as OperationLogEntry;
   } catch {
     return null;
+  }
+}
+
+export type ReviewedLog =
+  | { kind: "unavailable" }
+  | { kind: "checked"; key: string | null };
+
+/** Deletion needs the exact stored value, even for a damaged log that
+ * recovery cannot parse. JSON escaping keeps lone surrogates distinct. */
+export function reviewOperationLog({ id }: { id: string }): ReviewedLog {
+  try {
+    const storage = getStorage();
+    if (!storage) return { kind: "unavailable" };
+    const raw = storage.getItem(keyFor(id));
+    return { kind: "checked", key: raw === null ? null : snapshotKeyFromJson(JSON.stringify(raw)) };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+/** IndexedDB committed. Never clear a different recovery copy on its behalf. */
+export function clearReviewedLog({ id, expected }: { id: string; expected: string | null }): boolean {
+  const log = reviewOperationLog({ id });
+  if (log.kind !== "checked" || log.key !== expected) return false;
+  if (expected === null) return true;
+  try {
+    const storage = getStorage();
+    if (!storage) return false;
+    storage.removeItem(keyFor(id));
+    return storage.getItem(keyFor(id)) === null;
+  } catch {
+    return false;
   }
 }
 

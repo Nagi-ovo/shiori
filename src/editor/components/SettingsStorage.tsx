@@ -1,341 +1,218 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { T } from "../../design/tokens";
-import { Ic } from "./icons";
-import { IconBtn, MiniIconBtn } from "./ui";
+import { readStorageEstimate, type StorageEstimateResult } from "../../platform";
+import { formatBytes, formatRelative, relativeLabelsFor } from "../../shared/format";
 import {
-  readStorageEstimate,
-  type StorageEstimateResult,
-} from "../../platform";
-import drafts, {
-  CAP_BYTES,
-  type DraftMeta,
-  type EvictionNotice,
-} from "../../storage/drafts";
-import {
-  formatBytes,
-  formatRelative,
-  relativeLabelsFor,
-} from "../../shared/format";
+  watchReviewedDrafts,
+  type DraftCleanupResult,
+  type DraftListing,
+  type ListedDraft,
+} from "../../storage/draftCleanup";
+import { draftSource } from "../../storage/draftIdentity";
+import drafts, { CAP_BYTES } from "../../storage/drafts";
 import { useNow } from "../hooks/useNow";
 import { toast } from "../toast";
-import { draftSource } from "../../storage/draftIdentity";
+import {
+  DraftDeleteDialog, DraftName, DraftOutcome,
+  type DraftChoice,
+} from "./DraftDeleteDialog";
+import { Ic } from "./icons";
+import "./SettingsStorage.css";
 
-/** The path a draft belongs to, when it was saved from one (fact 4). */
-function draftPath(id: string): string | undefined {
-  const source = draftSource(id);
-  return source?.type === "path" ? source.path : undefined;
-}
-
-// The Storage section of Settings: local draft usage, eviction notices and
-// per-draft deletion.
-export function StorageControls() {
-  const { t, i18n } = useTranslation();
-  const now = useNow(30_000);
-  const [list, setList] = useState<DraftMeta[]>([]);
-  const [tick, setTick] = useState(0);
-  const [notices, setNotices] = useState<EvictionNotice[]>([]);
+function StorageUsage({ entries }: { entries: ListedDraft[] }) {
+  const { t } = useTranslation();
   const [estimate, setEstimate] = useState<StorageEstimateResult>({
-    usage: null,
-    quota: null,
-    persisted: null,
+    usage: null, quota: null, persisted: null,
   });
-
-  // The reader can see the drafts here. A close notice would cover their
-  // controls and could still promise recovery after the draft is deleted.
-  useLayoutEffect(() => toast.dismissByKind({ kind: "closedDraft" }), []);
-
+  const [notices, setNotices] = useState(drafts.getEvictionNotices);
   useEffect(() => {
-    let cancelled = false;
-    void Promise.all([drafts.list(), readStorageEstimate()]).then((rows) => {
-      if (cancelled) return;
-      const [draftRows, storageEstimate] = rows;
-      setList(draftRows);
+    let current = true;
+    void readStorageEstimate().then(result => {
+      if (!current) return;
+      setEstimate(result);
       setNotices(drafts.getEvictionNotices());
-      setEstimate(storageEstimate);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [tick]);
+    return () => { current = false; };
+  }, [entries]);
 
-  useEffect(() => {
-    return drafts.subscribe(() => setTick((n) => n + 1));
-  }, []);
-
-  const onDismissNotices = () => {
+  function dismiss() {
     drafts.clearEvictionNotices();
     setNotices([]);
-  };
+  }
 
-  const usedBytes = list.reduce((acc, d) => acc + d.storageBytes, 0);
-  const relativeLabels = relativeLabelsFor(i18n.resolvedLanguage ?? i18n.language);
-  const rel = (ms: number) => formatRelative(ms, now, relativeLabels);
-
-  const onDelete = async (id: string) => {
-    await drafts.remove(id);
-    setTick((n) => n + 1);
-  };
-  // Two-step, because a single click here destroys the autosaved annotation
-  // draft for EVERY PDF the user has edited — the data the app promises to
-  // recover across sessions — with no dialog and no undo, and
-  // the button sits one tab stop away from each row's own delete icon.
-  // Matches the confirm pattern already used by RestoreDraftDialog.
-  const [confirmingClearAll, setConfirmingClearAll] = useState(false);
-  useEffect(() => {
-    if (!confirmingClearAll) return;
-    // Do not leave the destructive state armed indefinitely.
-    const timer = window.setTimeout(() => setConfirmingClearAll(false), 8000);
-    return () => window.clearTimeout(timer);
-  }, [confirmingClearAll]);
-  const onClearAll = async () => {
-    await drafts.clearAll();
-    setConfirmingClearAll(false);
-    setTick((n) => n + 1);
-  };
-
-  const displayedUsedBytes = estimate.usage ?? usedBytes;
-  const displayedLimitBytes = estimate.quota ?? CAP_BYTES;
-  const pct =
-    displayedLimitBytes > 0
-      ? Math.min(
-          100,
-          Math.round((displayedUsedBytes / displayedLimitBytes) * 100),
-        )
-      : 0;
-  const hasRealQuota = estimate.quota != null;
-  const storagePosture =
-    estimate.persisted === true
-      ? t("storage.persistent")
-      : estimate.persisted === false
-        ? t("storage.bestEffort")
-        : null;
-
+  const used = estimate.usage ?? entries.reduce((sum, entry) => sum + entry.draft.storageBytes, 0);
+  const limit = estimate.quota ?? CAP_BYTES;
+  const fraction = limit > 0 ? Math.min(1, used / limit) : 0;
   return (
-    <div>
-      <div
-        style={{
-          font: `500 12px/1.4 ${T.mono}`,
-          color: T.dim,
-          letterSpacing: ".04em",
-          marginBottom: hasRealQuota ? 8 : 4,
-        }}
-      >
-        {hasRealQuota
-          ? t("storage.usedOfQuota", {
-              used: formatBytes(displayedUsedBytes),
-              quota: formatBytes(displayedLimitBytes),
-            })
-          : t("storage.used", {
-              used: formatBytes(displayedUsedBytes),
-              cap: formatBytes(displayedLimitBytes),
-            })}
-        {" · "}
-        {t("storage.draftCount", { count: list.length })}
+    <>
+      <div className="draftUsage">
+        <span>{entries.length ? t("storage.draftCount", { count: entries.length }) : t("storage.empty")}</span>
+        <span>
+          {estimate.quota !== null
+            ? t("storage.usedOfQuota", { used: formatBytes(used), quota: formatBytes(limit) })
+            : t("storage.used", { used: formatBytes(used), cap: formatBytes(limit) })}
+        </span>
       </div>
-      {hasRealQuota ? null : (
-        <div
-          style={{
-            font: `12px/1.4 ${T.sans}`,
-            color: T.dim,
-            marginBottom: 8,
-          }}
-        >
-          {t("storage.capNote")}
+      <div className="draftMeter" aria-hidden="true">
+        <div style={{ width: fraction * 100 + "%" }} className={fraction > 0.85 ? "draftWarning" : undefined} />
+      </div>
+      {estimate.quota === null && <p>{t("storage.capNote")}</p>}
+      {estimate.persisted !== null && (
+        <p>{estimate.persisted ? t("storage.persistent") : t("storage.bestEffort")}</p>
+      )}
+      {notices.length > 0 && (
+        <div className="draftWarning">
+          <p>{t("storage.evictionNotice", {
+            count: notices.length,
+            names: notices.map(n => n.fileName).join(", "),
+          })}</p>
+          <button type="button" onClick={dismiss}>{t("storage.evictionDismiss")}</button>
         </div>
       )}
-      <div
-        style={{
-          height: 6,
-          background: T.tint,
-          borderRadius: 3,
-          overflow: "hidden",
-          marginBottom: storagePosture ? 6 : 12,
-        }}
-      >
-        <div
-          style={{
-            width: `${pct}%`,
-            height: "100%",
-            background: pct > 85 ? T.rect : T.ink,
-            transition: "width 200ms ease",
-          }}
-        />
-      </div>
-      {storagePosture ? (
-        <div
-          style={{
-            font: `12px/1.4 ${T.sans}`,
-            color: T.dim,
-            marginBottom: 12,
-          }}
-        >
-          {storagePosture}
-        </div>
-      ) : null}
-      {notices.length > 0 ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 10,
-            padding: "8px 12px",
-            borderRadius: 4,
-            background: "#f7e2de",
-            border: "1px solid #e0b5ab",
-            color: "#7a2418",
-            font: `12.5px/1.45 ${T.sans}`,
-            marginBottom: 12,
-          }}
-        >
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {t("storage.evictionNotice", {
-              count: notices.length,
-              names: notices.map((n) => n.fileName).join(", "),
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={onDismissNotices}
-            style={{
-              flex: "0 0 auto",
-              padding: "2px 8px",
-              border: "1px solid #e0b5ab",
-              background: "transparent",
-              color: "#7a2418",
-              borderRadius: 4,
-              font: `600 12px/1.2 ${T.sans}`,
-              cursor: "pointer",
-            }}
-          >
-            {t("storage.evictionDismiss")}
-          </button>
-        </div>
-      ) : null}
-      {list.length === 0 ? (
-        <div
-          style={{
-            font: `13px/1.5 ${T.sans}`,
-            color: T.dim,
-            padding: "8px 0",
-          }}
-        >
-          {t("storage.empty")}
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          {list.map((d) => (
-            <StorageRow
-              key={d.id}
-              name={d.fileName}
-              path={draftPath(d.id)}
-              size={d.fileSize}
-              editedRel={rel(d.lastTouched)}
-              storageBytes={d.storageBytes}
-              onDelete={() => onDelete(d.id)}
-            />
-          ))}
-        </div>
-      )}
-      <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
-        {confirmingClearAll && list.length > 0 ? (
-          <>
-            <IconBtn tone="outline" onClick={() => setConfirmingClearAll(false)}>
-              {t("storage.clearAllCancel")}
-            </IconBtn>
-            <IconBtn tone="primary" onClick={onClearAll}>
-              {t("storage.clearAllConfirm", { count: list.length })}
-            </IconBtn>
-          </>
-        ) : (
-          <IconBtn
-            tone="outline"
-            onClick={() => setConfirmingClearAll(true)}
-            disabled={list.length === 0}
-          >
-            {t("storage.clearAll")}
-          </IconBtn>
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
-export function StorageRow({
-  name,
-  path,
-  size,
-  editedRel,
-  storageBytes,
-  onDelete,
-}: {
-  name: string;
-  /** Same bytes at two paths keep two drafts under one name. */
-  path?: string;
-  size: number;
-  editedRel: string;
-  storageBytes: number;
-  onDelete: () => void;
+// Browser handles have no path. Number repeated names before filtering
+// so the label survives a partial selection and any subsequent retries.
+function identifyDrafts({ entries, t }: { entries: ListedDraft[]; t: TFunction }): DraftChoice[] {
+  const counts = new Map<string, number>();
+  const copies = new Map<string, number>();
+  for (const { draft: { fileName } } of entries) {
+    counts.set(fileName, (counts.get(fileName) ?? 0) + 1);
+  }
+  return entries.map(entry => {
+    const { id, fileName } = entry.draft;
+    const source = draftSource(id);
+    if (source?.type === "path") return { ...entry, detail: source.path };
+    if (counts.get(fileName) === 1) return { ...entry, detail: null };
+    if (source?.type !== "webFileHandle") return { ...entry, detail: t("storage.localCopy") };
+    const number = (copies.get(fileName) ?? 0) + 1;
+    copies.set(fileName, number);
+    return { ...entry, detail: t("storage.browserCopy", { number }) };
+  });
+}
+
+function DraftList({ entries, reason, onReview }: {
+  entries: ListedDraft[];
+  reason: string;
+  onReview: (choices: DraftChoice[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const now = useNow(30_000);
+  const labels = relativeLabelsFor(i18n.resolvedLanguage ?? i18n.language);
+  if (!entries.length) return null;
+  const choices = identifyDrafts({ entries, t });
+  const closed = choices.filter(item => item.kind === "closed");
+  const blocked = choices.some(item => item.kind === "unknown");
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "8px 0",
-        borderBottom: `1px dashed ${T.ruleSoft}`,
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            font: `500 13px/1.3 ${T.sans}`,
-            color: T.ink,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {name}
-        </div>
-        {path ? (
-          <div
-            title={path}
-            style={{
-              font: `11.5px/1.4 ${T.mono}`,
-              color: T.dim,
-              marginTop: 2,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {path}
-          </div>
-        ) : null}
-        <div
-          style={{
-            font: `11.5px/1.4 ${T.mono}`,
-            color: T.dim,
-            marginTop: 2,
-            letterSpacing: ".02em",
-          }}
-        >
-          {t("storage.lastEdited", { rel: editedRel })}
-          {" · "}
-          {formatBytes(size)}
-          {" · "}
-          {t("storage.uses", { size: formatBytes(storageBytes) })}
-        </div>
-      </div>
-      <MiniIconBtn
-        title={t("storage.deleteNamed", { name: path ?? name })}
-        onClick={onDelete}
+    <>
+      {!blocked && closed.length < entries.length && <p id={reason}>{t("storage.closeFirst")}</p>}
+      <ul className="draftList">
+        {choices.map(choice => {
+          const { draft, detail, kind } = choice;
+          const { id, fileName, fileSize, lastTouched, storageBytes } = draft;
+          const title = detail && draftSource(id)?.type !== "path"
+            ? t("storage.deleteCopy", { name: fileName, copy: detail })
+            : t("storage.deleteNamed", { name: detail ?? fileName });
+          const disabled = kind !== "closed";
+          return (
+            <li key={id}>
+              <div>
+                <DraftName choice={choice} />
+                <div className="draftDetails">
+                  {kind === "open" && <strong>{t("storage.open")}</strong>}
+                  <span>{formatBytes(fileSize)}</span>
+                  <span>{t("storage.lastEdited", { rel: formatRelative(lastTouched, now, labels) })}</span>
+                  <span>{t("storage.uses", { size: formatBytes(storageBytes) })}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                title={title}
+                aria-label={title}
+                aria-disabled={disabled}
+                aria-describedby={disabled ? reason : undefined}
+                onClick={() => { if (!disabled) onReview([choice]); }}
+              >
+                <Ic.trash />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        className="draftBulk"
+        aria-disabled={!closed.length}
+        aria-describedby={closed.length ? undefined : reason}
+        onClick={() => { if (closed.length) onReview(closed); }}
       >
-        <Ic.trash />
-      </MiniIconBtn>
+        {t("storage.deleteClosed")}
+      </button>
+    </>
+  );
+}
+
+export function StorageControls() {
+  const { t } = useTranslation();
+  const [listing, setListing] = useState<DraftListing | { kind: "loading" }>({ kind: "loading" });
+  const [review, setReview] = useState<DraftChoice[] | null>(null);
+  const [notice, setNotice] = useState<DraftCleanupResult | null>(null);
+  const [generation, refresh] = useReducer(n => n + 1, 0);
+  const feedback = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
+  const reason = useId();
+  const checkFailed = listing.kind === "failed" ||
+    (listing.kind === "ready" && listing.entries.some(entry => entry.kind === "unknown"));
+
+  // A successful refresh removes its own button. Only restore focus if
+  // the reader was still on it when React began removing the control.
+  const keepFocus = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) group.current?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  // A close notice would cover the controls and might promise recovery
+  // after the reader has removed the draft.
+  useLayoutEffect(() => toast.dismissByKind({ kind: "closedDraft" }), []);
+  useEffect(() => watchReviewedDrafts(setListing), [generation]);
+
+  // After closing the dialog, the original button may no longer exist.
+  useEffect(() => {
+    if (notice) feedback.current?.focus();
+  }, [notice]);
+
+  function finish(result: DraftCleanupResult | null) {
+    setReview(null);
+    if (!result) return;
+    setNotice(result);
+  }
+
+  return (
+    <div className="draftStorage" ref={group} tabIndex={-1} role="group" aria-label={t("storage.section")}>
+      <div tabIndex={-1} role="status" ref={feedback}>
+        {notice && <DraftOutcome result={notice} />}
+      </div>
+      {listing.kind === "loading" && <p role="status">{t("storage.loading")}</p>}
+      {listing.kind === "ready" && <StorageUsage entries={listing.entries} />}
+      {checkFailed && (
+        <div className="draftWarning">
+          <p id={reason} role="alert">
+            {listing.kind === "failed" ? t("storage.loadFailed") : t("storage.unchecked")}
+          </p>
+          <button type="button" ref={keepFocus} onClick={refresh}>
+            {listing.kind === "failed" ? t("storage.retry") : t("storage.checkAgain")}
+          </button>
+        </div>
+      )}
+      {listing.kind === "ready" && (
+        <DraftList entries={listing.entries} reason={reason} onReview={setReview} />
+      )}
+      {review && <DraftDeleteDialog choices={review} onClose={finish} />}
     </div>
   );
 }
