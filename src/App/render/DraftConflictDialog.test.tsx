@@ -20,7 +20,8 @@ function blockedClose() {
   );
   const block = () =>
     act(() => {
-      choice.offer(refused(), {
+      choice.handleBlockedLeave({
+        error: refused(),
         discardRefusedEdits: () => {
           calls.push("discard");
           return true;

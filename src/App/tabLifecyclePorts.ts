@@ -192,11 +192,12 @@ export function createAppTabs(deps: {
           },
           reportDraftSaveFailed: (closing, error) => {
             // Refused for another window's newer draft: export or discard.
-            const asked = draftConflictChoice.offer(error, {
+            const handled = draftConflictChoice.handleBlockedLeave({
+              error,
               discardRefusedEdits: () => live.discardRefusedEdits(),
               leave: () => void close(tabId, { changesDiscarded: true }),
             });
-            if (asked) return;
+            if (handled) return;
             console.error("Failed to persist PDF before closing", error);
             toast.error(t("drafts.saveFailedToast"), closing.title);
           },

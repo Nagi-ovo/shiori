@@ -25,7 +25,7 @@ describe("draft conflict choice", () => {
     const choice = createDraftConflictChoice();
     const { calls, route } = blockedLeave();
 
-    expect(choice.offer(refused(), route)).toBe(true);
+    expect(choice.handleBlockedLeave({ error: refused(), ...route })).toBe(true);
 
     expect(choice.pending()).toBe(true);
     expect(calls).toEqual([]);
@@ -37,9 +37,13 @@ describe("draft conflict choice", () => {
     const choice = createDraftConflictChoice();
     const { route } = blockedLeave();
 
-    expect(choice.offer(new DraftSaveError("quota", "full"), route)).toBe(false);
-    expect(choice.offer(new DraftSaveError("transient", "busy"), route)).toBe(false);
-    expect(choice.offer(new Error("text write failed"), route)).toBe(false);
+    for (const error of [new DraftSaveError("quota", "full"), new DraftSaveError("transient", "busy")]) {
+      expect(choice.handleBlockedLeave({ error, ...route })).toBe(true);
+      expect(choice.pending()).toBe(false);
+    }
+    for (const error of [new Error("text write failed"), null, { kind: "conflict" }]) {
+      expect(choice.handleBlockedLeave({ error, ...route })).toBe(false);
+    }
 
     expect(choice.pending()).toBe(false);
   });
@@ -47,7 +51,7 @@ describe("draft conflict choice", () => {
   test("discarding drops the refused copy, then carries out the blocked leave once", () => {
     const choice = createDraftConflictChoice();
     const { calls, route } = blockedLeave();
-    choice.offer(refused(), route);
+    choice.handleBlockedLeave({ error: refused(), ...route });
 
     choice.discard();
     choice.discard();
@@ -61,7 +65,7 @@ describe("draft conflict choice", () => {
   test("does not leave when there is no refused copy left to discard", () => {
     const choice = createDraftConflictChoice();
     const { calls, route } = blockedLeave(false);
-    choice.offer(refused(), route);
+    choice.handleBlockedLeave({ error: refused(), ...route });
 
     choice.discard();
 
@@ -71,7 +75,7 @@ describe("draft conflict choice", () => {
   test("exporting opens the export and leaves nothing behind it", () => {
     const choice = createDraftConflictChoice();
     const { calls, route } = blockedLeave();
-    choice.offer(refused(), route);
+    choice.handleBlockedLeave({ error: refused(), ...route });
 
     choice.exportCopy(() => calls.push("export"));
 
@@ -84,7 +88,7 @@ describe("draft conflict choice", () => {
   test("dismissing keeps the document open and its copy untouched", () => {
     const choice = createDraftConflictChoice();
     const { calls, route } = blockedLeave();
-    choice.offer(refused(), route);
+    choice.handleBlockedLeave({ error: refused(), ...route });
 
     choice.dismiss();
     choice.discard();
@@ -98,8 +102,8 @@ describe("draft conflict choice", () => {
     const choice = createDraftConflictChoice();
     const first = blockedLeave();
     const second = blockedLeave();
-    choice.offer(refused(), first.route);
-    choice.offer(refused(), second.route);
+    choice.handleBlockedLeave({ error: refused(), ...first.route });
+    choice.handleBlockedLeave({ error: refused(), ...second.route });
 
     choice.discard();
 
@@ -111,10 +115,10 @@ describe("draft conflict choice", () => {
     const choice = createDraftConflictChoice();
     const seen: boolean[] = [];
     const unsubscribe = choice.subscribe(() => seen.push(choice.pending()));
-    choice.offer(refused(), blockedLeave().route);
+    choice.handleBlockedLeave({ error: refused(), ...blockedLeave().route });
     choice.dismiss();
     unsubscribe();
-    choice.offer(refused(), blockedLeave().route);
+    choice.handleBlockedLeave({ error: refused(), ...blockedLeave().route });
 
     expect(seen).toEqual([true, false]);
   });

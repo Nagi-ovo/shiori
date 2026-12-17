@@ -1,4 +1,4 @@
-import type { BlockedLeave } from "./draftConflictChoice";
+import type { DraftConflictChoice } from "./draftConflictChoice";
 
 export type LeaveSteps = {
   flushDraft: () => Promise<void>;
@@ -8,8 +8,7 @@ export type LeaveSteps = {
   /** Runs whenever leaving stops, e.g. to release the native quit handshake. */
   blocked?: () => void;
   discardRefusedEdits: () => boolean;
-  /** DraftConflictChoice.offer: true when the reader was asked instead. */
-  offerConflictChoice: (error: unknown, leave: BlockedLeave) => boolean;
+  handleBlockedLeave: DraftConflictChoice["handleBlockedLeave"];
   reportSaveFailed: (error: unknown) => void;
 };
 
@@ -25,18 +24,21 @@ export function createLeaveGuard() {
   return async function leaveAfterPersisting(steps: LeaveSteps): Promise<void> {
     if (inFlight) return;
     inFlight = true;
+    let savingDraft = true;
     try {
       await steps.flushDraft();
+      savingDraft = false;
       await steps.flushTextSources();
       await steps.leave();
     } catch (error) {
       inFlight = false;
       steps.blocked?.();
-      const asked = steps.offerConflictChoice(error, {
+      const handled = savingDraft && steps.handleBlockedLeave({
+        error,
         discardRefusedEdits: steps.discardRefusedEdits,
         leave: () => void leaveAfterPersisting(steps),
       });
-      if (!asked) steps.reportSaveFailed(error);
+      if (!handled) steps.reportSaveFailed(error);
     }
   };
 }

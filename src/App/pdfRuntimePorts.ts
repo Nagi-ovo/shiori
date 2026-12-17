@@ -30,11 +30,12 @@ type Live = {
  * blocked is not replayed.
  */
 function reportFlushFailed(live: Live, tab: WorkspaceRuntimeTab, error: unknown): void {
-  const asked = draftConflictChoice.offer(error, {
+  const handled = draftConflictChoice.handleBlockedLeave({
+    error,
     discardRefusedEdits: () => live.discardRefusedEdits(),
     leave: () => live.closeDiscardedTab(tab.id),
   });
-  if (asked) return;
+  if (handled) return;
   console.error("Failed to persist PDF before switching documents", error);
   toast.error(t("drafts.saveFailedToast"), tab.title);
 }

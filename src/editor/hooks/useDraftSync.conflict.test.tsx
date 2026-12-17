@@ -25,7 +25,7 @@ describe("useDraftSync across windows", () => {
       // A saves on top meanwhile; this window's next save would undo A's work.
       await w.saveInWindowA("a-2");
       expect(await w.editAndFlush("b-2")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["a-2"]);
       // Its crash log must not outrank A's draft on the next open either.
       expect(readOperationLog(id)).toBeNull();
@@ -49,7 +49,7 @@ describe("useDraftSync across windows", () => {
       // finished. Its editor becomes active after that save.
       w.openInThisWindow(null);
       expect(await w.editAndFlush("second")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["first"]);
     } finally {
       await w.dispose();
@@ -65,7 +65,7 @@ describe("useDraftSync across windows", () => {
       w.closeWindowA();
 
       expect(await w.editAndFlush("b-1")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["a-2"]);
     } finally {
       await w.dispose();

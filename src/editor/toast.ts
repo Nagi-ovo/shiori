@@ -3,6 +3,7 @@
 // transient message without plumbing props.
 //
 // Components subscribe via <ToastHost /> — see editor/components/ToastHost.tsx.
+import type { DraftFailure } from "./hooks/draftSyncState";
 
 export type ToastTone = "info" | "error";
 
@@ -17,6 +18,7 @@ export type ToastL10nMessage =
   | { kind: "savedAs"; path: string }
   | { kind: "sharedAs"; path: string }
   | { kind: "closedDraft"; name: string }
+  | { kind: "draftFailure"; reason: DraftFailure["kind"] }
   | { kind: "liveAnnotations"; added: number };
 
 export type ToastMessage = string | ToastL10nMessage;
@@ -38,6 +40,7 @@ let items: QueuedToast[] = [];
 const listeners = new Set<Listener>();
 const timers = new Map<number, number>();
 const MAX_VISIBLE_TOASTS = 4;
+const ERROR_TIMEOUT_MS = 5200;
 
 function emit() {
   for (const fn of listeners) fn(items);
@@ -92,6 +95,13 @@ function push(item: Omit<QueuedToast, "id">, timeoutMs = 3400): number {
     emit();
     return duplicate.id;
   }
+  return append({ item, timeoutMs });
+}
+
+function append({ item, timeoutMs }: {
+  item: Omit<QueuedToast, "id">;
+  timeoutMs: number;
+}): number {
   const id = nextId++;
   items = [...items, { ...item, id }];
   while (items.length > MAX_VISIBLE_TOASTS) {
@@ -131,7 +141,31 @@ export const toast = {
     return () => dismiss(id);
   },
   error(message: string, detail?: string) {
-    push({ message, detail, tone: "error" }, 5200);
+    push({ message, detail, tone: "error" }, ERROR_TIMEOUT_MS);
+  },
+  // Each editor owns one warning. A retry can change the reason in place,
+  // preserving focus and order. Dismissal or expiry ends just that notice.
+  createDraftWarning() {
+    let id: number | undefined;
+    return (failure: DraftFailure | null) => {
+      const current = items.find((item) => item.id === id);
+      if (!failure) {
+        if (current) dismiss(current.id);
+        return;
+      }
+      const item: Omit<ToastItem, "id"> = {
+        tone: "error",
+        message: { kind: "draftFailure", reason: failure.kind },
+      };
+      if (!current) {
+        id = append({ item, timeoutMs: ERROR_TIMEOUT_MS });
+        return;
+      }
+      scheduleDismiss(current.id, ERROR_TIMEOUT_MS);
+      if (samePassiveToast(current, item)) return;
+      items = items.map((entry) => entry === current ? { ...current, ...item } : entry);
+      emit();
+    };
   },
   errorAction(message: string, action: ToastAction, detail?: string) {
     push({ message, detail, tone: "error", action }, 8000);

@@ -2,12 +2,15 @@ import type { DraftSaveError } from "../../storage/drafts";
 
 export type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "error";
 
+/** A new value on each failure, even when a retry fails for the same reason. */
+export type DraftFailure = Readonly<Pick<DraftSaveError, "kind">>;
+
 export type DraftSyncState = {
   status: SaveStatus;
   hash: string | null;
   lastTouched: number | null;
-  error: string | null;
-  errorKind: DraftSaveError["kind"] | null;
+  // Keep the last warning through a retry until the edit actually saves.
+  failure: DraftFailure | null;
   usedBytes: number;
   realUsedBytes: number | null;
   quotaBytes: number | null;
@@ -18,7 +21,7 @@ export type DraftSyncState = {
   flushNow: () => Promise<void>;
   // Close/exit paths use the strict variant so a failed durable write keeps
   // the document and window alive. Normal autosave still reports through
-  // `status`/`error` without creating unhandled promise rejections. A save
+  // `status`/`failure` without creating unhandled promise rejections. A save
   // refused for another window's newer draft passes once `isExported` holds.
   flushNowOrThrow: () => Promise<void>;
   // The reader chose to drop the copy such a refusal left unsaved, so the

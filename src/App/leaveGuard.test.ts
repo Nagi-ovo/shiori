@@ -28,7 +28,7 @@ function nativeLeave(draftFailure: Error | null, textFailure: Error | null = nul
       refusedCopy = false;
       return had;
     },
-    offerConflictChoice: choice.offer,
+    handleBlockedLeave: choice.handleBlockedLeave,
     reportSaveFailed: () => calls.push("save failed"),
     leave: async () => {
       calls.push("leave");
@@ -71,14 +71,38 @@ describe("leaving after persisting", () => {
     expect(calls).toEqual(["discard", "flush draft", "flush text", "leave"]);
   });
 
-  test("a storage failure still says so and offers no discard", async () => {
+  test("a reported storage failure blocks exit without a second error or discard", async () => {
     const { calls, choice, steps, leaveAfterPersisting } = nativeLeave(
       new DraftSaveError("quota", "full"),
     );
 
     await leaveAfterPersisting(steps);
 
+    expect(calls).toEqual(["flush draft", "blocked"]);
+    expect(choice.pending()).toBe(false);
+  });
+
+  test("an unexpected error outside the draft write still reaches the fallback", async () => {
+    const { calls, choice, steps, leaveAfterPersisting } = nativeLeave(new Error("preparation"));
+    await leaveAfterPersisting(steps);
     expect(calls).toEqual(["flush draft", "blocked", "save failed"]);
+    expect(choice.pending()).toBe(false);
+  });
+
+  test("a text source cannot trigger the PDF discard prompt", async () => {
+    const { calls, choice, steps, leaveAfterPersisting } = nativeLeave(null, conflict());
+    await leaveAfterPersisting(steps);
+    expect(calls).toEqual(["flush draft", "flush text", "blocked", "save failed"]);
+    expect(choice.pending()).toBe(false);
+  });
+
+  test("the native close itself can fail after both saves", async () => {
+    const { calls, choice, steps, leaveAfterPersisting } = nativeLeave(null);
+    await leaveAfterPersisting({
+      ...steps,
+      leave: async () => { throw new DraftSaveError("transient", "window unavailable"); },
+    });
+    expect(calls).toEqual(["flush draft", "flush text", "blocked", "save failed"]);
     expect(choice.pending()).toBe(false);
   });
 
@@ -98,7 +122,7 @@ describe("leaving after persisting", () => {
     const { calls, steps, leaveAfterPersisting } = nativeLeave(new DraftSaveError("transient", "busy"));
 
     await Promise.all([leaveAfterPersisting(steps), leaveAfterPersisting(steps)]);
-    expect(calls).toEqual(["flush draft", "blocked", "save failed"]);
+    expect(calls).toEqual(["flush draft", "blocked"]);
 
     await leaveAfterPersisting(steps);
     expect(calls.filter((call) => call === "flush draft")).toHaveLength(2);

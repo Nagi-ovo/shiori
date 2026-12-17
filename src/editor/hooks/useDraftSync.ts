@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useEditorStore, useEditorStoreApi } from "../store/store";
 import drafts, { DraftSaveError } from "../../storage/drafts";
+import { storageErrorMessage } from "../../storage/errors";
 import type { DraftSyncState, SaveStatus } from "./draftSyncState";
 import { isModelClean } from "../../pdf/model/clean";
 import { useDraftStorageUsage } from "./useDraftStorageUsage";
@@ -53,9 +54,12 @@ export function useDraftSync(
 
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [lastTouched, setLastTouched] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [errorKind, setErrorKind] = useState<DraftSaveError["kind"] | null>(null);
+  const [failure, setFailure] = useState<DraftSyncState["failure"]>(null);
   const [holdsRefusedEdits, setHoldsRefusedEdits] = useState(false);
+  // A restore decision ends the previous attempt. Resuming saves must not
+  // redisplay that warning before another write has even started.
+  if (disabled && failure !== null) setFailure(null);
+
   const { usedBytes, realUsedBytes, quotaBytes, persisted, refreshAfterSave } =
     useDraftStorageUsage();
 
@@ -156,8 +160,7 @@ export function useDraftSync(
     const saved = draftPosition(current) === "saved" && observedDraftVersion(current.opened);
     setStatus(saved ? "saved" : "idle");
     setLastTouched(saved ? saved.lastTouched : null);
-    setError(null);
-    setErrorKind(null);
+    setFailure(null);
     setHoldsRefusedEdits(false);
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -254,8 +257,7 @@ export function useDraftSync(
         }
         setLastTouched(clean ? null : now);
         setStatus(clean ? "idle" : "saved");
-        setError(null);
-        setErrorKind(null);
+        setFailure(null);
         setHoldsRefusedEdits(false);
         dirtyRef.current = false;
       }
@@ -263,11 +265,19 @@ export function useDraftSync(
       refreshAfterSave();
     } catch (err) {
       if (latestRef.current.saveSession !== snap.saveSession || !write.isCurrent()) return;
+      // A strict caller still gets the result, but a late refusal cannot
+      // bring back the warning or the guard for edits already discarded.
+      if (discardGenerationRef.current !== generation) throw err;
       console.error("Draft save failed:", err);
-      const draftError = err instanceof DraftSaveError ? err : null;
-      if (draftError?.kind === "conflict") {
+      // All reported writes reject with a draft error so a blocked close
+      // can distinguish them from unrelated errors that still need notice.
+      const draftError = err instanceof DraftSaveError
+        ? err
+        : new DraftSaveError("transient", storageErrorMessage(err));
+      if (draftError !== err) draftError.cause = err;
+      if (draftError.kind === "conflict") {
         conflictedDraftIdRef.current = snap.draftId;
-        if (discardGenerationRef.current === generation) setHoldsRefusedEdits(true);
+        setHoldsRefusedEdits(true);
         if (operationLogTimerRef.current !== null) {
           window.clearTimeout(operationLogTimerRef.current);
           operationLogTimerRef.current = null;
@@ -275,10 +285,9 @@ export function useDraftSync(
         const log = readOperationLog(snap.draftId);
         if (log && log.lastTouched === ownLogStampRef.current) clearOperationLog(snap.draftId);
       }
-      setError(err instanceof Error ? err.message : "unknown");
-      setErrorKind(draftError?.kind ?? "transient");
+      setFailure({ kind: draftError.kind });
       setStatus("error");
-      throw err;
+      throw draftError;
     }
   }, [refreshAfterSave]);
 
@@ -441,6 +450,8 @@ export function useDraftSync(
     discardedRef.current = { model, undoStack, completedLiveOperationIds };
     dirtyRef.current = false;
     discardGenerationRef.current += 1;
+    setStatus("idle");
+    setFailure(null);
     setHoldsRefusedEdits(false);
     return true;
   }, [editorStore]);
@@ -462,8 +473,7 @@ export function useDraftSync(
       status: visibleStatus,
       hash,
       lastTouched: disabled ? null : lastTouched,
-      error,
-      errorKind,
+      failure,
       usedBytes,
       realUsedBytes,
       quotaBytes,
@@ -476,8 +486,7 @@ export function useDraftSync(
     [
       disabled,
       discardRefusedEdits,
-      error,
-      errorKind,
+      failure,
       flushNow,
       flushNowOrThrow,
       hash,

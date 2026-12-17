@@ -15,10 +15,6 @@ export type BlockedLeave = {
   leave: () => void;
 };
 
-export function isDraftConflict(error: unknown): boolean {
-  return error instanceof DraftSaveError && error.kind === "conflict";
-}
-
 /**
  * The reader's way out of a leave blocked by a refused copy. Exporting stays
  * the safe default (once exported, the flush passes on its own); discarding
@@ -35,9 +31,11 @@ export function createDraftConflictChoice() {
     return was;
   };
   return {
-    /** True when the reader was asked; false leaves reporting to the caller. */
-    offer(error: unknown, leave: BlockedLeave): boolean {
-      if (!isDraftConflict(error)) return false;
+    // The draft controller already reports a failed write. Only a conflict
+    // needs a decision. Leave errors outside that write to the caller.
+    handleBlockedLeave({ error, ...leave }: BlockedLeave & { error: unknown }): boolean {
+      if (!(error instanceof DraftSaveError)) return false;
+      if (error.kind !== "conflict") return true;
       blocked = leave;
       for (const listener of listeners) listener();
       return true;
