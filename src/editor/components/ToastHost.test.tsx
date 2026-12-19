@@ -82,6 +82,28 @@ describe("ToastHost dismissal", () => {
     expect(reselected).toBe(0);
   });
 
+  test("a placement hint can give way to a success without withdrawing another message", () => {
+    const view = render(<ToastHost />);
+    const hint = "Scroll to show more of the page.";
+    let clear: () => void = () => undefined;
+    act(() => {
+      toast.error("Could not save");
+      clear = toast.hint(hint);
+    });
+
+    expect(view.getByRole("status").textContent).toBe(hint);
+    expect(view.getByRole("alert").textContent).toBe("Could not save");
+    expect(view.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    act(() => {
+      clear();
+      toast.show("Annotation placed");
+      clear();
+    });
+    expect(view.getByRole("status").textContent).toBe("Annotation placed");
+    expect(view.getByRole("alert").textContent).toBe("Could not save");
+    expect(view.queryByText(hint)).toBeNull();
+  });
+
   test("a passive info toast can be closed before it times out", () => {
     const view = render(<ToastHost />);
     act(() => {

@@ -5,7 +5,7 @@
 // Components subscribe via <ToastHost /> — see editor/components/ToastHost.tsx.
 import type { DraftFailure } from "./hooks/draftSyncState";
 
-export type ToastTone = "info" | "error";
+export type ToastTone = "info" | "hint" | "error";
 
 export type ToastAction = { label: string; onClick: () => void };
 
@@ -125,6 +125,12 @@ export function subscribe(fn: Listener): () => void {
 export const toast = {
   show(message: ToastMessage, detail?: string) {
     push({ message, detail, tone: "info" });
+  },
+  // Guidance is neither a confirmation nor an interrupting error. Its
+  // owner can withdraw it as soon as the reader completes the action.
+  hint(message: string) {
+    const id = push({ message, tone: "hint" });
+    return () => dismiss(id);
   },
   // The owner can withdraw an action early. Expiry, eviction and manual
   // dismissal release the same resources as an explicit withdrawal.

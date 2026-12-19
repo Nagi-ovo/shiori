@@ -325,6 +325,7 @@
     "undo": "撤销",
     "liveAnnotations_one": "Shiori CLI 添加了 {{count}} 条标注",
     "liveAnnotations_other": "Shiori CLI 添加了 {{count}} 条标注",
+    "placementUnavailable": "未添加标注。请滚动页面或扩大显示区域。",
     "placedAnnotation": "已放置标注"
   },
   "drafts": {
@@ -961,7 +962,7 @@
   "shortcuts": {
     "title": "键盘快捷键",
     "pdfTitle": "PDF 快捷键",
-    "placementTools": "矩形、便签、文字、印章或已保存的签名",
+    "placementTools": "矩形、文字、印章或已保存的签名",
     "groups": {
       "navigation": "浏览",
       "view": "文件与视图",
@@ -1011,7 +1012,7 @@
       "stamp": "勾叉印章",
       "rect": "矩形",
       "text": "文字",
-      "place": "放在页面中央",
+      "place": "放在页面可见区域中央",
       "undo": "撤销",
       "redo": "重做",
       "deleteSel": "删除所选注释",

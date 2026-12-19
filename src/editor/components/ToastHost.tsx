@@ -101,24 +101,26 @@ export function ToastHost() {
             font: `500 12.5px/1.35 ${T.sans}`,
             boxShadow: "0 14px 40px rgba(10,8,6,0.28)",
             pointerEvents: "auto",
-            maxWidth: 420,
+            maxWidth: i.tone === "hint" ? "min(420px, 100vw - 40px)" : 420,
             minWidth: 200,
             animation: "opxToastIn 180ms ease",
           }}
         >
           <style>{`@keyframes opxToastIn { from { transform: translateY(8px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }`}</style>
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-            <span
-              style={{
-                flex: "0 0 auto",
-                marginTop: 1,
-                color: i.tone === "error" ? "#ffd7d0" : T.cream,
-              }}
-            >
-              {/* Not an X: a status glyph shaped like a close button reads as
-                  one, and clicking it did nothing (reported on Windows). */}
-              {i.tone === "error" ? <Ic.alert /> : <Ic.check />}
-            </span>
+            {i.tone !== "hint" && (
+              <span
+                style={{
+                  flex: "0 0 auto",
+                  marginTop: 1,
+                  color: i.tone === "error" ? "#ffd7d0" : T.cream,
+                }}
+              >
+                {/* Not an X: a status glyph shaped like a close button reads as
+                    one, and clicking it did nothing (reported on Windows). */}
+                {i.tone === "error" ? <Ic.alert /> : <Ic.check />}
+              </span>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ wordBreak: "break-word" }}>{i.message}</div>
               {i.detail ? (

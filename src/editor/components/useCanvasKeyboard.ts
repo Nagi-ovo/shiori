@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { nanoid } from "nanoid";
 import {
   useAppStore,
   useEditorStore,
   type PdfEditorStoreApi,
 } from "../store/store";
-import { rotatedSize } from "../../pdf/geometry/coords";
+import { toast } from "../toast";
 import { dismissUndoNotice, useAnnotationEdits } from "../undoableEdits";
 import { isModalOpen } from "./useModalFocus";
-import { finishCreationDrag } from "./overlays/overlayCreation";
-import {
-  RECT_KEYBOARD_HEIGHT_PT,
-  RECT_KEYBOARD_WIDTH_PT,
-} from "./overlays/overlayConstants";
+import { createKeyboardOverlay } from "./overlays/overlayCreation";
 import { requestPrint } from "../viewport/requestPrint";
 import { zoomStepDown, zoomStepUp } from "../viewport/zoomCommands";
 import { nudgeOverlays } from "../overlays/nudge";
@@ -40,7 +37,13 @@ export function useCanvasKeyboard({
   panRef: { current: unknown };
 }): void {
   const annotations = useAnnotationEdits();
-  useLayoutEffect(() => () => dismissUndoNotice(editorStore), [editorStore]);
+  const { t } = useTranslation();
+  const dismissPlacementHint = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => {
+    dismissPlacementHint.current?.();
+    dismissPlacementHint.current = null;
+    dismissUndoNotice(editorStore);
+  }, [editorStore]);
   const nudgeSelected = useEditorStore((s) => s.nudgeSelected);
   const nudgeSelectedNoHistory = useEditorStore((s) => s.nudgeSelectedNoHistory);
   const beginHistoryStep = useEditorStore((s) => s.beginHistoryStep);
@@ -84,69 +87,6 @@ export function useCanvasKeyboard({
       document.removeEventListener("focusin", onFocusIn, true);
     };
   }, []);
-
-  // Place the armed tool at the centre of the active page, without a pointer.
-  // A zero-extent drag is deliberate: finishCreationDrag routes anything below
-  // the minimum size through the same path a tap takes, which is where each
-  // tool's default dimensions already live. So this reuses the exact geometry,
-  // defaults and overlay construction the mouse path uses — no second
-  // definition of "what a new note looks like" to drift out of sync.
-  //
-  // Returns whether it placed anything, so the caller only swallows the key
-  // when something actually happened.
-  const placeArmedToolAtPageCentre = useCallback((): boolean => {
-    const state = editorStore.getState();
-    const appState = useAppStore.getState();
-    const kind = state.tool;
-    // `ink` is a freehand path with no meaningful default shape, and area
-    // `highlight` has a better keyboard route already: select text, then use
-    // the selection popup. Everything else places a default-sized overlay.
-    if (
-      kind !== "rect" &&
-      kind !== "note" &&
-      kind !== "text" &&
-      kind !== "stamp" &&
-      kind !== "signature"
-    ) {
-      return false;
-    }
-    if (kind === "signature" && !appState.activeSignature) return false;
-    const page = state.model.pages.find((p) => p.id === state.activePageId);
-    if (!page) return false;
-
-    const size = rotatedSize(page.widthPt, page.heightPt, page.rotation);
-    const centreX = (size.width * state.scale) / 2;
-    const centreY = (size.height * state.scale) / 2;
-    // Note, text, stamp and signature all define a tap size, so a zero-extent
-    // drag is enough. Rectangle deliberately yields nothing on a tap — a stray
-    // click must not leave a stray box — so keyboard placement supplies its
-    // own extent from the one constant that owns that decision.
-    const halfW =
-      kind === "rect" ? (RECT_KEYBOARD_WIDTH_PT * state.scale) / 2 : 0;
-    const halfH =
-      kind === "rect" ? (RECT_KEYBOARD_HEIGHT_PT * state.scale) / 2 : 0;
-    const creation = finishCreationDrag({
-      drag: {
-        kind,
-        startX: centreX - halfW,
-        startY: centreY - halfH,
-        curX: centreX + halfW,
-        curY: centreY + halfH,
-      },
-      page,
-      scale: state.scale,
-      annotDefaults: appState.annotDefaults,
-      textDefaults: state.textDefaults,
-      activeSignature: appState.activeSignature,
-      makeId: nanoid,
-    });
-    if (creation.kind !== "overlay") return false;
-
-    annotations.place(creation);
-    return true;
-    // Everything else is read through editorStore.getState() at call time, so
-    // this stays stable across the store updates it causes.
-  }, [annotations, editorStore]);
 
   useEffect(() => {
     // Applies a command; false when the document's state made it a no-op,
@@ -227,11 +167,30 @@ export function useCanvasKeyboard({
           annotations.removeSelected();
           // Delete never claimed the key.
           return false;
-        case "placeArmedTool":
-          // Putting an annotation down was the one step of the whole flow
-          // with no keyboard path: arming, moving and deleting all had keys,
-          // but creating an overlay sat behind pointerdown→pointerup.
-          return placeArmedToolAtPageCentre();
+        case "placeArmedTool": {
+          const page = state.model.pages.find((p) => p.id === state.activePageId);
+          if (!page) return false;
+          const { annotDefaults, activeSignature } = useAppStore.getState();
+          const creation = createKeyboardOverlay({
+            tool: state.tool,
+            scroller: scrollerRef.current,
+            page,
+            scale: state.scale,
+            annotDefaults,
+            textDefaults: state.textDefaults,
+            activeSignature,
+            makeId: nanoid,
+          });
+          if (creation.kind === "none") return false;
+          if (creation.kind === "unavailable") {
+            dismissPlacementHint.current = toast.hint(t("toast.placementUnavailable"));
+            return true;
+          }
+          dismissPlacementHint.current?.();
+          dismissPlacementHint.current = null;
+          annotations.place(creation);
+          return true;
+        }
         case "shortcuts":
           setShowShortcuts(true);
           return true;
@@ -324,7 +283,7 @@ export function useCanvasKeyboard({
     setShowGoToPage,
     setScale,
     setFitMode,
-    placeArmedToolAtPageCentre,
+    t,
     setSpacePan,
     setPanning,
     panRef,

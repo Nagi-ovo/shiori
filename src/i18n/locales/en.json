@@ -331,6 +331,7 @@
     "undo": "Undo",
     "liveAnnotations_one": "1 annotation added by the Shiori CLI",
     "liveAnnotations_other": "{{count}} annotations added by the Shiori CLI",
+    "placementUnavailable": "Nothing placed. Scroll or enlarge the view.",
     "placedAnnotation": "Annotation placed"
   },
   "drafts": {
@@ -974,7 +975,7 @@
   "shortcuts": {
     "title": "Keyboard shortcuts",
     "pdfTitle": "PDF shortcuts",
-    "placementTools": "Rectangle, note, text, stamp or saved signature",
+    "placementTools": "Rectangle, text, stamp or saved signature",
     "groups": {
       "navigation": "Navigation",
       "view": "File and view",
@@ -1024,7 +1025,7 @@
       "stamp": "Stamp",
       "rect": "Rectangle",
       "text": "Text",
-      "place": "Place at page center",
+      "place": "Center in visible page area",
       "undo": "Undo",
       "redo": "Redo",
       "deleteSel": "Delete selection",

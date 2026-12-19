@@ -1,5 +1,6 @@
 import type { PageModel } from "../../pdf/model/types";
 import type { DisplayRect } from "../textSelection/highlightRects";
+import { measureReaderViewport, mountedPage } from "../viewport/readerViewport";
 import type { SearchMatch } from "./findMatches";
 
 export type SearchPageJump = {
@@ -28,7 +29,7 @@ export function pageJumpForOffscreenSearchMatch(
 ): SearchPageJump | null {
   const jump = pageJumpForSearchMatch(match, pages);
   if (!jump) return null;
-  const pageNode = searchPageElement(match.pageId, root);
+  const pageNode = mountedPage({ pageId: match.pageId, root });
   if (!pageNode) return jump;
   return isElementVisibleInScrollport(pageNode) ? null : jump;
 }
@@ -113,34 +114,7 @@ export function searchRevealTarget({
 }
 
 export function searchViewportForElement(element: HTMLElement) {
-  const scroller = nearestScrollContainer(element);
-  const box = scroller?.getBoundingClientRect();
-  const viewportTop = box?.top ?? 0;
-  const left = box?.left ?? 0;
-  const viewport = window.visualViewport;
-  const visibleLeft = viewport?.offsetLeft ?? 0;
-  const visibleTop = viewport?.offsetTop ?? 0;
-  // clientWidth excludes the reserved scrollbar gutter.
-  const width = scroller?.clientWidth || box?.width || window.innerWidth;
-  const height = scroller?.clientHeight || box?.height || window.innerHeight;
-  return {
-    scroller, viewportTop,
-    top: Math.max(visibleTop, viewportTop),
-    left: Math.max(visibleLeft, left),
-    right: Math.min(left + width, visibleLeft + (viewport?.width ?? window.innerWidth)),
-    bottom: Math.min(viewportTop + height, visibleTop + (viewport?.height ?? window.innerHeight)),
-  };
-}
-
-function searchPageElement(
-  pageId: string,
-  root: ParentNode,
-): HTMLElement | null {
-  const candidates = root.querySelectorAll<HTMLElement>("[data-shiori-page-id]");
-  for (const node of candidates) {
-    if (node.dataset.shioriPageId === pageId) return node;
-  }
-  return null;
+  return measureReaderViewport(nearestScrollContainer(element));
 }
 
 function isElementVisibleInScrollport(element: HTMLElement): boolean {

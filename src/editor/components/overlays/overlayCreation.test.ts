@@ -1,12 +1,14 @@
+import "../../../test/setupDom";
 import { describe, expect, test } from "bun:test";
-import type { PageModel } from "../../../pdf/model/types";
-import type { AnnotationDefaults } from "../../store/store";
+import type { SavedSignature } from "../../../storage/signatures";
+import type { PageModel, ToolId } from "../../../pdf/model/types";
+import type { AnnotationDefaults, Store } from "../../store/store";
 import { STAMP_DEFAULT_SIZE_PT } from "./overlayConstants";
 import {
   NOTE_DEFAULT_HEIGHT_PT,
   NOTE_DEFAULT_WIDTH_PT,
 } from "../../../pdf/model/note";
-import { finishCreationDrag, isCreationDrag } from "./overlayCreation";
+import { createKeyboardOverlay, finishCreationDrag, isCreationDrag } from "./overlayCreation";
 
 const page: PageModel = {
   id: "page-1",
@@ -33,6 +35,7 @@ const annotDefaults = {
   rectStrokeWidth: 1.5,
   rectFill: null,
   noteColor: "#facc15",
+  calloutColor: "#facc15",
 } satisfies AnnotationDefaults;
 
 const textDefaults = {
@@ -75,6 +78,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: makeId(),
     });
 
@@ -94,6 +98,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: makeId(),
     });
 
@@ -121,6 +126,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: makeId(),
     });
 
@@ -138,6 +144,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: id,
     });
     const text = finishCreationDrag({
@@ -146,6 +153,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: id,
     });
     const note = finishCreationDrag({
@@ -154,6 +162,7 @@ describe("overlay creation gestures", () => {
       scale: 1,
       annotDefaults,
       textDefaults,
+      activeSignature: null,
       makeId: id,
     });
 
@@ -216,6 +225,7 @@ describe("overlay creation gestures", () => {
           scale,
           annotDefaults,
           textDefaults,
+          activeSignature: null,
           makeId: makeId(),
         });
 
@@ -230,108 +240,131 @@ describe("overlay creation gestures", () => {
   });
 });
 
-// Canvas places an armed tool from the keyboard by synthesising a drag whose
-// start and end are the same point — the page centre. It relies on this
-// function treating that as a tap and supplying the tool's default size, so
-// that the keyboard and the mouse cannot drift apart on what "a new note"
-// means. These pin that contract down from the keyboard's side.
-describe("keyboard placement (zero-extent drag at a point)", () => {
-  const CENTRE = { startX: 100, startY: 150, curX: 100, curY: 150 };
+describe("placing an annotation without a pointer", () => {
+  const sheet = { ...page, widthPt: 400, heightPt: 600 };
+  const defaults = {
+    page: sheet,
+    scale: 1,
+    annotDefaults,
+    textDefaults,
+    activeSignature: null,
+    makeId: makeId(),
+  };
+  const signature = {
+    kind: "image",
+    name: "Signature",
+    id: "ink",
+    width: 300,
+    height: 100,
+    aspectRatio: 3,
+    dataUrl: "data:image/png;base64,AA==",
+    mimeType: "image/png",
+    createdAt: 1,
+    updatedAt: 1,
+  } satisfies SavedSignature;
 
-  test("every placeable tool yields an overlay rather than nothing", () => {
-    for (const kind of ["note", "text", "stamp"] as const) {
-      const result = finishCreationDrag({
-        drag: { kind, ...CENTRE },
-        page,
-        scale: 1,
-        annotDefaults,
-        textDefaults,
-        activeSignature: null,
-        makeId: makeId(),
-      });
-      expect(result.kind).toBe("overlay");
+  // The DOM test environment has no layout. The page is only partly visible,
+  // starting at the top left of the scrollport unless positioned otherwise.
+  function reader({
+    viewport = new window.DOMRect(50, 80, 400, 280),
+    paper = new window.DOMRect(50, 80, 400, 600),
+  } = {}) {
+    const column = document.createElement("div");
+    column.dataset.shioriDocumentColumn = "";
+    const scroller = column.appendChild(document.createElement("div"));
+    scroller.dataset.shioriPdfScroller = "";
+    scroller.getBoundingClientRect = () => viewport;
+    Object.defineProperties(scroller, {
+      clientWidth: { value: viewport.width },
+      clientHeight: { value: viewport.height },
+    });
+    const surface = scroller.appendChild(document.createElement("div"));
+    surface.dataset.shioriPageId = sheet.id;
+    surface.getBoundingClientRect = () => paper;
+    return { scroller, column };
+  }
+
+  test("centers editable text and a stamp by their visible bounds", () => {
+    const { scroller } = reader();
+    expect(createKeyboardOverlay({ ...defaults, scroller, tool: "text" })).toMatchObject({
+      kind: "overlay",
+      edit: true,
+      overlay: { type: "text", rect: { x: 110, y: 439, w: 180, h: 42 } },
+    });
+    expect(createKeyboardOverlay({ ...defaults, scroller, tool: "stamp" })).toMatchObject({
+      kind: "overlay",
+      overlay: { type: "stamp", rect: { x: 193, y: 453, w: 14, h: 14 } },
+    });
+  });
+
+  test("keeps a note's PDF dimensions on a rotated page", () => {
+    const { scroller } = reader({ paper: new window.DOMRect(50, 80, 600, 400) });
+    expect(createKeyboardOverlay({
+      ...defaults, page: { ...sheet, rotation: 90 }, scroller, tool: "note",
+    })).toMatchObject({
+      kind: "overlay",
+      edit: true,
+      overlay: { type: "note", rect: { x: 56, y: 153, w: 168, h: 94 } },
+    });
+  });
+
+  test("accounts for the live zoom transform during a pan", () => {
+    // Painted at 3× while the editor is at 2×. The visible center is
+    // (450, 300) client pixels into the sheet.
+    const { scroller } = reader({ paper: new window.DOMRect(-200, -80, 1200, 1800) });
+    expect(createKeyboardOverlay({
+      ...defaults, scroller, scale: 2, tool: "stamp",
+    })).toMatchObject({ overlay: { rect: { x: 143, y: 493, w: 14, h: 14 } } });
+  });
+
+  test("allows for a floating inspector at the top", () => {
+    const { scroller, column } = reader();
+    const inspector = column.appendChild(document.createElement("div"));
+    inspector.dataset.shioriFloatingInspector = "";
+    inspector.dataset.placement = "top";
+    inspector.getBoundingClientRect = () => new window.DOMRect(62, 92, 376, 72);
+    expect(createKeyboardOverlay({ ...defaults, scroller, tool: "rect" })).toMatchObject({
+      overlay: { rect: { x: 128, y: 370, w: 144, h: 96 } },
+    });
+  });
+
+  test("fits a saved signature without distorting it and narrows text without crushing it", () => {
+    const { scroller } = reader({ viewport: new window.DOMRect(50, 80, 144, 200) });
+    expect(createKeyboardOverlay({
+      ...defaults, scroller, tool: "signature", activeSignature: signature,
+    })).toMatchObject({
+      overlay: { type: "image", source: "signature", rect: { x: 12, y: 480, w: 120, h: 40 } },
+    });
+    expect(createKeyboardOverlay({ ...defaults, scroller, tool: "text" })).toMatchObject({
+      overlay: { rect: { x: 12, y: 479, w: 120, h: 42 } },
+    });
+    expect(createKeyboardOverlay({ ...defaults, scroller, tool: "note" }).kind).toBe("unavailable");
+  });
+
+  test("declines a sliver or a hidden page, even with a different page in view", () => {
+    for (const top of [344, 400]) {
+      const { scroller } = reader({ paper: new window.DOMRect(50, top, 400, 600) });
+      const other = scroller.appendChild(document.createElement("div"));
+      other.dataset.shioriPageId = "other";
+      other.getBoundingClientRect = () => new window.DOMRect(50, 80, 400, 240);
+      expect(createKeyboardOverlay({ ...defaults, scroller, tool: "rect" }).kind).toBe("unavailable");
     }
   });
 
-  test("a placed note gets the canonical default size, not a zero-size rect", () => {
-    const result = finishCreationDrag({
-      drag: { kind: "note", ...CENTRE },
-      page,
-      scale: 1,
-      annotDefaults,
-      textDefaults,
-      activeSignature: null,
-      makeId: makeId(),
-    });
-    expect(result.kind).toBe("overlay");
-    if (result.kind !== "overlay") return;
-    expect(result.overlay.rect.w).toBeCloseTo(NOTE_DEFAULT_WIDTH_PT, 8);
-    expect(result.overlay.rect.h).toBeCloseTo(NOTE_DEFAULT_HEIGHT_PT, 8);
-  });
-
-  test("a placed stamp gets the canonical default size", () => {
-    const result = finishCreationDrag({
-      drag: { kind: "stamp", ...CENTRE },
-      page,
-      scale: 1,
-      annotDefaults,
-      textDefaults,
-      activeSignature: null,
-      makeId: makeId(),
-    });
-    expect(result.kind).toBe("overlay");
-    if (result.kind !== "overlay") return;
-    expect(result.overlay.rect.w).toBeCloseTo(STAMP_DEFAULT_SIZE_PT, 8);
-    expect(result.overlay.rect.h).toBeCloseTo(STAMP_DEFAULT_SIZE_PT, 8);
-  });
-
-  // Text and note open for editing on arrival; Canvas forwards that to
-  // setEditingOverlayId so a placed text box is ready to type into.
-  test("text and note ask to be opened for editing", () => {
-    for (const kind of ["text", "note"] as const) {
-      const result = finishCreationDrag({
-        drag: { kind, ...CENTRE },
-        page,
-        scale: 1,
-        annotDefaults,
-        textDefaults,
-        activeSignature: null,
-        makeId: makeId(),
-      });
-      expect(result.kind).toBe("overlay");
-      if (result.kind !== "overlay") continue;
-      expect(result.edit).toBe(true);
+  test("unsupported tools and an unarmed signature leave Enter alone", () => {
+    const { scroller } = reader();
+    const tools: ToolId[] = ["ink", "select", "highlight", "underline", "strikethrough", "callout", "signature"];
+    for (const tool of tools) {
+      expect(createKeyboardOverlay({ ...defaults, scroller, tool }).kind).toBe("none");
     }
   });
 
-  // Why Canvas has to give the rectangle an explicit extent instead of
-  // reusing the zero-extent trick: a tap with the rectangle tool yields
-  // nothing on purpose, so a stray click cannot leave a stray box behind.
-  // If that ever changes, keyboard placement should drop its own constant.
-  test("rectangle still refuses to appear from a tap", () => {
-    const result = finishCreationDrag({
-      drag: { kind: "rect", ...CENTRE },
-      page,
-      scale: 1,
-      annotDefaults,
-      textDefaults,
-      activeSignature: null,
-      makeId: makeId(),
-    });
-    expect(result.kind).toBe("none");
-  });
-
-  // Signature placement must not invent an overlay out of nothing.
-  test("signature places nothing when none is active", () => {
-    const result = finishCreationDrag({
-      drag: { kind: "signature", ...CENTRE },
-      page,
-      scale: 1,
-      annotDefaults,
-      textDefaults,
-      activeSignature: null,
-      makeId: makeId(),
-    });
-    expect(result.kind).toBe("none");
+  test("a tap still leaves no stray box and centers a saved signature at the pointer", () => {
+    const tap = { startX: 100, startY: 150, curX: 100, curY: 150 };
+    expect(finishCreationDrag({ ...defaults, drag: { kind: "rect", ...tap } }).kind).toBe("none");
+    expect(finishCreationDrag({ ...defaults, drag: { kind: "signature", ...tap } }).kind).toBe("none");
+    expect(finishCreationDrag({
+      ...defaults, drag: { kind: "signature", ...tap }, activeSignature: signature,
+    })).toMatchObject({ overlay: { rect: { x: 10, y: 420, w: 180, h: 60 } } });
   });
 });

@@ -140,7 +140,13 @@ describe("Undo from an edit notification", () => {
   }
 
   function placeRectangle() {
-    const { store } = mount([]);
+    const { store, scroller } = readingSurface();
+    scroller.dataset.shioriPdfScroller = "";
+    scroller.getBoundingClientRect = () => new window.DOMRect(40, 100, 914, 600);
+    const sheet = scroller.appendChild(document.createElement("div"));
+    sheet.dataset.shioriPageId = page.id;
+    sheet.getBoundingClientRect = () => new window.DOMRect(-200, -100, 1224, 1584);
+    store.getState().setScale(2);
     setActivePdfEditorStoreResolver(() => store);
     store.getState().setTool("rect");
     keydown(window, "Enter");
@@ -149,6 +155,27 @@ describe("Undo from an edit notification", () => {
     if (!offered?.action) throw new Error("Missing Undo for the placed rectangle");
     return { store, offered, click: offered.action.onClick };
   }
+
+  test("Enter centers the rectangle in the visible part of the zoomed sheet", () => {
+    const { store, click } = placeRectangle();
+    // The 900 × 600 client area excludes the scrollbar. Its center
+    // (490, 400) maps to (345, 542) in this page's PDF coordinates.
+    expect(store.getState().model.overlays[0]).toMatchObject({
+      pageId: page.id,
+      rect: { x: 273, y: 494, w: 144, h: 96 },
+    });
+    act(click);
+    expect(store.getState().model.overlays).toHaveLength(0);
+  });
+
+  test("Enter during a jump cannot silently edit an unmounted page", () => {
+    const { store } = readingSurface();
+    store.getState().setTool("rect");
+    keydown(window, "Enter");
+    expect(store.getState().model.overlays).toHaveLength(0);
+    expect(store.getState().tool).toBe("rect");
+    expect(notices().at(-1)?.message).toContain("Scroll");
+  });
 
   beforeEach(() => {
     previous = activePdfEditorStore();
