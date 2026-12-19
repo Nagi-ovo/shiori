@@ -36,21 +36,10 @@ export function AccentColorSetting({
     >
       <button
         type="button"
+        className="shioriColorDisclosure"
         aria-expanded={expanded}
         aria-label={t("settings.accentCustomize")}
         onClick={() => setExpanded((value) => !value)}
-        style={{
-          width: "100%",
-          padding: 0,
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          border: "none",
-          background: "transparent",
-          color: T.ink,
-          cursor: "pointer",
-          textAlign: "left",
-        }}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "block", font: `500 13.5px/1.3 ${T.sans}` }}>

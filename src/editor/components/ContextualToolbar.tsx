@@ -50,6 +50,9 @@ import {
   useIsPhone,
 } from "../hooks/useIsMobile";
 import { SignatureDialog } from "./SignatureDialog";
+import { Hint, InspectorRow } from "./InspectorRow";
+import { finishTextBoxSizing, textDraftPatch } from "./overlays/textAutoHeight";
+import { useReaderModeToggle } from "./readerModeFocus";
 import { isSignatureOverlay } from "./overlays/overlayGuards";
 import { typedZoom, zoomStepDown, zoomStepUp } from "../viewport/zoomCommands";
 import {
@@ -261,7 +264,7 @@ export function ContextualToolbar() {
   const setScale = useEditorStore((s) => s.setScale);
   const setFitMode = useEditorStore((s) => s.setFitMode);
   const readerMode = useEditorStore((s) => s.readerMode);
-  const toggleReaderMode = useEditorStore((s) => s.toggleReaderMode);
+  const toggleReaderMode = useReaderModeToggle();
   // Reading is the phone's default: no tool grid, the tool pinned to select,
   // and one button to step into annotating. See the store's setAnnotationMode.
   const annotationMode = useEditorStore((s) => s.annotationMode);
@@ -313,10 +316,14 @@ export function ContextualToolbar() {
   ) => {
     if (overlay.text === text) return;
     startToolbarTextHistory(overlay);
-    updateOverlayNoHistory(overlay.id, { text } as never);
+    const page = editorStore.getState().model.pages.find((item) => item.id === overlay.pageId);
+    updateOverlayNoHistory(overlay.id, page
+      ? textDraftPatch({ overlay, text, scale, pageHeightPt: page.heightPt })
+      : { text });
   };
   const finishTextEdit = (overlay: Overlay) => {
     setToolbarTextHistoryId(null);
+    if (overlay.type === "text") finishTextBoxSizing(overlay);
     const { editingOverlayId, model } = editorStore.getState();
     if (overlay.type === "contentText" || editingOverlayId === overlay.id) {
       finishEditingOverlay(overlay.id);
@@ -914,9 +921,10 @@ export function ContextualToolbar() {
               <Ic.fit />
             </IconBtn>
             <IconBtn
+              data-tool="reader"
               title={k(t("nav.readerMode"))}
               active={readerMode}
-              onClick={toggleReaderMode}
+              onClick={(event) => toggleReaderMode(event.currentTarget)}
             >
               <Ic.reader />
             </IconBtn>
@@ -1131,6 +1139,8 @@ function FloatingInspector({
   );
 }
 
+export { InspectorRow };
+
 // Keep the label in compact layouts even when the hint is hidden. Removing
 // this row moves the page 47px on every tool switch. Phones float it instead.
 export function SelectInspector() {
@@ -1144,116 +1154,5 @@ export function SelectInspector() {
     <InspectorRow label={t("inspector.labels.select")}>
       {isMobile ? null : <Hint>{fillable ? t("inspector.hints.fillForm") : k(t("inspector.hints.select"))}</Hint>}
     </InspectorRow>
-  );
-}
-
-export function InspectorRow({
-  label,
-  children,
-  source,
-  onFinish,
-}: {
-  label: string;
-  children?: ReactNode;
-  source?: ContentTextOverlay;
-  onFinish?: (overlay: ContentTextOverlay) => void;
-}) {
-  const isMobile = useIsMobile();
-  return (
-    <div
-      data-source-text-edit={source?.id}
-      onBlur={source && (({ currentTarget, relatedTarget }) => {
-        if (!currentTarget.contains(relatedTarget) &&
-            relatedTarget?.getAttribute("data-overlay-id") !== source.id) onFinish?.(source);
-      })}
-      style={{
-        // Clear the tallest single-row control (the NumField weight
-        // stepper, ~38 px) plus row padding, so the inspector height stays
-        // fixed across tools — switching ink (WidthPicker, ~28) ↔ rect
-        // (NumField) no longer makes the toolbar jump vertically. Padding
-        // is 8 px on mobile (→ 46) and 16 px on desktop (→ 54).
-        minHeight: isMobile ? 46 : 54,
-        display: "flex",
-        alignItems: "center",
-        padding: isMobile ? "4px 10px" : "8px 14px",
-        gap: isMobile ? 6 : 10,
-      }}
-    >
-      <div
-        style={{
-          font: isMobile ? `13px/1 ${T.sans}` : `14.5px/1 ${T.sans}`,
-          color: T.ink,
-          marginRight: isMobile ? 2 : 6,
-          // Sized by its text. The old 88px reservation was alignment
-          // insurance across tools, but a two-character label ("文字")
-          // left ~58px of nothing between it and its own controls — a
-          // void with no job. Controls may shift a little when the tool
-          // changes; the row switching content entirely masks it.
-          letterSpacing: "-.01em",
-          flex: "0 0 auto",
-        }}
-      >
-        {label}
-      </div>
-      {children == null ? null : (
-        <>
-      <div
-        style={{
-          width: 1,
-          height: isMobile ? 14 : 18,
-          background: T.rule,
-          marginRight: isMobile ? 2 : 4,
-          flex: "0 0 auto",
-        }}
-      />
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          flex: 1,
-          // Mobile keeps controls on a single line and lets the parent
-          // overflowX scroll handle anything that doesn't fit (e.g.
-          // the Text inspector with FontPicker + Size + Color + B +
-          // Align). Otherwise wrap stacks them into 3-4 visual rows
-          // and the toolbar eats half the screen.
-          flexWrap: isMobile ? "nowrap" : "wrap",
-        }}
-      >
-        {children}
-      </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Hint({ children }: { children: ReactNode }) {
-  // Hint copy is keyboard-shortcut-heavy ("Shift-click", "⌘+drag") and
-  // reads as noise on a phone where none of those gestures exist. Drop
-  // the entire hint on mobile so the inspector row only shows the
-  // controls the user can actually act on.
-  const isMobile = useIsMobile();
-  if (isMobile) return null;
-  return (
-    <span
-      style={{
-        color: T.dim,
-        font: `12.5px/1 ${T.sans}`,
-        // Teaching text yields, never wraps: pushed to the row's right
-        // edge, ellipsized when the controls need the room. As a plain
-        // flex child it used to wrap onto a second line, doubling the
-        // inspector's height with a mostly-empty row.
-        marginLeft: "auto",
-        flex: "0 1 auto",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-        paddingLeft: 8,
-      }}
-    >
-      {children}
-    </span>
   );
 }

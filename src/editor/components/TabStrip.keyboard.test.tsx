@@ -1,13 +1,14 @@
 import "../../test/setupDom";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { useState } from "react";
 import i18n from "../../i18n";
-import { TabStrip } from "./TabStrip";
+import { TabStrip, type TabStripItem } from "./TabStrip";
 
-const TABS = [
-  { id: "a", title: "annual-report.pdf", kind: "pdf" as const },
-  { id: "b", title: "contract.pdf", kind: "pdf" as const },
-  { id: "c", title: "paper.pdf", kind: "pdf" as const },
+const TABS: TabStripItem[] = [
+  { id: "a", title: "annual-report.pdf", kind: "pdf" },
+  { id: "b", title: "contract.pdf", kind: "pdf" },
+  { id: "c", title: "paper.pdf", kind: "pdf" },
 ];
 
 // TabStrip sizes itself from a ResizeObserver, which happy-dom does not have.
@@ -57,14 +58,15 @@ async function documentTakesClicksAgain(): Promise<void> {
   }
 }
 
-function renderStrip() {
+function renderStrip(items: TabStripItem[] = TABS) {
   const selected: string[] = [];
+  const closed: string[] = [];
   const view = render(
     <TabStrip
-      tabs={TABS}
+      tabs={items}
       activeTabId="a"
       onSelect={(id) => selected.push(id)}
-      onClose={() => {}}
+      onClose={(id) => { closed.push(id); }}
       onReorder={() => {}}
       onNew={() => {}}
     />,
@@ -72,7 +74,7 @@ function renderStrip() {
   const tabs = Array.from(
     view.container.querySelectorAll<HTMLElement>('[role="tab"]'),
   );
-  return { selected, view, tabs };
+  return { selected, closed, view, tabs };
 }
 
 describe("TabStrip keyboard contract", () => {
@@ -92,6 +94,37 @@ describe("TabStrip keyboard contract", () => {
     await documentTakesClicksAgain();
   });
 
+  test("keeps tabs and Close buttons independently operable with clean ARIA ownership", () => {
+    const dirtyTabs: TabStripItem[] = [
+      { ...TABS[0]!, dirty: true },
+      ...TABS.slice(1),
+    ];
+    const { selected, closed, view, tabs } = renderStrip(dirtyTabs);
+    const tablist = view.getByRole("tablist", { name: "Open documents" });
+    const ownedIds = (tablist.getAttribute("aria-owns") ?? "").split(" ").filter(Boolean);
+    expect(tabs[1]?.hasAttribute("aria-controls")).toBe(false);
+    expect(ownedIds).toEqual(tabs.map((tab) => tab.id));
+
+    // No live status region or button lives inside role="tablist".
+    expect(tablist.querySelector('[role="status"]')).toBeNull();
+    expect(tablist.querySelector("button")).toBeNull();
+
+    // No focusable interactive control is nested inside any role="tab".
+    for (const tab of tabs) {
+      expect(tab.querySelector("button, a, input, [tabindex]")).toBeNull();
+    }
+
+    // Active tab exposes an independent >=24px Close button even while dirty.
+    const closeBtn = view.getByRole("button", { name: "Close “annual-report.pdf”" });
+    expect(closeBtn.closest('[role="tab"]')).toBeNull();
+    expect(Number.parseInt(closeBtn.style.width, 10)).toBeGreaterThanOrEqual(24);
+    expect(Number.parseInt(closeBtn.style.height, 10)).toBeGreaterThanOrEqual(24);
+
+    fireEvent.click(closeBtn);
+    expect(closed).toEqual(["a"]);
+    expect(selected).toEqual([]);
+  });
+
   test("Enter activates the tab", () => {
     const { selected, tabs } = renderStrip();
     fireEvent.keyDown(tabs[1]!, { key: "Enter" });
@@ -100,11 +133,12 @@ describe("TabStrip keyboard contract", () => {
 
   test("mouse dragging keeps the tab level with the strip", async () => {
     const { tabs } = renderStrip();
+    const slot = tabs[1]!.closest<HTMLElement>(".shioriTab")!;
     fireEvent.mouseDown(tabs[1]!, { button: 0, clientX: 100, clientY: 20 });
     fireEvent.mouseMove(document, { clientX: 105, clientY: 20 });
     fireEvent.mouseMove(document, { clientX: 1000, clientY: 560 });
     await waitFor(() =>
-      expect(tabs[1]!.style.transform).toContain(", 0px, 0)"),
+      expect(slot.style.transform).toContain(", 0px, 0)"),
     );
     fireEvent.mouseUp(document);
   });
@@ -119,12 +153,61 @@ describe("TabStrip keyboard contract", () => {
     expect(selected).toEqual([]);
   });
 
-  test("arrows still walk the strip, selecting as they go", () => {
+  test("arrows, Home, and End walk the strip, selecting as they go", () => {
     const { selected, tabs } = renderStrip();
     fireEvent.keyDown(tabs[0]!, { key: "ArrowRight" });
-    // This strip uses APG's automatic-activation flavour: moving selects,
-    // the way browser tabs behave. Handing Space to the drag sensor must not
-    // have disturbed that.
-    expect(selected).toEqual(["b"]);
+    fireEvent.keyDown(tabs[0]!, { key: "End" });
+    fireEvent.keyDown(tabs[2]!, { key: "Home" });
+    expect(selected).toEqual(["b", "c", "a"]);
+  });
+
+  test("Delete closes the focused tab without leaking to window and hands off focus", async () => {
+    function Controlled() {
+      const [tabs, setTabs] = useState(TABS);
+      const [active, setActive] = useState<string | null>("b");
+      return (
+        <TabStrip
+          tabs={tabs}
+          activeTabId={active}
+          onSelect={setActive}
+          onClose={(id) => {
+            setTabs((current) => {
+              const next = current.filter((item) => item.id !== id);
+              if (active === id) setActive(next[1]?.id ?? next[0]?.id ?? null);
+              return next;
+            });
+          }}
+          onReorder={() => {}}
+          onNew={() => {}}
+        />
+      );
+    }
+
+    const view = render(<Controlled />);
+    const leaked: string[] = [];
+    const onWindowKey = (e: KeyboardEvent) => leaked.push(e.key);
+    window.addEventListener("keydown", onWindowKey);
+    try {
+      const middle = view.getByRole("tab", { name: "contract.pdf" });
+      middle.focus();
+      act(() => {
+        fireEvent.keyDown(middle, { key: "Delete" });
+      });
+      expect(leaked).toEqual([]);
+      expect(view.queryByRole("tab", { name: "contract.pdf" })).toBeNull();
+      const nextTab = view.getByRole("tab", { name: "paper.pdf" });
+      expect(document.activeElement === nextTab).toBe(true);
+
+      // Closing via the independent Close button also hands focus to the remaining tab.
+      const closePaper = view.getByRole("button", { name: "Close “paper.pdf”" });
+      closePaper.focus();
+      act(() => {
+        fireEvent.click(closePaper);
+      });
+      const remaining = view.getByRole("tab", { name: "annual-report.pdf" });
+      expect(document.activeElement === remaining).toBe(true);
+    } finally {
+      window.removeEventListener("keydown", onWindowKey);
+    }
   });
 });

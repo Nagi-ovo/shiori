@@ -367,4 +367,83 @@ describe("placing an annotation without a pointer", () => {
       ...defaults, drag: { kind: "signature", ...tap }, activeSignature: signature,
     })).toMatchObject({ overlay: { rect: { x: 10, y: 420, w: 180, h: 60 } } });
   });
+
+  test("keeps point-based default text box dimensions across actual size, fit width, and 250% zoom", () => {
+    for (const scale of [1, 1.88, 2.5]) {
+      const { scroller } = reader({
+        viewport: new window.DOMRect(0, 0, 1200, 800),
+        paper: new window.DOMRect(0, 0, sheet.widthPt * scale, sheet.heightPt * scale),
+      });
+      const keyboard = createKeyboardOverlay({ ...defaults, scale, scroller, tool: "text" });
+      expect(keyboard.kind).toBe("overlay");
+      if (keyboard.kind !== "overlay" || keyboard.overlay.type !== "text") continue;
+      expect(keyboard.overlay.rect.w).toBeCloseTo(180, 6);
+      expect(keyboard.overlay.rect.h).toBeCloseTo(42, 6);
+
+      const tap = finishCreationDrag({
+        ...defaults,
+        scale,
+        drag: { kind: "text", startX: 20 * scale, startY: 30 * scale, curX: 21 * scale, curY: 31 * scale },
+      });
+      expect(tap.kind).toBe("overlay");
+      if (tap.kind !== "overlay" || tap.overlay.type !== "text") continue;
+      expect(tap.overlay.rect.w).toBeCloseTo(180, 6);
+      expect(tap.overlay.rect.h).toBeCloseTo(42, 6);
+    }
+
+    // A tap at the page edge must not put the enlarged box off the sheet.
+    expect(finishCreationDrag({
+      ...defaults, scale: 2.5,
+      drag: { kind: "text", startX: 990, startY: 1490, curX: 990, curY: 1490 },
+    })).toMatchObject({ overlay: { rect: { x: 220, y: 0, w: 180, h: 42 } } });
+
+    // A deliberately dragged box preserves exact user dimensions without auto-grow.
+    const dragged = finishCreationDrag({
+      ...defaults,
+      scale: 2,
+      drag: { kind: "text", startX: 40, startY: 60, curX: 240, curY: 110 },
+    });
+    expect(dragged.kind).toBe("overlay");
+    if (dragged.kind === "overlay" && dragged.overlay.type === "text") {
+      expect(dragged.overlay.rect).toEqual({ x: 20, y: 545, w: 100, h: 25 });
+    }
+  });
+
+  test("scales default text box height up for larger font defaults and keeps PDF size when rotated", () => {
+    const { scroller } = reader({
+      viewport: new window.DOMRect(0, 0, 1000, 800),
+      paper: new window.DOMRect(0, 0, 600, 400),
+    });
+    const largeFont = createKeyboardOverlay({
+      ...defaults,
+      scroller,
+      tool: "text",
+      textDefaults: { ...textDefaults, fontSize: 36 },
+    });
+    expect(largeFont.kind).toBe("overlay");
+    if (largeFont.kind === "overlay" && largeFont.overlay.type === "text") {
+      expect(largeFont.overlay.rect.h).toBeGreaterThanOrEqual(58);
+    }
+
+    const narrow = reader({
+      viewport: new window.DOMRect(0, 0, 600, 320),
+      paper: new window.DOMRect(0, 0, 1500, 1000),
+    });
+    expect(createKeyboardOverlay({
+      ...defaults, page: { ...sheet, rotation: 90 },
+      scale: 2.5, scroller: narrow.scroller, tool: "text",
+    })).toMatchObject({ kind: "overlay", overlay: { rect: { w: 118.4, h: 42 } } });
+
+    const rotated = createKeyboardOverlay({
+      ...defaults,
+      page: { ...sheet, rotation: 90 },
+      scroller,
+      tool: "text",
+    });
+    expect(rotated.kind).toBe("overlay");
+    if (rotated.kind === "overlay" && rotated.overlay.type === "text") {
+      expect(rotated.overlay.rect.w).toBeCloseTo(180, 6);
+      expect(rotated.overlay.rect.h).toBeCloseTo(42, 6);
+    }
+  });
 });

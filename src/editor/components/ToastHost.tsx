@@ -2,10 +2,11 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
-import { subscribe, toast, type ToastItem } from "../toast";
+import { formatToastAnnouncement, subscribe, toast, type ToastItem } from "../toast";
 
 export function ToastHost() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const [current, setCurrent] = useState<ToastItem[]>([]);
   useEffect(() => subscribe(setCurrent), []);
   // Translate here so pending notices follow a language change and callers
@@ -59,11 +60,11 @@ export function ToastHost() {
   });
   const politeText = display
     .filter((i) => i.tone !== "error")
-    .map(toAnnouncementText)
+    .map((item) => formatToastAnnouncement({ message: item.message, detail: item.detail, language }))
     .join("\n");
   const assertiveText = display
     .filter((i) => i.tone === "error")
-    .map(toAnnouncementText)
+    .map((item) => formatToastAnnouncement({ message: item.message, detail: item.detail, language }))
     .join("\n");
   return (
     <div
@@ -213,11 +214,6 @@ export function ToastHost() {
       ))}
     </div>
   );
-}
-
-// Display items have already resolved structured payloads to strings.
-function toAnnouncementText(item: { message: string; detail?: string }): string {
-  return item.detail ? `${item.message}. ${item.detail}` : item.message;
 }
 
 const VISUALLY_HIDDEN = {

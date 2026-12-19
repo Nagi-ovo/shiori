@@ -5,14 +5,17 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
 import {
   contrastingTextColor,
   normalizeHexColor,
   THEME_COLOR_SWATCHES,
 } from "../../design/color";
+import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
+import "./ThemeColorControl.css";
 
 type Props = {
   label: string;
@@ -52,11 +55,33 @@ export function ThemeColorControl({
   showResolvedColor = true,
   onChange,
 }: Props) {
+  const { t } = useTranslation();
   const inputId = useId();
   const errorId = `${inputId}-error`;
   const nativeColorInputRef = useRef<HTMLInputElement | null>(null);
-  const [draft, setDraft] = useState(() => displayHex(value ?? resolvedColor));
+  const swatchRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const syncedHex = displayHex(value ?? resolvedColor);
+  const [syncedFromProp, setSyncedFromProp] = useState(syncedHex);
+  const [draft, setDraft] = useState(syncedHex);
   const [invalid, setInvalid] = useState(false);
+  const selectedSwatchIndex = swatches.findIndex((color) => value === color);
+  const [focusedSwatchIndex, setFocusedSwatchIndex] = useState<number>(() =>
+    selectedSwatchIndex >= 0 ? selectedSwatchIndex : 0,
+  );
+
+  // Sync draft when the external color prop changes without remounting the
+  // subtree, so keyboard focus stays on whichever control the user activated.
+  if (syncedHex !== syncedFromProp) {
+    setSyncedFromProp(syncedHex);
+    setDraft(syncedHex);
+    setInvalid(false);
+    setFocusedSwatchIndex(Math.max(0, selectedSwatchIndex));
+  }
+
+  const activeSwatchIndex = Math.max(
+    0,
+    Math.min(focusedSwatchIndex, Math.max(0, swatches.length - 1)),
+  );
 
   // React's synthetic `onChange` for input[type=color] also fires for every
   // native `input` preview. Listen to the DOM `change` event directly so a
@@ -68,7 +93,7 @@ export function ThemeColorControl({
     if (!input) return;
     const commitNativeColor = () => {
       const color = input.value.toLowerCase();
-      setDraft(color);
+      setDraft(color.toUpperCase());
       setInvalid(false);
       onChange(color);
     };
@@ -88,65 +113,92 @@ export function ThemeColorControl({
     onChange(normalized);
   };
 
+  const onSwatchKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    const count = swatches.length;
+    if (count === 0 || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const columns = measureSwatchColumns(swatchRefs.current, count);
+    let next: number | null = null;
+    switch (event.key) {
+      case "ArrowRight":
+        next = (index + 1) % count;
+        break;
+      case "ArrowLeft":
+        next = (index - 1 + count) % count;
+        break;
+      case "ArrowDown":
+        next = Math.min(count - 1, index + columns);
+        break;
+      case "ArrowUp":
+        next = Math.max(0, index - columns);
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = count - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setFocusedSwatchIndex(next);
+    swatchRefs.current[next]?.focus();
+  };
+
+  const hasApply = !immediate && Boolean(applyLabel);
+
   return (
     <div role="group" aria-label={label}>
       <button
         type="button"
-        className="shioriAppearanceHover"
+        className="shioriAppearanceHover shioriColorReset"
         aria-pressed={value === null}
         onClick={() => {
           setDraft(displayHex(automaticColor ?? resolvedColor));
           setInvalid(false);
           onChange(null);
         }}
-        style={optionButtonStyle(value === null)}
       >
         <span style={optionCheckStyle(value === null)}>
-          <Ic.check aria-hidden />
+          <Ic.check aria-hidden="true" />
         </span>
         <span>{automaticLabel}</span>
       </button>
 
-      <div
-        role="group"
-        aria-label={label}
-        style={{
-          marginTop: 10,
-          display: "grid",
-          gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-          gap: 7,
-        }}
-      >
-        {swatches.map((color) => {
+      <div className="shioriColorSwatches">
+        {swatches.map((color, index) => {
           const selected = value === color;
+          const hex = color.toUpperCase();
           return (
             <button
               key={color}
+              ref={(node) => {
+                swatchRefs.current[index] = node;
+              }}
               type="button"
-              aria-label={color.toUpperCase()}
+              className="shioriColorSwatch"
+              tabIndex={index === activeSwatchIndex ? 0 : -1}
+              aria-label={hex}
               aria-pressed={selected}
-              title={color.toUpperCase()}
+              title={hex}
+              onFocus={() => setFocusedSwatchIndex(index)}
+              onKeyDown={(event) => onSwatchKeyDown(event, index)}
               onClick={() => {
+                setFocusedSwatchIndex(index);
                 setDraft(displayHex(color));
                 setInvalid(false);
                 onChange(color);
               }}
               style={{
-                aspectRatio: "1",
-                minWidth: 0,
-                padding: 0,
-                display: "grid",
-                placeItems: "center",
-                border: `1px solid ${selected ? T.ink : T.rule}`,
-                borderRadius: 7,
                 background: color,
                 color: contrastingTextColor(color),
-                cursor: "pointer",
-                boxShadow: selected ? `0 0 0 2px ${T.surface}, 0 0 0 3px ${T.ink}` : "none",
-                transition: "transform 90ms ease, box-shadow 120ms ease",
               }}
             >
-              {selected ? <Ic.check aria-hidden /> : null}
+              {selected ? <Ic.check aria-hidden="true" /> : null}
             </button>
           );
         })}
@@ -172,16 +224,14 @@ export function ThemeColorControl({
           {customLabel}
         </label>
         <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: immediate ? "32px minmax(0, 1fr)" : "32px minmax(0, 1fr) auto",
-            gap: 6,
-          }}
+          className="shioriColorCustomRow"
+          data-has-apply={hasApply ? "true" : undefined}
         >
           <input
             ref={nativeColorInputRef}
             type="color"
-            aria-label={customLabel}
+            className="shioriColorNative"
+            aria-label={t("color.more")}
             value={normalizeHexColor(draft) ?? resolvedColor}
             onInput={(event) => {
               const color = event.currentTarget.value.toLowerCase();
@@ -189,19 +239,10 @@ export function ThemeColorControl({
               setInvalid(false);
               if (immediate) onChange(color);
             }}
-            style={{
-              width: 32,
-              height: 32,
-              boxSizing: "border-box",
-              padding: 2,
-              border: `1px solid ${T.rule}`,
-              borderRadius: 6,
-              background: T.paper,
-              cursor: "pointer",
-            }}
           />
           <input
             id={inputId}
+            className="shioriColorHex"
             value={draft}
             aria-invalid={invalid}
             aria-describedby={invalid ? errorId : undefined}
@@ -228,32 +269,9 @@ export function ThemeColorControl({
               setInvalid(false);
               onChange(normalized);
             }}
-            style={{
-              minWidth: 0,
-              height: 32,
-              boxSizing: "border-box",
-              padding: "0 9px",
-              border: `1px solid ${invalid ? T.rect : T.rule}`,
-              borderRadius: 6,
-              background: T.paper,
-              color: T.ink,
-              font: `500 12px/1 ${T.mono}`,
-            }}
           />
-          {!immediate && applyLabel ? (
-            <button
-              type="submit"
-              style={{
-                height: 32,
-                padding: "0 10px",
-                border: `1px solid ${T.rule}`,
-                borderRadius: 6,
-                background: T.surface,
-                color: T.ink2,
-                cursor: "pointer",
-                font: `600 11.5px/1 ${T.sans}`,
-              }}
-            >
+          {hasApply ? (
+            <button type="submit" className="shioriColorApply">
               {applyLabel}
             </button>
           ) : null}
@@ -304,26 +322,25 @@ export function ThemeColorControl({
   );
 }
 
-function displayHex(value: string): string {
-  return (normalizeHexColor(value) ?? value).toUpperCase();
+function measureSwatchColumns(
+  buttons: ReadonlyArray<HTMLButtonElement | null>,
+  count: number,
+): number {
+  const first = buttons[0];
+  if (!first || count <= 1) return 1;
+  const firstTop = first.getBoundingClientRect().top;
+  let columns = 1;
+  for (let i = 1; i < count; i += 1) {
+    const rect = buttons[i]?.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return 1;
+    if (Math.abs(rect.top - firstTop) <= 2) columns += 1;
+    else break;
+  }
+  return columns;
 }
 
-function optionButtonStyle(selected: boolean): CSSProperties {
-  return {
-    width: "100%",
-    minHeight: 36,
-    padding: "7px 9px",
-    display: "flex",
-    alignItems: "center",
-    gap: 9,
-    border: "none",
-    borderRadius: 7,
-    background: selected ? T.accentGhost : "transparent",
-    color: selected ? T.accentText : T.ink,
-    cursor: "pointer",
-    textAlign: "left",
-    font: `600 12px/1.25 ${T.sans}`,
-  };
+function displayHex(value: string): string {
+  return (normalizeHexColor(value) ?? value).toUpperCase();
 }
 
 function optionCheckStyle(selected: boolean): CSSProperties {

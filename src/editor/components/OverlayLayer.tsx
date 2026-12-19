@@ -19,7 +19,7 @@ import {
   type PdfRect,
   type TextOverlay,
 } from "../../pdf/model/types";
-import { pdfToDisplay, rotatedSize } from "../../pdf/geometry/coords";
+import { rotatedSize } from "../../pdf/geometry/coords";
 import {
   useAppStore,
   useEditorStore,
@@ -50,10 +50,16 @@ import {
 import { finishCreationDrag, isCreationDrag } from "./overlays/overlayCreation";
 import { overlayHitsMarquee } from "./overlays/overlayHitTesting";
 import {
-  CALLOUT_PAGE_MARGIN_PT,
   collapsedCalloutRect,
   collapsedCalloutSizePx,
 } from "../../pdf/model/callout";
+import {
+  finishTextBoxSizing,
+  computeCalloutAutoHeightRect,
+  computeTextAutoGrowRect,
+  markTextBoxAutoHeight,
+  textDraftPatch,
+} from "./overlays/textAutoHeight";
 import {
   isEditableKeyboardTarget,
   isSelectablePdfTextAtPoint,
@@ -77,6 +83,17 @@ import {
   getTransientOverlayGeometry,
   setTransientOverlayGeometry,
 } from "./overlays/transientOverlayGeometry";
+import {
+  applyMovePresentation,
+  applyRectGeometryPresentation,
+  captureRectGeometryPresentation,
+  clearMovePresentation,
+  clearRectGeometryPresentation,
+  cloneOverlayPresentationNodes,
+  findOverlayPresentationNodes,
+  type MovePresentation,
+  type RectGeometryPresentation,
+} from "./overlays/dragPresentation";
 import { useScroller } from "./ScrollerContext";
 
 // Shift-constrained rotation step, shared with the inspector's angle field
@@ -89,240 +106,6 @@ type Props = {
   overlays: Overlay[];
   onPageTap?: (point: { x: number; y: number }) => void;
 };
-
-type MovePresentation = {
-  domNodes: HTMLElement[];
-  svgNodes: SVGGElement[];
-  previewNodes: Element[];
-  duplicateOverlays?: Overlay[];
-  dxPx: number;
-  dyPx: number;
-};
-
-type RectOverlay = Extract<Overlay, { type: "rect" }>;
-
-type RectGeometryPresentation = {
-  id: string;
-  overlay: RectOverlay;
-  domNode: HTMLElement;
-  svgRect: SVGRectElement;
-  styleSnapshots: Array<{ node: HTMLElement; cssText: string }>;
-  svgAttributes: Record<
-    "x" | "y" | "width" | "height" | "transform",
-    string | null
-  >;
-  previewRect: PdfRect | null;
-  previewAngle: number | null;
-};
-
-function findOverlayPresentationNodes(
-  root: HTMLDivElement,
-  overlayIds: readonly string[],
-): Pick<MovePresentation, "domNodes" | "svgNodes"> {
-  const ids = new Set(overlayIds);
-  const domNodes = Array.from(root.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement &&
-      child.dataset.role === "interactive" &&
-      ids.has(child.dataset.overlayId ?? ""),
-  );
-  const svgRoot = Array.from(root.children).find(
-    (child) => child.tagName.toLowerCase() === "svg",
-  );
-  const svgNodes = svgRoot
-    ? Array.from(svgRoot.children).filter(
-        (child): child is SVGGElement =>
-          child.tagName.toLowerCase() === "g" &&
-          child.getAttribute("role") === "img" &&
-          ids.has(child.getAttribute("data-overlay-id") ?? ""),
-      )
-    : [];
-  return { domNodes, svgNodes };
-}
-
-function cloneOverlayPresentationNodes(
-  nodes: Pick<MovePresentation, "domNodes" | "svgNodes">,
-  duplicateIds: ReadonlyMap<string, string>,
-): Pick<MovePresentation, "domNodes" | "svgNodes" | "previewNodes"> {
-  const domNodes: HTMLElement[] = [];
-  const svgNodes: SVGGElement[] = [];
-  const previewNodes: Element[] = [];
-  for (const source of nodes.domNodes) {
-    const duplicateId = duplicateIds.get(source.dataset.overlayId ?? "");
-    if (!duplicateId || !source.parentElement) continue;
-    const preview = source.cloneNode(true) as HTMLElement;
-    preview.dataset.overlayId = duplicateId;
-    preview.dataset.dragDuplicatePreview = "true";
-    preview.setAttribute("aria-hidden", "true");
-    preview.style.pointerEvents = "none";
-    source.parentElement.appendChild(preview);
-    domNodes.push(preview);
-    previewNodes.push(preview);
-  }
-  for (const source of nodes.svgNodes) {
-    const duplicateId = duplicateIds.get(
-      source.getAttribute("data-overlay-id") ?? "",
-    );
-    if (!duplicateId || !source.parentElement) continue;
-    const preview = source.cloneNode(true) as SVGGElement;
-    preview.setAttribute("data-overlay-id", duplicateId);
-    preview.setAttribute("data-drag-duplicate-preview", "true");
-    preview.setAttribute("aria-hidden", "true");
-    preview.style.pointerEvents = "none";
-    source.parentElement.appendChild(preview);
-    svgNodes.push(preview);
-    previewNodes.push(preview);
-  }
-  return { domNodes, svgNodes, previewNodes };
-}
-
-function applyMovePresentation(
-  presentation: MovePresentation,
-  dxPx: number,
-  dyPx: number,
-) {
-  presentation.dxPx = dxPx;
-  presentation.dyPx = dyPx;
-  const translate = `${dxPx}px ${dyPx}px`;
-  for (const node of presentation.domNodes) {
-    // Standalone translate composes with the host's existing rotate transform.
-    node.style.translate = translate;
-  }
-  for (const node of presentation.svgNodes) {
-    // Geometry transforms live below this accessibility wrapper, so its own
-    // transform slot is free for the transient display-space drag offset.
-    node.setAttribute("transform", `translate(${dxPx} ${dyPx})`);
-  }
-}
-
-function clearMovePresentation(presentation: MovePresentation | null) {
-  if (!presentation) return;
-  for (const node of presentation.domNodes) node.style.translate = "";
-  for (const node of presentation.svgNodes) node.removeAttribute("transform");
-  for (const node of presentation.previewNodes) node.remove();
-}
-
-function captureRectGeometryPresentation(
-  root: HTMLDivElement,
-  overlay: RectOverlay,
-): RectGeometryPresentation | null {
-  const nodes = findOverlayPresentationNodes(root, [overlay.id]);
-  const domNode = nodes.domNodes[0];
-  const svgGroup = nodes.svgNodes[0];
-  const svgRect = svgGroup
-    ? Array.from(svgGroup.children).find(
-        (child): child is SVGRectElement =>
-          child.tagName.toLowerCase() === "rect",
-      )
-    : undefined;
-  if (!domNode || !svgRect) return null;
-  const styledDescendants = domNode.querySelectorAll<HTMLElement>(
-    "[data-resize-corner], [data-rotate-handle], [data-overlay-rotate-connector]",
-  );
-  return {
-    id: overlay.id,
-    overlay,
-    domNode,
-    svgRect,
-    styleSnapshots: [domNode, ...styledDescendants].map((node) => ({
-      node,
-      cssText: node.style.cssText,
-    })),
-    svgAttributes: {
-      x: svgRect.getAttribute("x"),
-      y: svgRect.getAttribute("y"),
-      width: svgRect.getAttribute("width"),
-      height: svgRect.getAttribute("height"),
-      transform: svgRect.getAttribute("transform"),
-    },
-    previewRect: null,
-    previewAngle: null,
-  };
-}
-
-function setHandleCenter(node: HTMLElement, x: number, y: number) {
-  const hitWidth = Number.parseFloat(node.style.width);
-  const hitHeight = Number.parseFloat(node.style.height);
-  node.style.left = `${Number.isFinite(hitWidth) ? x - hitWidth / 2 : x}px`;
-  node.style.top = `${Number.isFinite(hitHeight) ? y - hitHeight / 2 : y}px`;
-}
-
-function setHandleHorizontalCenter(node: HTMLElement, x: number) {
-  const hitWidth = Number.parseFloat(node.style.width);
-  node.style.left = `${Number.isFinite(hitWidth) ? x - hitWidth / 2 : x}px`;
-}
-
-function applyRectGeometryPresentation(
-  presentation: RectGeometryPresentation,
-  rect: PdfRect,
-  angle: number,
-  page: PageModel,
-  scale: number,
-) {
-  const totalDeg = page.rotation + angle;
-  const center = pdfToDisplay(
-    { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
-    page.widthPt,
-    page.heightPt,
-    page.rotation,
-    scale,
-  );
-  const width = rect.w * scale;
-  const height = rect.h * scale;
-  const left = center.x - width / 2;
-  const top = center.y - height / 2;
-
-  Object.assign(presentation.domNode.style, {
-    left: `${left}px`,
-    top: `${top}px`,
-    width: `${width}px`,
-    height: `${height}px`,
-    transform: `rotate(${totalDeg}deg)`,
-  });
-  for (const handle of presentation.domNode.querySelectorAll<HTMLElement>(
-    "[data-resize-corner]",
-  )) {
-    const corner = handle.dataset.resizeCorner;
-    if (!corner) continue;
-    setHandleCenter(
-      handle,
-      corner.endsWith("e") ? width : 0,
-      corner.startsWith("s") ? height : 0,
-    );
-  }
-  const rotateHandle = presentation.domNode.querySelector<HTMLElement>(
-    '[data-rotate-handle="true"]',
-  );
-  if (rotateHandle) setHandleHorizontalCenter(rotateHandle, width / 2);
-  const rotateConnector = presentation.domNode.querySelector<HTMLElement>(
-    '[data-overlay-rotate-connector="true"]',
-  );
-  if (rotateConnector) rotateConnector.style.left = `${width / 2 - 0.5}px`;
-
-  presentation.svgRect.setAttribute("x", String(left));
-  presentation.svgRect.setAttribute("y", String(top));
-  presentation.svgRect.setAttribute("width", String(width));
-  presentation.svgRect.setAttribute("height", String(height));
-  presentation.svgRect.setAttribute(
-    "transform",
-    `rotate(${totalDeg} ${center.x} ${center.y})`,
-  );
-  presentation.previewRect = rect;
-  presentation.previewAngle = angle;
-}
-
-function clearRectGeometryPresentation(
-  presentation: RectGeometryPresentation | null,
-) {
-  if (!presentation) return;
-  for (const snapshot of presentation.styleSnapshots) {
-    snapshot.node.style.cssText = snapshot.cssText;
-  }
-  for (const [name, value] of Object.entries(presentation.svgAttributes)) {
-    if (value === null) presentation.svgRect.removeAttribute(name);
-    else presentation.svgRect.setAttribute(name, value);
-  }
-}
 
 function resizeStartRect(overlay: ResizableOverlay): PdfRect {
   return overlay.type === "ink"
@@ -516,34 +299,31 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
   ) => {
     if (overlay.text === text) return;
     startDraftTextHistory(overlay);
-    updateOverlayNoHistory(overlay.id, { text } as never);
+    updateOverlayNoHistory(overlay.id, textDraftPatch({
+      overlay, text, scale, pageHeightPt: page.heightPt,
+    }));
   };
 
-  // Callout labels grow and shrink with their text while the user types, so a
-  // long remark is never silently clipped by the fixed default box. The top
-  // edge stays put (PDF y grows up, so hold y + h), which keeps the card
-  // anchored where it was placed instead of creeping upward line by line.
-  const applyCalloutAutoHeight = (
-    overlay: CalloutOverlay,
-    heightPt: number,
-  ) => {
-    const current = overlay.rect;
-    const next = Math.max(24, heightPt);
-    if (Math.abs(current.h - next) < 0.5) return;
-    const maxY = Math.max(
-      CALLOUT_PAGE_MARGIN_PT,
-      page.heightPt - CALLOUT_PAGE_MARGIN_PT - next,
-    );
-    const y = Math.min(
-      maxY,
-      Math.max(CALLOUT_PAGE_MARGIN_PT, current.y + current.h - next),
-    );
-    // No beginHistoryStep: the keystroke that changed the text already opened
-    // one, and the height belongs to that same edit.
-    updateOverlayNoHistory(overlay.id, {
-      rect: { ...current, y, h: next },
-      leader: undefined,
-    } as never);
+  const applyCalloutAutoHeight = (overlay: CalloutOverlay, heightPt: number) => {
+    const rect = computeCalloutAutoHeightRect({
+      rect: overlay.rect,
+      heightPt,
+      pageHeightPt: page.heightPt,
+    });
+    if (rect) updateOverlayNoHistory(overlay.id, { rect, leader: undefined });
+  };
+
+  const applyTextAutoHeight = (overlay: TextOverlay, heightPt: number) => {
+    if (editorStore.getState().editingOverlayId !== overlay.id) return;
+    const rect = computeTextAutoGrowRect({
+      rect: overlay.rect,
+      requiredHeightPt: heightPt,
+      pageHeightPt: page.heightPt,
+    });
+    if (rect) {
+      markTextBoxAutoHeight(rect);
+      updateOverlayNoHistory(overlay.id, { rect });
+    }
   };
 
   const focusOverlayTextarea = (overlayId: string) => {
@@ -1375,6 +1155,7 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
       )) {
         updateOverlay(o.id, nextPatch as never);
       }
+      if (o.type === "text") finishTextBoxSizing(o);
       // Re-select after committing so handles reappear for drag/resize.
       if (editorStore.getState().editingOverlayId === o.id) {
         selectOnly(o.id);
@@ -1398,6 +1179,10 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
     (overlay: CalloutOverlay, heightPt: number) =>
       applyCalloutAutoHeight(overlay, heightPt),
   );
+  const onOverlayTextAutoHeight = useStableEvent(
+    (overlay: TextOverlay, heightPt: number) =>
+      applyTextAutoHeight(overlay, heightPt),
+  );
   const onMaybeSuppressOverlayEditDragBlur = useStableEvent(
     shouldSuppressEditDragBlur,
   );
@@ -1408,17 +1193,19 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       // Text/note editors commit their textarea value in their own Escape
       // handler. Do not let this global fallback win the race and unmount the
       // editor before the field-level commit can read the latest DOM value.
       if (isEditableKeyboardTarget(e.target)) return;
+      if (!editorStore.getState().editingOverlayId) return;
+      e.preventDefault();
       setEditingId(null);
       draftTextHistoryRef.current = null;
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setEditingId]);
+  }, [editorStore, setEditingId]);
 
   useEffect(() => {
     const isInOverlayLayer = (target: EventTarget | null) =>
@@ -1629,6 +1416,7 @@ function OverlayLayerImpl({ page, scale, overlays, onPageTap }: Props) {
           onHandlePointerDown={onOverlayDomHandlePointerDown}
           onRotateHandlePointerDown={onOverlayDomRotateHandlePointerDown}
           onCalloutAutoHeight={onOverlayCalloutAutoHeight}
+          onTextAutoHeight={onOverlayTextAutoHeight}
           onDraftTextChange={onOverlayDraftTextChange}
           onMaybeSuppressEditDragBlur={onMaybeSuppressOverlayEditDragBlur}
           now={now}

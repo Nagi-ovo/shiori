@@ -170,8 +170,9 @@ describe("canvas keymap", () => {
     expect(resolveCanvasKey(key("Backspace"))).toEqual({ type: "delete" });
   });
 
-  test("Enter places the armed tool only when bare", () => {
+  test("Enter places the armed tool only when bare and non-repeating", () => {
     expect(resolveCanvasKey(key("Enter"))).toEqual({ type: "placeArmedTool" });
+    expect(resolveCanvasKey(key("Enter", { repeat: true }))).toBeNull();
     expect(resolveCanvasKey(key("Enter", { shiftKey: true }))).toBeNull();
     expect(resolveCanvasKey(cmd("Enter"))).toBeNull();
   });

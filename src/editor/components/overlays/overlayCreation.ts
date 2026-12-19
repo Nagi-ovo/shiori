@@ -31,7 +31,9 @@ import {
   RECT_KEYBOARD_WIDTH_PT,
   STAMP_DEFAULT_SIZE_PT,
   STAMP_MIN_SIZE_PT,
+  TEXT_DEFAULT_WIDTH_PT,
 } from "./overlayConstants";
+import { defaultTextHeightPt, markTextBoxAutoHeight } from "./textAutoHeight";
 
 type CreationDrag = Extract<
   DragState,
@@ -90,10 +92,11 @@ function armedMark({ kind, activeSignature }: {
   return activeSignature ? { kind, signature: activeSignature } : null;
 }
 
-function defaultSize({ mark, scale, page }: {
+function defaultSize({ mark, scale, page, textDefaults }: {
   mark: Mark;
   scale: number;
   page: PageModel;
+  textDefaults: Store["textDefaults"];
 }): PlacementSize {
   switch (mark.kind) {
     case "rect":
@@ -107,8 +110,18 @@ function defaultSize({ mark, scale, page }: {
       const side = STAMP_DEFAULT_SIZE_PT * scale;
       return { w: side, h: side, fit: "fixed" };
     }
-    case "text":
-      return { w: 180, h: 42, fit: "width", minWidth: 100 };
+    case "text": {
+      const heightPt = defaultTextHeightPt(textDefaults.fontSize);
+      const { width, height } = rotatedSize(
+        TEXT_DEFAULT_WIDTH_PT,
+        heightPt,
+        page.rotation,
+      );
+      const size = { w: width * scale, h: height * scale };
+      return page.rotation === 90 || page.rotation === 270
+        ? { ...size, fit: "height", minHeight: 100 }
+        : { ...size, fit: "width", minWidth: 100 };
+    }
     case "note": {
       const { width, height } = rotatedSize(
         NOTE_DEFAULT_WIDTH_PT, NOTE_DEFAULT_HEIGHT_PT, page.rotation,
@@ -142,10 +155,18 @@ export function createKeyboardOverlay({
   if (!mark) return { kind: "none" };
 
   const box = keyboardPlacement({
-    scroller, page, scale, size: defaultSize({ mark, page, scale }),
+    scroller,
+    page,
+    scale,
+    size: defaultSize({ mark, page, scale, textDefaults: context.textDefaults }),
   });
   if (!box) return { kind: "unavailable" };
-  return createMark({ mark, box, context, focusNote: true });
+  return createMark({
+    mark,
+    box,
+    context,
+    sizing: "default",
+  });
 }
 
 export function finishCreationDrag({
@@ -185,22 +206,27 @@ export function finishCreationDrag({
   if (!mark) return { kind: "none" };
   const minSize = mark.kind === "stamp" ? STAMP_MIN_SIZE_PT * scale : 8;
   if (box.w >= minSize && box.h >= minSize) {
-    return createMark({ mark, box, context, focusNote: false });
+    return createMark({ mark, box, context, sizing: "dragged" });
   }
   // A stray click with the rectangle tool must leave no mark.
   if (mark.kind === "rect") return { kind: "none" };
-  const { w, h } = defaultSize({ mark, page, scale });
+  const { w, h } = defaultSize({ mark, page, scale, textDefaults: context.textDefaults });
   const centered = mark.kind === "stamp" || mark.kind === "signature";
   const x = centered ? drag.startX - w / 2 : drag.startX;
   const y = centered ? drag.startY - h / 2 : drag.startY;
-  return createMark({ mark, box: { x, y, w, h }, context, focusNote: true });
+  return createMark({
+    mark,
+    box: { x, y, w, h },
+    context,
+    sizing: "default",
+  });
 }
 
-function createMark({ mark, box, context, focusNote }: {
+function createMark({ mark, box, context, sizing }: {
   mark: Mark;
   box: DisplayRect;
   context: CreationContext;
-  focusNote: boolean;
+  sizing: "default" | "dragged";
 }) {
   const { page, scale, annotDefaults, textDefaults, makeId } = context;
   const rect = displayRectToPdf(box, page.widthPt, page.heightPt, page.rotation, scale);
@@ -216,9 +242,18 @@ function createMark({ mark, box, context, focusNote }: {
         createNoteOverlay({
           id: makeId(), pageId: page.id, rect, color: annotDefaults.noteColor,
         }),
-        { edit: true, focus: focusNote },
+        { edit: true, focus: sizing === "default" },
       );
     case "text":
+      if (sizing === "default") {
+        // A tap anchors the corner. At high zoom the rest of the default
+        // box may run off the sheet, where even its first line is lost.
+        rect.w = Math.min(rect.w, page.widthPt);
+        rect.h = Math.min(rect.h, page.heightPt);
+        rect.x = Math.max(0, Math.min(rect.x, page.widthPt - rect.w));
+        rect.y = Math.max(0, Math.min(rect.y, page.heightPt - rect.h));
+        markTextBoxAutoHeight(rect);
+      }
       return overlayResult(
         createTextOverlay(makeId(), page.id, rect, textDefaults),
         { edit: true, focus: true, clearEditingFirst: true },

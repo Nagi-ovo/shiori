@@ -2,7 +2,7 @@ import "../../test/setupDom";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import i18n from "../../i18n";
-import { subscribe, toast, type ToastItem } from "../toast";
+import { formatToastAnnouncement, subscribe, toast, type ToastItem } from "../toast";
 import { ToastHost } from "./ToastHost";
 import { Modal } from "./ui";
 
@@ -215,5 +215,82 @@ describe("current draft failures", () => {
     act(() => { warn(null); });
     expect(alert.textContent).toBe("");
     expect(view.getByRole("status").textContent).toContain("Last.pdf");
+  });
+});
+
+describe("live announcement punctuation across locales", () => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  test("joins draft conflict warnings without double punctuation in en, ja, and zh", async () => {
+    const view = render(<ToastHost />);
+    const warn = toast.createDraftWarning();
+    try {
+      for (const language of ["en", "ja", "zh"] as const) {
+        await act(async () => {
+          await i18n.changeLanguage(language);
+        });
+        act(() => {
+          warn({ kind: "conflict" });
+        });
+        const alertText = view.getByRole("alert").textContent ?? "";
+        const title = i18n.t("drafts.saveConflictToast");
+        const detail = i18n.t("drafts.saveConflictDetail");
+        expect(alertText).not.toContain("..");
+        expect(alertText).not.toContain("。.");
+        expect(alertText).toBe(language === "en" ? `${title} ${detail}` : `${title}${detail}`);
+      }
+    } finally {
+      act(() => warn(null));
+    }
+  });
+
+  test("uses natural locale stops for generic notices, saved notices, and action toasts", async () => {
+    const view = render(<ToastHost />);
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    act(() => {
+      toast.showSaved("web", "report.pdf");
+      toast.errorAction(
+        "Couldn't restore tab",
+        { label: "Pick file again", onClick: () => undefined },
+        "README.md · Missing",
+      );
+    });
+    expect(view.getByRole("status").textContent).toBe(
+      `${i18n.t("toast.savedAs", { path: "report.pdf" })}. ${i18n.t("toast.savedAsHint")}`,
+    );
+    expect(view.getByRole("alert").textContent).toBe("Couldn't restore tab. README.md · Missing");
+    expect(view.getByRole("button", { name: "Pick file again" })).toBeTruthy();
+
+    for (const language of ["ja", "zh"] as const) {
+      act(dismissAll);
+      await act(async () => {
+        await i18n.changeLanguage(language);
+      });
+      act(() => {
+        toast.showSaved("web", "report.pdf");
+        toast.show({ kind: "closedDraft", name: "notes.pdf" });
+      });
+      const lines = (view.getByRole("status").textContent ?? "").split("\n");
+      expect(lines[0]).toBe(
+        `${i18n.t("toast.savedAs", { path: "report.pdf" })}。${i18n.t("toast.savedAsHint")}`,
+      );
+      expect(lines[1]).toBe(`${i18n.t("export.closedUnexported")}notes.pdf`);
+      expect(lines[1]).not.toContain("。.");
+    }
+
+    expect(formatToastAnnouncement({ message: "Saved!", detail: "Check folder.", language: "en" })).toBe(
+      "Saved! Check folder.",
+    );
+    expect(formatToastAnnouncement({ message: "Warning:", detail: "Disk full", language: "en" })).toBe(
+      "Warning: Disk full",
+    );
+    expect(formatToastAnnouncement({ message: "Saved", detail: "   ", language: "en" })).toBe(
+      "Saved",
+    );
   });
 });

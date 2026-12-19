@@ -175,8 +175,11 @@ export function MarkdownAppearancePicker({
 
   useEffect(() => {
     if (!open) return;
+    const previous = document.activeElement;
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById(`${appearanceId}-${activeTab}-tab`)?.focus();
+      if (document.activeElement === previous) {
+        document.getElementById(`${appearanceId}-${activeTab}-tab`)?.focus();
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeTab, appearanceId, open]);
@@ -1147,11 +1150,6 @@ function HeadingColorControls({
 
       <div style={{ marginTop: 3 }}>
         <ThemeColorControl
-          key={
-            followsGlobal
-              ? `global:${resolved.color}`
-              : `document:${appearance.headingColor ?? "automatic"}:${resolved.color}`
-          }
           label={t("documents.appearance.headingColor")}
           value={followsGlobal ? undefined : appearance.headingColor}
           resolvedColor={resolved.color}

@@ -208,3 +208,27 @@ export const toast = {
   },
   dismiss,
 };
+
+const TRAILING_ASCII_STOP = /[.!?:…][)"'”’\]]*$/u;
+const TRAILING_CJK_STOP = /[。！？：…][）”’」』】]*$/u;
+
+// Join a toast title and detail for live regions without duplicating a trailing
+// stop, using each language's natural sentence separator when none is present.
+export function formatToastAnnouncement({
+  message,
+  detail,
+  language,
+}: {
+  message: string;
+  detail?: string;
+  language: string;
+}): string {
+  const head = message.trim();
+  const tail = detail?.trim() ?? "";
+  if (!head) return tail;
+  if (!tail) return head;
+  if (TRAILING_CJK_STOP.test(head)) return `${head}${tail}`;
+  if (TRAILING_ASCII_STOP.test(head)) return `${head} ${tail}`;
+  const isCjk = language.startsWith("ja") || language.startsWith("zh");
+  return isCjk ? `${head}。${tail}` : `${head}. ${tail}`;
+}

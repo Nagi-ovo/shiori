@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 export type CompactTool = {
   label: string;
   icon: ReactNode;
-  run: (() => void) | undefined;
+  run: ((trigger: HTMLButtonElement | null) => void) | undefined;
 } & (
   | { kind: "thumbs"; expanded: boolean }
   | { kind: "export"; dirty: boolean }
-  | { kind: "home" | "outline" | "browser" | "open" | "find" | "settings" }
+  | { kind: "home" | "outline" | "browser" | "open" | "find" | "settings" | "close" }
   | { kind: "fit" | "reader" | "undo" | "redo" }
 );
 
@@ -29,6 +29,7 @@ const priorities: readonly Kind[][] = [
   ["outline"],
   ["browser"],
   ["settings"],
+  ["close"],
 ];
 
 export function compactTools({

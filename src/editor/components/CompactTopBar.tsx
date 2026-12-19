@@ -15,6 +15,7 @@ import { k } from "../../platform/keys";
 import { useEditorStore } from "../store/store";
 import { COMPACT_TARGET, compactTools, type CompactTool } from "./compactTools";
 import { Ic } from "./icons";
+import { useReaderModeToggle } from "./readerModeFocus";
 import type { TopBarProps } from "./TopBar";
 import { restoreToolbarFocus } from "./toolbarFocus";
 import { useEscapeClose } from "./useEscapeClose";
@@ -42,7 +43,7 @@ function PdfTools(props: Props) {
   const canRedo = useEditorStore((s) => s.redoStack.length > 0);
   const editing = useEditorStore((s) => s.annotationMode);
   const setFitMode = useEditorStore((s) => s.setFitMode);
-  const toggleReader = useEditorStore((s) => s.toggleReaderMode);
+  const toggleReader = useReaderModeToggle();
   const tools: CompactTool[] = [];
   if (editing || IS_TABLET) {
     tools.push(
@@ -101,16 +102,24 @@ function DocumentTools({
   if (actions.onFind) {
     tools.push({ kind: "find", label: k(t("tooltips.find")), icon: <Ic.search />, run: actions.onFind });
   }
-  tools.push(
-    { kind: "settings", label: t("nav.settings"), icon: <Ic.settings />, run: actions.onOpenSettings },
-    {
-      kind: "export",
-      label: actions.exportStatusLabel ?? t("nav.exportPdf"),
-      icon: <Ic.download />,
-      dirty: actions.exportNeedsAttention ?? false,
-      run: actions.onOpenExport,
-    },
-  );
+  tools.push({ kind: "settings", label: t("nav.settings"), icon: <Ic.settings />, run: actions.onOpenSettings });
+  if (actions.onCloseTab) {
+    tools.push({
+      kind: "close",
+      label: actions.fileName
+        ? t("tabs.closeNamed", { title: actions.fileName })
+        : t("tabs.close"),
+      icon: <Ic.x />,
+      run: actions.onCloseTab,
+    });
+  }
+  tools.push({
+    kind: "export",
+    label: actions.exportStatusLabel ?? t("nav.exportPdf"),
+    icon: <Ic.download />,
+    dirty: actions.exportNeedsAttention ?? false,
+    run: actions.onOpenExport,
+  });
   return <ActionRow tools={tools} inlineTitle={inlineTitle} />;
 }
 
@@ -165,7 +174,7 @@ function ActionRow({ tools, inlineTitle }: { tools: CompactTool[]; inlineTitle: 
       aria-expanded={tool.kind === "thumbs" ? tool.expanded : undefined}
       title={tool.label}
       disabled={!tool.run}
-      onClick={tool.run}
+      onClick={(event) => tool.run?.(event.currentTarget)}
     >
       <span>
         {tool.icon}
@@ -178,14 +187,15 @@ function ActionRow({ tools, inlineTitle }: { tools: CompactTool[]; inlineTitle: 
       ref={row}
       role="group"
       aria-label={t("nav.documentTools")}
+      data-compact-measured={width > 0 ? "" : undefined}
       data-tauri-drag-region
       className="shioriCompactBar"
     >
-      {inline.filter((tool) => !["find", "settings", "export"].includes(tool.kind)).map(button)}
+      {inline.filter((tool) => !["find", "settings", "close", "export"].includes(tool.kind)).map(button)}
       <div className="shioriCompactTitle" data-tauri-drag-region>
         {inlineTitle}
       </div>
-      {inline.filter((tool) => tool.kind === "find" || tool.kind === "settings").map(button)}
+      {inline.filter((tool) => tool.kind === "find" || tool.kind === "settings" || tool.kind === "close").map(button)}
       {menu.length > 0 ? (
         <MoreTools key={menu.map((tool) => tool.kind).join(" ")} menu={menu} track={track} />
       ) : null}
@@ -321,7 +331,7 @@ function MoreTools({ menu, track }: { menu: CompactTool[]; track: TrackButton })
                 onClick={() => {
                   if (!tool.run) return;
                   close();
-                  tool.run();
+                  tool.run(trigger.current);
                 }}
               >
                 {tool.icon}

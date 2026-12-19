@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { isEditableKeyboardTarget } from "../../editor/components/overlays/overlayPointer";
+import { useReaderModeToggle } from "../../editor/components/readerModeFocus";
 import { isModalOpen } from "../../editor/components/useModalFocus";
 import { toast } from "../../editor/toast";
 import { useAnnotationEdits } from "../../editor/undoableEdits";
@@ -45,7 +46,7 @@ export function useAppShortcuts({
   const annotations = useAnnotationEdits();
   const setShowExport = useAppStore((s) => s.setShowExport);
   const setReaderMode = useEditorStore((s) => s.setReaderMode);
-  const toggleReaderMode = useEditorStore((s) => s.toggleReaderMode);
+  const toggleReaderMode = useReaderModeToggle();
   const opened = useEditorStore((s) => s.opened);
 
   // Reader-mode global hotkeys: Cmd/Ctrl + \ toggles, Esc exits when
@@ -75,13 +76,20 @@ export function useAppShortcuts({
         }
         return;
       }
-      if (isEditableKeyboardTarget(e.target)) return;
-      if (mod && e.key === "\\") {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (isEditableKeyboardTarget(e.target) || isModalOpen()) return;
+      if (mod && !e.altKey && !e.shiftKey && e.key === "\\") {
         e.preventDefault();
-        toggleReaderMode();
+        if (!e.repeat && editorStore.getState().editingOverlayId === null) toggleReaderMode();
         return;
       }
       if (e.key === "Escape" && editorStore.getState().readerMode) {
+        if (
+          editorStore.getState().editingOverlayId !== null ||
+          useAppStore.getState().showFind
+        ) {
+          return;
+        }
         e.preventDefault();
         setReaderMode(false);
       }

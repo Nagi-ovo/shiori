@@ -1,8 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useRef, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { PDF_INPUT_ACCEPT } from "../../documents/types";
 import { PageIndicatorPill } from "../../editor/components/PageIndicatorPill";
+import { useReaderModeFocus } from "../../editor/components/readerModeFocus";
 import { ToastHost } from "../../editor/components/ToastHost";
 import { type ExportedSnapshot } from "../../editor/export/exportStatus";
 import { useAppStore, useEditorStore } from "../../editor/store/store";
@@ -75,6 +76,12 @@ export function PdfOverlays({
   const { t } = useTranslation();
   const readerMode = useEditorStore((s) => s.readerMode);
   const setReaderMode = useEditorStore((s) => s.setReaderMode);
+  const exitButtonRef = useRef<HTMLButtonElement | null>(null);
+  useReaderModeFocus({
+    readerMode,
+    isMobile,
+    exitButtonRef,
+  });
   const showExport = useAppStore((s) => s.showExport);
   const setShowExport = useAppStore((s) => s.setShowExport);
   const showSettings = useAppStore((s) => s.showSettings);
@@ -139,19 +146,27 @@ export function PdfOverlays({
 
   return (
     <>
+      <style>{`.shioriReaderExit:focus-visible { outline: 2px solid ${T.accentText}; outline-offset: 2px; }`}</style>
+      <div role="status" aria-live="polite" style={READER_STATUS_SR_ONLY}>
+        {readerMode ? t("nav.readerModeEntered", { action: t(isMobile ? "nav.pdfChromeExpand" : "nav.readerModeExit") }) : ""}
+      </div>
       {isMobile && readerMode ? (
         <MobilePdfChromeToggle
           collapsed
           fixed
           topInset={exitTop}
+          buttonRef={exitButtonRef}
           onClick={() => setReaderMode(false)}
         />
       ) : readerMode ? (
         <button
+          ref={exitButtonRef}
           type="button"
+          className="shioriPrintHide shioriReaderExit"
           onClick={() => setReaderMode(false)}
           title={t("nav.readerModeExit")}
           aria-label={t("nav.readerModeExit")}
+          aria-keyshortcuts="Escape"
           style={{
             position: "fixed",
             top: exitTop,
@@ -274,3 +289,15 @@ export function PdfOverlays({
     </>
   );
 }
+
+const READER_STATUS_SR_ONLY: CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: "hidden",
+  clip: "rect(0, 0, 0, 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+};

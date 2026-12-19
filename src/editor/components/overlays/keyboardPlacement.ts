@@ -15,6 +15,7 @@ export type PlacementSize = {
 } & (
   | { fit: "fixed" }
   | { fit: "width" | "uniform"; minWidth: number }
+  | { fit: "height"; minHeight: number }
 );
 
 /** Fit in client pixels first. The mounted page can be scaled by a live
@@ -62,17 +63,27 @@ export function keyboardPlacement({
   // The phone button only blocks the corner. A centered box can extend
   // either to its left or above it. Transient messages and page numbers
   // must never change the physical size saved in the PDF.
-  let fit = Math.min(1, width / w);
-  if (size.fit === "uniform") fit = Math.min(fit, height / h);
+  let horizontal = Math.min(1, width / w);
+  let vertical = Math.min(1, height / h);
   if (button) {
     const across = (2 * (button.left - HANDLE_GAP - cx)) / w;
     const above = (2 * (button.top - HANDLE_GAP - cy)) / h;
-    if (size.fit === "uniform") fit = Math.min(fit, Math.max(across, above));
-    else if (above < 1) fit = Math.min(fit, across);
+    if (size.fit === "height") {
+      if (across < 1) vertical = Math.min(vertical, above);
+    } else if (size.fit === "uniform") {
+      horizontal = Math.min(horizontal, Math.max(across, above));
+    } else if (above < 1) horizontal = Math.min(horizontal, across);
   }
-  if (fit < 1 && (size.fit === "fixed" || w * fit < size.minWidth)) return null;
-  const fittedWidth = size.w * fit;
-  const fittedHeight = size.fit === "uniform" ? size.h * fit : size.h;
+  if (size.fit === "uniform") horizontal = vertical = Math.min(horizontal, vertical);
+  if (size.fit === "height") {
+    // A quarter turn puts the editable line along the vertical axis.
+    if (horizontal < 1 || (vertical < 1 && h * vertical < size.minHeight)) return null;
+  } else {
+    if (horizontal < 1 && (size.fit === "fixed" || w * horizontal < size.minWidth)) return null;
+    if (size.fit !== "uniform") vertical = 1;
+  }
+  const fittedWidth = size.w * horizontal;
+  const fittedHeight = size.h * vertical;
   if (fittedHeight * sy > height + 0.001) return null;
 
   return {

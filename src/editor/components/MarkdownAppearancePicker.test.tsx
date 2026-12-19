@@ -1,5 +1,5 @@
 import "../../test/setupDom";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { useState } from "react";
@@ -270,7 +270,10 @@ describe("MarkdownAppearancePicker", () => {
     );
     expect(overrides.at(-1)).toEqual({ headingColor: null });
 
-    fireEvent.click(view.getByRole("button", { name: "#2D5A3D" }));
+    const green = view.getByRole("button", { name: "#2D5A3D" });
+    act(() => green.focus());
+    await user.keyboard("{Enter}");
+    expect(document.activeElement === green).toBe(true);
     expect(overrides.at(-1)).toEqual({ headingColor: "#2d5a3d" });
 
     const customInput = view.getByRole("textbox", {

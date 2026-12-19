@@ -38,10 +38,15 @@ export function useCanvasKeyboard({
 }): void {
   const annotations = useAnnotationEdits();
   const { t } = useTranslation();
+  // True while the physical Enter press that placed an annotation (or showed
+  // the unavailable hint) is still held down, so auto-repeat neither places
+  // duplicates nor inserts unwanted newlines into a newly focused text box.
+  const placementEnterHeldRef = useRef(false);
   const dismissPlacementHint = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => {
     dismissPlacementHint.current?.();
     dismissPlacementHint.current = null;
+    placementEnterHeldRef.current = false;
     dismissUndoNotice(editorStore);
   }, [editorStore]);
   const nudgeSelected = useEditorStore((s) => s.nudgeSelected);
@@ -182,6 +187,7 @@ export function useCanvasKeyboard({
             makeId: nanoid,
           });
           if (creation.kind === "none") return false;
+          placementEnterHeldRef.current = true;
           if (creation.kind === "unavailable") {
             dismissPlacementHint.current = toast.hint(t("toast.placementUnavailable"));
             return true;
@@ -197,7 +203,7 @@ export function useCanvasKeyboard({
         case "escape":
           // Esc returns to the select tool (a dialog's own Esc closes it;
           // keys never reach here while one is open, see onKey).
-          if (state.tool === "select") return false;
+          if (state.tool === "select" || state.readerMode || useAppStore.getState().showFind) return false;
           setTool("select");
           return true;
         case "tool":
@@ -216,11 +222,28 @@ export function useCanvasKeyboard({
           return false;
       }
     };
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Enter") return;
+      if (!e.repeat) {
+        placementEnterHeldRef.current = false;
+        return;
+      }
+      if (placementEnterHeldRef.current && !e.isComposing && e.keyCode !== 229 && !isModalOpen()) {
+        // Prevent auto-repeat from the placement press while leaving
+        // propagation intact so descendant listeners stay observable.
+        e.preventDefault();
+      }
+    };
+    const onKeyUpCapture = (e: KeyboardEvent) => {
+      if (e.key === "Enter") placementEnterHeldRef.current = false;
+    };
     const onKey = (e: KeyboardEvent) => {
       // Dialogs own their shortcuts even with focus on the panel. Widgets
       // such as the tab strip also claim arrows before they reach the canvas.
-      if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
-      const targetFocusedByPointer = e.target === pointerFocusedRef.current;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || isModalOpen()) return;
+      if (e.altKey && e.key === "Enter") return;
+      const targetFocusedByPointer = e.target === pointerFocusedRef.current &&
+        !(e.target instanceof HTMLButtonElement && e.target.classList.contains("shioriReaderExit"));
       const command = resolveCanvasKey({
         key: e.key,
         code: e.code,
@@ -250,17 +273,22 @@ export function useCanvasKeyboard({
       if (arrowDelta(e.key)) arrowNudgeHeldRef.current = false;
       if (e.code === "Space") releasePan();
     };
+    window.addEventListener("keydown", onKeyDownCapture, true);
+    window.addEventListener("keyup", onKeyUpCapture, true);
     window.addEventListener("keydown", onKey);
     // An arrow held while the window loses focus (Cmd+Tab) sends its keyup
     // elsewhere. Left set, the latch skipped the history step of every
     // later nudge, which kept a stale redo entry that Redo swapped in.
     const onBlur = () => {
       arrowNudgeHeldRef.current = false;
+      placementEnterHeldRef.current = false;
       if (spaceHeldRef.current) releasePan();
     };
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("keydown", onKeyDownCapture, true);
+      window.removeEventListener("keyup", onKeyUpCapture, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -312,7 +340,10 @@ function scrollPdfWithKey({
     target instanceof HTMLButtonElement &&
     !target.hasAttribute("role") &&
     target.closest("[data-shiori-toolbar-flow]");
-  if (target !== document.body && target !== scroller.closest("main") && !toolbarClick) return false;
+  const readerExit = target instanceof HTMLButtonElement && target.classList.contains("shioriReaderExit");
+  if (target !== document.body && target !== scroller.closest("main") && !toolbarClick && !readerExit) {
+    return false;
+  }
 
   if (arrow) {
     if (arrow.x) scroller.scrollLeft += arrow.x * 40;

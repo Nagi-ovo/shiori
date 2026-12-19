@@ -139,7 +139,9 @@ export function resolveCanvasKey(e: CanvasKeyEvent): CanvasCommand | null {
     return { type: "nudge", dx: arrow.x * step, dy: arrow.y * step, repeat: e.repeat };
   }
   if (e.key === "Delete" || e.key === "Backspace") return { type: "delete" };
-  if (e.key === "Enter" && !mod && !e.shiftKey) return { type: "placeArmedTool" };
+  if (e.key === "Enter" && !mod && !e.shiftKey) {
+    return e.repeat ? null : { type: "placeArmedTool" };
+  }
   if (isShortcutsHotkey(e)) return { type: "shortcuts" };
   if (mod) return null;
   if (e.key === "Escape") return { type: "escape" };

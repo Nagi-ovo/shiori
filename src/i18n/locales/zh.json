@@ -65,6 +65,7 @@
     "terminal": "终端",
     "readerMode": "纯净阅读 · 收起所有工具栏",
     "readerModeExit": "退出纯净阅读",
+    "readerModeEntered": "已进入纯净阅读。按 Escape 或选择“{{action}}”即可返回。",
     "annotateEnter": "标注",
     "annotateExit": "结束标注",
     "pdfChromeCollapse": "收起工具栏",

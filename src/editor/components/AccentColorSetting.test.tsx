@@ -81,7 +81,7 @@ describe("AccentColorSetting", () => {
     fireEvent.click(
       view.getByRole("button", { name: "Customize accent color" }),
     );
-    const colorInput = view.getByLabelText("Custom HEX color", {
+    const colorInput = view.getByLabelText("More colors", {
       selector: 'input[type="color"]',
     });
     fireEvent.input(colorInput, { target: { value: "#123456" } });

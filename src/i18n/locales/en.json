@@ -65,6 +65,7 @@
     "terminal": "Terminal",
     "readerMode": "Reader mode · hide all chrome",
     "readerModeExit": "Exit reader mode",
+    "readerModeEntered": "Reader mode. Press Escape or choose “{{action}}” to return.",
     "annotateEnter": "Annotate",
     "annotateExit": "Done annotating",
     "pdfChromeCollapse": "Hide toolbar",
