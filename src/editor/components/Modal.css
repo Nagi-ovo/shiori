@@ -1,0 +1,146 @@
+.shioriModalBackdrop {
+  --modal-inset: clamp(12px, 3.75vmin, 20px);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(26, 24, 21, 0.42);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+  padding:
+    max(var(--modal-inset), var(--shiori-safe-top, 0px))
+    max(var(--modal-inset), var(--shiori-safe-right, 0px))
+    max(var(--modal-inset), var(--shiori-safe-bottom, 0px))
+    max(var(--modal-inset), var(--shiori-safe-left, 0px));
+}
+
+.shioriModalPanel {
+  position: relative;
+  overflow: hidden auto;
+  scroll-padding-block: var(--modal-header, 0) var(--modal-footer, 0);
+  overscroll-behavior: contain;
+  font-family: var(--opx-font-sans);
+  background: var(--opx-cream);
+  border: 1px solid var(--opx-rule);
+  border-radius: 4px;
+  box-shadow:
+    0 30px 80px rgba(20, 16, 10, 0.28),
+    0 2px 4px rgba(20, 16, 10, 0.06);
+  /* An unbroken filename must fit inside both the flex parent and the viewport. */
+  min-inline-size: 0;
+  max-inline-size: min(100%, calc(100vw - 2 * var(--modal-inset)));
+  max-block-size: 90%;
+}
+
+/* A pinned bar doesn't obscure its own controls. Reserving its height
+   while tabbing to one makes the browser scroll past the reader's place. */
+.shioriModalPanel:has(> .shioriModalHeader:focus-within) {
+  scroll-padding-block-start: 0;
+}
+
+.shioriModalPanel:has(> .shioriModalFooter:focus-within) {
+  scroll-padding-block-end: 0;
+}
+
+.shioriModalHeader {
+  position: relative;
+  padding: 20px 22px 14px;
+  border-block-end: 1px solid var(--opx-rule);
+  overflow-wrap: anywhere;
+}
+
+.shioriModalHeader[data-pinned],
+.shioriModalFooter[data-pinned] {
+  position: sticky;
+  background: var(--opx-cream);
+  z-index: 2;
+}
+
+.shioriModalHeader[data-pinned] {
+  inset-block-start: 0;
+}
+
+.shioriModalFooter[data-pinned] {
+  inset-block-end: 0;
+}
+
+.shioriModalClose {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--opx-ink2);
+  background: transparent;
+}
+
+.shioriModalClose:enabled:hover {
+  background: var(--opx-tint);
+}
+
+.shioriModalClose:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.shioriModalHeader h2 {
+  font: var(--opx-type-title);
+  color: var(--opx-ink);
+  margin: 0;
+}
+
+.shioriModalClose + h2 {
+  /* Keep Close clear of the title. The filename can use the whole row. */
+  margin-right: 34px;
+}
+
+.shioriModalHeader h2:lang(ja) {
+  line-break: strict;
+}
+
+.shioriModalSubtitle {
+  margin-block-start: 4px;
+  font: var(--opx-type-hint);
+  color: var(--opx-dim);
+}
+
+.shioriModalBody {
+  padding: 16px 22px 18px;
+  outline-offset: -3px;
+}
+
+.shioriModalBody:last-child {
+  padding-block-end: 22px;
+}
+
+.shioriModalFooter {
+  padding: 12px 22px 18px;
+  border-block-start: 1px solid var(--opx-rule);
+}
+
+@media (max-width: 26rem), (max-height: 24rem) {
+  .shioriModalHeader {
+    padding-block: 14px 12px;
+  }
+
+  .shioriModalHeader h2 {
+    min-block-size: 28px;
+    font-size: 1.125rem;
+    text-wrap: balance;
+  }
+}
+
+@media (max-height: 24rem) {
+  .shioriModalPanel {
+    max-block-size: 100%;
+  }
+}

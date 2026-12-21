@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { T } from "../../design/tokens";
 import { Ic } from "./icons";
@@ -18,6 +18,7 @@ export function PasswordDialog({
   onClose,
 }: Props) {
   const { t } = useTranslation();
+  const errorId = useId();
   const [value, setValue] = useState("");
 
   const submit = () => {
@@ -58,6 +59,8 @@ export function PasswordDialog({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           aria-label={t("password.input")}
+          aria-invalid={wrongPassword || undefined}
+          aria-describedby={wrongPassword ? errorId : undefined}
           placeholder={t("password.placeholder")}
           style={{
             width: "100%",
@@ -73,6 +76,7 @@ export function PasswordDialog({
         />
         {wrongPassword ? (
           <div
+            id={errorId}
             style={{
               marginTop: 6,
               font: `12px/1.4 ${T.sans}`,

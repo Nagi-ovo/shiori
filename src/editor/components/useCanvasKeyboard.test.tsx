@@ -1,18 +1,23 @@
 import "../../test/setupDom";
-import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { VirtuosoMockContext } from "react-virtuoso";
 import i18n from "../../i18n";
 import type { Overlay, PageModel } from "../../pdf/model/types";
 import { fakePdfDocument } from "../../test/fakePdfEngine";
 import {
+  activePdfEditorStore,
   createPdfEditorStore,
   EditorStoreContext,
+  setActivePdfEditorStoreResolver,
   useAppStore,
   type PdfEditorStoreApi,
 } from "../store/store";
+import { subscribe, toast, type ToastItem } from "../toast";
+import { Modal } from "./Modal";
 import { Thumbnails } from "./Thumbnails";
+import { ToastHost } from "./ToastHost";
 import { useCanvasKeyboard } from "./useCanvasKeyboard";
 
 // What can go wrong between a key on the window and the canvas command:
@@ -117,6 +122,147 @@ afterEach(() => {
   cleanup();
   document.body.replaceChildren();
   useAppStore.setState({ overlayClipboard: [] });
+});
+
+describe("Undo from an edit notification", () => {
+  let previous: PdfEditorStoreApi | null;
+
+  function notices() {
+    let current: ToastItem[] = [];
+    subscribe((items) => {
+      current = items;
+    })();
+    return current;
+  }
+
+  function clearNotices() {
+    for (const item of notices()) toast.dismiss(item.id);
+  }
+
+  function placeRectangle() {
+    const { store } = mount([]);
+    setActivePdfEditorStoreResolver(() => store);
+    store.getState().setTool("rect");
+    keydown(window, "Enter");
+    expect(store.getState().model.overlays).toHaveLength(1);
+    const offered = notices().find((item) => item.message === "Annotation placed");
+    if (!offered?.action) throw new Error("Missing Undo for the placed rectangle");
+    return { store, offered, click: offered.action.onClick };
+  }
+
+  beforeEach(() => {
+    previous = activePdfEditorStore();
+    clearNotices();
+  });
+  afterEach(() => {
+    act(clearNotices);
+    const restore = previous;
+    setActivePdfEditorStoreResolver(restore ? () => restore : null);
+  });
+
+  test("only the latest edit offers Undo, and it works exactly once", () => {
+    const view = render(<ToastHost />);
+    const { store, click } = placeRectangle();
+    const original = store.getState().model.overlays;
+    keydown(window, "d", { ctrlKey: true });
+    expect(store.getState().model.overlays).toHaveLength(2);
+    expect(view.getByRole("status").textContent).toBe("Duplicated 1 annotation");
+    expect(view.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    act(click);
+    expect(store.getState().model.overlays).toHaveLength(2);
+    fireEvent.click(view.getByRole("button", { name: "Undo" }));
+    expect(store.getState().model.overlays).toEqual(original);
+    expect(view.queryAllByRole("button", { name: "Undo" })).toHaveLength(0);
+    keydown(window, "z", { ctrlKey: true });
+    expect(store.getState().model.overlays).toHaveLength(0);
+  });
+
+  test("a late click cannot undo a subsequent nudge", () => {
+    const { store, click } = placeRectangle();
+    const original = store.getState().model.overlays;
+    keydown(window, "ArrowRight", { shiftKey: true });
+    expect(store.getState().model.overlays).not.toEqual(original);
+    act(click);
+    expect(store.getState().model.overlays).not.toEqual(original);
+    expect(notices()).toHaveLength(0);
+    keydown(window, "z", { ctrlKey: true });
+    expect(store.getState().model.overlays).toEqual(original);
+  });
+
+  test("selection and zoom leave a valid Undo available", () => {
+    const view = render(<ToastHost />);
+    const { store } = placeRectangle();
+    act(() => store.setState({ selectedIds: [], scale: 1.5 }));
+    fireEvent.click(view.getByRole("button", { name: "Undo" }));
+    expect(store.getState().model.overlays).toHaveLength(0);
+  });
+
+  test("opening a dialog retires Undo and preserves the saved file action", () => {
+    const view = render(<ToastHost />);
+    const { store, click } = placeRectangle();
+    let shown = false;
+    act(() => toast.showSaved("desktop", "/report.pdf", [
+      { label: "Reveal", onClick: () => { shown = true; } },
+    ]));
+    const modal = render(<Modal title="Review" onClose={() => {}}>Review</Modal>);
+    expect(view.queryAllByRole("button", { name: "Undo" })).toHaveLength(0);
+    fireEvent.click(view.getByRole("button", { name: "Reveal" }));
+    expect(shown).toBe(true);
+    modal.unmount();
+    act(click);
+    expect(store.getState().model.overlays).toHaveLength(1);
+  });
+
+  test("leaving the active viewer retires a queued click for its document", () => {
+    const { store, click } = placeRectangle();
+    cleanup();
+    const next = mount();
+    setActivePdfEditorStoreResolver(() => next.store);
+    act(click);
+    expect(store.getState().model.overlays).toHaveLength(1);
+    expect(next.store.getState().model.overlays).toEqual([rect]);
+    expect(notices()).toHaveLength(0);
+  });
+
+  test("a dismissed or evicted action cannot reverse a later decision", () => {
+    const { offered, click, store } = placeRectangle();
+    toast.dismiss(offered.id);
+    act(click);
+    expect(store.getState().model.overlays).toHaveLength(1);
+    keydown(window, "d", { ctrlKey: true });
+    const duplicate = notices().at(-1)?.action;
+    if (!duplicate) throw new Error("Missing Undo for the duplicate");
+    for (const text of ["One", "Two", "Three", "Four"]) toast.show(text);
+    act(duplicate.onClick);
+    expect(store.getState().model.overlays).toHaveLength(2);
+  });
+
+  test("a PDF's only page cannot be deleted from the thumbnail or its menu", async () => {
+    const { store, offered } = placeRectangle();
+    store.setState({ activePageId: null });
+    const view = render(
+      <EditorStoreContext.Provider value={store}>
+        <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 260 }}>
+          <Thumbnails doc={fakePdfDocument()} onInsertPdfPages={() => undefined} embedded />
+        </VirtuosoMockContext.Provider>
+      </EditorStoreContext.Provider>,
+    );
+    const thumb = await waitFor(() => {
+      const found = view.container.querySelector("[data-thumb-page-id]");
+      if (!found) throw new Error("No thumbnail");
+      return found;
+    });
+    act(() => store.setState({ activePageId: page.id }));
+    const button = view.getByTitle("Delete");
+    fireEvent.click(button);
+    fireEvent.contextMenu(thumb, { clientX: 20, clientY: 20 });
+    const item = view.getByRole("menuitem", { name: "Delete" });
+    expect([button.matches(":disabled"), item.matches(":disabled")]).toEqual([true, true]);
+    fireEvent.keyDown(view.getByRole("menu"), { key: "End" });
+    expect(document.activeElement?.textContent).toBe("Duplicate");
+    expect(store.getState().model.pages).toHaveLength(1);
+    expect(notices().map((notice) => notice.message)).toEqual([offered.message]);
+  });
 });
 
 describe("canvas keyboard", () => {

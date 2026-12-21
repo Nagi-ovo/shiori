@@ -32,7 +32,8 @@ export type ToastItem = {
 type Listener = (items: ToastItem[]) => void;
 
 let nextId = 1;
-let items: ToastItem[] = [];
+type QueuedToast = ToastItem & { onDismiss?: () => void };
+let items: QueuedToast[] = [];
 const listeners = new Set<Listener>();
 const timers = new Map<number, number>();
 const MAX_VISIBLE_TOASTS = 4;
@@ -41,11 +42,18 @@ function emit() {
   for (const fn of listeners) fn(items);
 }
 
-function dismiss(id: number) {
+function release({ id, onDismiss }: QueuedToast) {
   const timer = timers.get(id);
   if (timer !== undefined) window.clearTimeout(timer);
   timers.delete(id);
+  onDismiss?.();
+}
+
+function dismiss(id: number) {
+  const item = items.find((i) => i.id === id);
+  if (!item) return;
   items = items.filter((i) => i.id !== id);
+  release(item);
   emit();
 }
 
@@ -72,29 +80,26 @@ function samePassiveToast(
   );
 }
 
-function push(item: Omit<ToastItem, "id">, timeoutMs = 3400): number {
+function push(item: Omit<QueuedToast, "id">, timeoutMs = 3400): number {
   const duplicate = items.find((current) => samePassiveToast(current, item));
   if (duplicate) {
     // Move the existing card to the newest edge and extend its lifetime. This
     // keeps a batch of identical unsupported-file errors from covering the UI
     // without discarding distinct failures the user still needs to see.
     items = [...items.filter((current) => current.id !== duplicate.id), duplicate];
-    emit();
     scheduleDismiss(duplicate.id, timeoutMs);
+    emit();
     return duplicate.id;
   }
   const id = nextId++;
-  const full: ToastItem = { ...item, id };
-  items = [...items, full];
+  items = [...items, { ...item, id }];
   while (items.length > MAX_VISIBLE_TOASTS) {
     const oldest = items.shift();
     if (!oldest) break;
-    const timer = timers.get(oldest.id);
-    if (timer !== undefined) window.clearTimeout(timer);
-    timers.delete(oldest.id);
+    release(oldest);
   }
-  emit();
   scheduleDismiss(id, timeoutMs);
+  emit();
   return id;
 }
 
@@ -110,11 +115,15 @@ export const toast = {
   show(message: string, detail?: string) {
     push({ message, detail, tone: "info" });
   },
-  // Same as `show` but with an action button (e.g. Undo). Caller-facing
-  // dismiss() lets the action handler tear the toast down immediately
-  // after the user taps the button.
-  showAction(message: string, action: ToastAction, detail?: string) {
-    push({ message, detail, tone: "info", action });
+  // The owner can withdraw an action early. Expiry, eviction and manual
+  // dismissal release the same resources as an explicit withdrawal.
+  showAction({ message, action, onDismiss }: {
+    message: string;
+    action: ToastAction;
+    onDismiss: () => void;
+  }) {
+    const id = push({ message, tone: "info", action, onDismiss });
+    return () => dismiss(id);
   },
   showActions(message: string, actions: ToastAction[], detail?: string) {
     push({ message, detail, tone: "info", actions }, 8000);

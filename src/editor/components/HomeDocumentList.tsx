@@ -108,14 +108,6 @@ function RemoveDialog({
     // Focusing a button below the fold would scroll past the warning.
     const fits = cancel.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom;
     (fits ? cancel : filename.current)?.focus({ preventScroll: true });
-    function revealAction() {
-      const focused = document.activeElement;
-      if (focused instanceof HTMLButtonElement && panel?.contains(focused)) {
-        focused.scrollIntoView({ block: "nearest" });
-      }
-    }
-    window.addEventListener("resize", revealAction);
-    return () => window.removeEventListener("resize", revealAction);
   }, [use]);
   const closed = use === "unused";
   const merged = entry.localPdf === "merged";

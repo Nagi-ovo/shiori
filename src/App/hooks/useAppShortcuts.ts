@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { isEditableKeyboardTarget } from "../../editor/components/overlays/overlayPointer";
 import { toast } from "../../editor/toast";
+import { useAnnotationEdits } from "../../editor/undoableEdits";
 import { imageBytesToPdf } from "../../pdf/image/imagePdf";
 import {
   useAppStore,
@@ -40,6 +41,7 @@ export function useAppShortcuts({
 }): void {
   const { t } = useTranslation();
   const editorStore = useEditorStoreApi();
+  const annotations = useAnnotationEdits();
   const setShowExport = useAppStore((s) => s.setShowExport);
   const setReaderMode = useEditorStore((s) => s.setReaderMode);
   const toggleReaderMode = useEditorStore((s) => s.toggleReaderMode);
@@ -102,18 +104,8 @@ export function useAppShortcuts({
     const onPaste = (e: ClipboardEvent) => {
       if (isEditableKeyboardTarget(e.target)) return;
       if (e.defaultPrevented) return;
-      const state = editorStore.getState();
-      const { overlayClipboard } = useAppStore.getState();
-      if (overlayClipboard.length > 0 && state.activePageId) {
+      if (annotations.paste()) {
         e.preventDefault();
-        const count = overlayClipboard.length;
-        const pageId = state.activePageId;
-        state.pasteClipboard(pageId);
-        const page = state.model.pages.findIndex((item) => item.id === pageId) + 1;
-        toast.showAction(t("toast.pastedAnnotations", { count, page }), {
-          label: t("toast.undo"),
-          onClick: () => editorStore.getState().undo(),
-        });
         return;
       }
       const item = Array.from(e.clipboardData?.items ?? []).find((entry) =>
@@ -144,5 +136,5 @@ export function useAppShortcuts({
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [beginPageMerge, editorStore, opened, t]);
+  }, [annotations, beginPageMerge, opened, t]);
 }

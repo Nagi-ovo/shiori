@@ -9,13 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { T, WINDOW_LAYERS } from "../../design/tokens";
+import { T } from "../../design/tokens";
 import { Ic } from "./icons";
 import { useEscapeClose } from "./useEscapeClose";
 import { useFixedPopoverPosition } from "./useFixedPopoverPosition";
-import { useModalFocus } from "./useModalFocus";
-import { CAPABILITIES } from "../../platform";
 
+export { Modal } from "./Modal";
 export { ExpandableColorPicker } from "./ExpandableColorPicker";
 
 // ────── IconBtn
@@ -156,31 +155,6 @@ export function MiniIconBtn({
     >
       {children}
     </button>
-  );
-}
-
-// ────── Kbd
-export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        minWidth: 26,
-        height: 22,
-        padding: "0 7px",
-        borderRadius: 4,
-        background: T.tint,
-        color: T.dim,
-        border: `1px solid ${T.rule}`,
-        // box-sizing is border-box globally, so content area needs enough
-        // room for wide glyphs like ⌘ (U+2318) in JetBrains Mono.
-        font: `500 11.5px/1 ${T.mono}`,
-      }}
-    >
-      {children}
-    </kbd>
   );
 }
 
@@ -1130,220 +1104,6 @@ export function Section({
       </h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {children}
-      </div>
-    </div>
-  );
-}
-
-// ────── Modal shell
-export function Modal({
-  children,
-  onClose,
-  title,
-  subtitle,
-  footer,
-  width = 520,
-  closeDisabled = false,
-  hideClose = false,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  title: string;
-  subtitle?: string;
-  footer?: ReactNode;
-  width?: number;
-  closeDisabled?: boolean;
-  hideClose?: boolean;
-}) {
-  const { t } = useTranslation();
-  const titleId = useId();
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  useEscapeClose(!closeDisabled, onClose);
-  useModalFocus({ panel: panelRef });
-  useEffect(() => {
-    const panel = panelRef.current;
-    if (panel && !panel.contains(document.activeElement)) {
-      panel.focus({ preventScroll: true });
-    }
-  }, []);
-  // A click is dispatched on the nearest common ancestor of pointerdown and
-  // pointerup. Drag-select some text inside the panel and release a few pixels
-  // outside it and that ancestor is this backdrop — the panel is not on the
-  // path, so its stopPropagation never runs and the dialog closed, discarding
-  // whatever had been typed. Only treat a click as "clicked the backdrop" when
-  // the gesture also STARTED on the backdrop.
-  const backdropPressRef = useRef(false);
-  return (
-    <div
-      onPointerDown={(e) => {
-        backdropPressRef.current = e.target === e.currentTarget;
-      }}
-      onClick={
-        closeDisabled
-          ? undefined
-          : (e) => {
-              if (e.target !== e.currentTarget) return;
-              if (!backdropPressRef.current) return;
-              onClose();
-            }
-      }
-      data-shiori-modal-open=""
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(26,24,21,0.42)",
-        backdropFilter: "blur(4px)",
-        WebkitBackdropFilter: "blur(4px)",
-        zIndex: WINDOW_LAYERS.dialog,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-        // Without this, scrolling past the end of a tall dialog hands the
-        // remaining delta to the document behind it, so the page creeps away
-        // underneath while the dialog looks stationary.
-        overscrollBehavior: "contain",
-      }}
-    >
-      {CAPABILITIES.nativeWindowChrome ? (
-        // The backdrop covers the top bar, the window's only drag handle,
-        // and the page behind is inert, so the window could not be moved
-        // while any dialog was open. This strip over the bar takes its
-        // place; the panel is painted above it and stays clickable.
-        <div
-          data-tauri-drag-region
-          aria-hidden="true"
-          style={{ position: "absolute", top: 0, left: 0, right: 0, height: 48 }}
-        />
-      ) : null}
-      <div
-        ref={panelRef}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        style={{
-          // Pin the modal box itself at `position: relative` so the
-          // absolute close button below anchors to *this* element rather
-          // than the fixed backdrop (which would let it drift off-screen
-          // when the viewport is shorter than the modal contents).
-          position: "relative",
-          width,
-          // `maxWidth: 100%` only protects against the parent flex
-          // container; flex items default to `min-width: auto` (≈
-          // min-content) which lets a single long unbreakable token
-          // inside the modal force the box wider than the viewport.
-          // Belt-and-braces: clamp by both the parent and the viewport.
-          maxWidth: "min(100%, calc(100vw - 40px))",
-          minWidth: 0,
-          maxHeight: "90%",
-          background: T.cream,
-          borderRadius: 4,
-          border: `1px solid ${T.rule}`,
-          boxShadow:
-            "0 30px 80px rgba(20,16,10,0.28), 0 2px 4px rgba(20,16,10,0.06)",
-          display: "flex",
-          flexDirection: "column",
-          fontFamily: T.sans,
-          overflow: "hidden",
-        }}
-      >
-        {/* Anchored close button. Right padding inside the header used
-            to be the only thing keeping it off the corner; long titles
-            could shrink the right gap below the visual minimum and on
-            narrow viewports the button looked like it was clipping the
-            modal edge. Pinning it absolutely guarantees a fixed inset
-            regardless of header content. */}
-        {hideClose ? null : (
-          <button
-            type="button"
-            onClick={closeDisabled ? undefined : onClose}
-            title={t("common.close")}
-            disabled={closeDisabled}
-            style={{
-              position: "absolute",
-              top: 14,
-              right: 14,
-              width: 32,
-              height: 32,
-              border: "none",
-              background: "transparent",
-              color: T.ink2,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: closeDisabled ? "not-allowed" : "pointer",
-              opacity: closeDisabled ? 0.45 : 1,
-              borderRadius: 6,
-              padding: 0,
-              zIndex: 1,
-            }}
-            onMouseEnter={(e) => {
-              if (!closeDisabled) e.currentTarget.style.background = T.tint;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "transparent";
-            }}
-          >
-            <Ic.x />
-          </button>
-        )}
-        <div
-          style={{
-            // Reserve room on the right for the absolute close button
-            // (14 inset + 26 button = 40, plus a small gap so long
-            // titles don't run under the X glyph).
-            padding: "20px 56px 14px 22px",
-            borderBottom: `1px solid ${T.rule}`,
-            flex: "0 0 auto",
-          }}
-        >
-          <h2 id={titleId} style={{ font: T.title, color: T.ink, margin: 0 }}>
-            {title}
-          </h2>
-          {subtitle ? (
-            <div
-              style={{
-                font: T.hint,
-                color: T.dim,
-                marginTop: 4,
-              }}
-            >
-              {subtitle}
-            </div>
-          ) : null}
-        </div>
-        <div
-          style={{
-            padding: footer ? "16px 22px 18px" : "16px 22px 22px",
-            overflowX: "hidden",
-            overflowY: "auto",
-            flex: "1 1 auto",
-            minWidth: 0,
-            minHeight: 0,
-          }}
-        >
-          {children}
-        </div>
-        {footer ? (
-          <div
-            style={{
-              // Footer is `flex: 0 0 auto` so the action row never gets
-              // pushed below the visible modal area when the body has to
-              // scroll. Combined with removing the body's own max-height
-              // / inner scroll wrapper this kills the "tiny scrollband
-              // hiding the close button" trap that otherwise emerges
-              // when the modal box hits its 90 vh ceiling.
-              padding: "12px 22px 18px",
-              borderTop: `1px solid ${T.rule}`,
-              background: T.cream,
-              flex: "0 0 auto",
-            }}
-          >
-            {footer}
-          </div>
-        ) : null}
       </div>
     </div>
   );

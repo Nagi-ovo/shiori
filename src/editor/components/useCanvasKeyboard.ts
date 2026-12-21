@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { nanoid } from "nanoid";
 import {
   useAppStore,
@@ -7,7 +6,7 @@ import {
   type PdfEditorStoreApi,
 } from "../store/store";
 import { rotatedSize } from "../../pdf/geometry/coords";
-import { toast } from "../toast";
+import { dismissUndoNotice, useAnnotationEdits } from "../undoableEdits";
 import { finishCreationDrag } from "./overlays/overlayCreation";
 import {
   RECT_KEYBOARD_HEIGHT_PT,
@@ -39,11 +38,8 @@ export function useCanvasKeyboard({
   setPanning: (on: boolean) => void;
   panRef: { current: unknown };
 }): void {
-  const { t } = useTranslation();
-  const removeSelected = useEditorStore((s) => s.removeSelected);
-  const duplicateSelected = useEditorStore((s) => s.duplicateSelected);
-  const copySelected = useEditorStore((s) => s.copySelected);
-  const pasteClipboard = useEditorStore((s) => s.pasteClipboard);
+  const annotations = useAnnotationEdits();
+  useLayoutEffect(() => () => dismissUndoNotice(editorStore), [editorStore]);
   const nudgeSelected = useEditorStore((s) => s.nudgeSelected);
   const nudgeSelectedNoHistory = useEditorStore((s) => s.nudgeSelectedNoHistory);
   const beginHistoryStep = useEditorStore((s) => s.beginHistoryStep);
@@ -145,20 +141,11 @@ export function useCanvasKeyboard({
     });
     if (creation.kind !== "overlay") return false;
 
-    state.addOverlay(creation.overlay);
-    // Selected on arrival, so the existing arrow-key nudge takes over as the
-    // positioning step: arm, Enter, then arrows. Text-bearing types open for
-    // editing the same way a tap does.
-    state.selectOnly(creation.overlay.id);
-    if (creation.edit) state.setEditingOverlayId(creation.overlay.id);
-    toast.showAction(t("toast.placedAnnotation"), {
-      label: t("toast.undo"),
-      onClick: () => undo(),
-    });
+    annotations.place(creation);
     return true;
     // Everything else is read through editorStore.getState() at call time, so
     // this stays stable across the store updates it causes.
-  }, [editorStore, t, undo]);
+  }, [annotations, editorStore]);
 
   useEffect(() => {
     // Applies a command; false when the document's state made it a no-op,
@@ -176,39 +163,13 @@ export function useCanvasKeyboard({
         case "redo":
           redo();
           return true;
-        case "copy": {
-          const count = state.selectedIds.length;
-          if (count === 0) return false;
-          copySelected();
-          toast.show(t("toast.copiedAnnotations", { count }));
+        case "copy":
+          return annotations.copy();
+        case "paste":
+          return annotations.paste();
+        case "duplicate":
+          annotations.duplicate();
           return true;
-        }
-        case "paste": {
-          const { activePageId: pageId, model } = state;
-          const { overlayClipboard } = useAppStore.getState();
-          if (overlayClipboard.length === 0 || !pageId) return false;
-          pasteClipboard(pageId);
-          const pageNumber = model.pages.findIndex((p) => p.id === pageId) + 1;
-          toast.showAction(
-            t("toast.pastedAnnotations", {
-              count: overlayClipboard.length,
-              page: pageNumber,
-            }),
-            { label: t("toast.undo"), onClick: () => undo() },
-          );
-          return true;
-        }
-        case "duplicate": {
-          const count = state.selectedIds.length;
-          duplicateSelected();
-          if (count > 0) {
-            toast.showAction(
-              t("toast.duplicatedAnnotations", { count }),
-              { label: t("toast.undo"), onClick: () => undo() },
-            );
-          }
-          return true;
-        }
         case "selectAllOnPage":
           if (isPdfTextSelectionContext()) return false;
           selectAllOnPage(state.activePageId);
@@ -261,21 +222,10 @@ export function useCanvasKeyboard({
           nudgeSelectedNoHistory(command.dx, command.dy);
           return true;
         }
-        case "delete": {
-          const { selectedIds, model } = state;
-          const count = model.overlays.filter(
-            (o) => selectedIds.includes(o.id) && !o.locked,
-          ).length;
-          removeSelected();
-          if (count > 0) {
-            toast.showAction(
-              t("toast.removedAnnotations", { count }),
-              { label: t("toast.undo"), onClick: () => undo() },
-            );
-          }
+        case "delete":
+          annotations.removeSelected();
           // Delete never claimed the key.
           return false;
-        }
         case "placeArmedTool":
           // Putting an annotation down was the one step of the whole flow
           // with no keyboard path: arming, moving and deleting all had keys,
@@ -365,14 +315,11 @@ export function useCanvasKeyboard({
     editorStore,
     undo,
     redo,
-    copySelected,
-    pasteClipboard,
+    annotations,
     nudgeSelected,
     nudgeSelectedNoHistory,
     beginHistoryStep,
-    duplicateSelected,
     selectAllOnPage,
-    removeSelected,
     setTool,
     setAnnotDefaults,
     setShowShortcuts,
@@ -382,7 +329,6 @@ export function useCanvasKeyboard({
     setShowGoToPage,
     setScale,
     setFitMode,
-    t,
     placeArmedToolAtPageCentre,
     setSpacePan,
     setPanning,

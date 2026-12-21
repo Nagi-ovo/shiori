@@ -122,11 +122,11 @@ body {
   transform-origin: center;
 }
 
-/* Page menus share one quiet native-feeling interaction language. Pointer
-   hover is deliberately transient; data-active only drives roving tabindex,
-   while keyboard users get the explicit focus-visible ring below. */
+/* data-active drives roving tabindex. Hover and keyboard focus are independent.
+   Only insertion gets a busy cursor. */
 .shioriPageMenuItem {
   appearance: none;
+  cursor: pointer;
   background: transparent;
   transition-property: background-color, color, opacity;
   transition-duration: 120ms;
@@ -143,8 +143,12 @@ body {
 }
 
 .shioriPageMenuItem:disabled {
-  cursor: progress;
+  cursor: not-allowed;
   opacity: 0.58;
+}
+
+.shioriPageMenuItem[aria-busy="true"] {
+  cursor: progress;
 }
 
 .shioriPageMenuItemIcon {
