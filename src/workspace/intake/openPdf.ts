@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { sourceForPayload } from "../../documents/types";
-import { explicitInitialPdfPageIndex } from "../../editor/openViewState";
+import { initialPdfPageIndex } from "../../editor/openViewState";
 import {
   filterExistingCollapsedCalloutIds,
   filterExistingCollapsedNoteIds,
@@ -89,10 +89,6 @@ async function runPdfOpen(
       : undefined;
     const initialPdfView =
       explicitPdfView ?? defaultPdfView(settings.compactLayout);
-    const initialPageIndexOverride = explicitInitialPdfPageIndex(
-      explicitPdfView,
-      input.replaceRecentEntry,
-    );
     const existing = options.skipDuplicateCheck
       ? null
       : await findExistingTab(ports, "pdf", tabSource, hash);
@@ -239,6 +235,12 @@ async function runPdfOpen(
       return abandon();
     }
     const targetStore = ports.editors.ensure(nextTabId);
+    const resumePageIndex = initialPdfPageIndex({
+      view: explicitPdfView,
+      source: tabSource,
+      previous: input.replaceRecentEntry,
+      readPage: ports.recents.lastPage,
+    });
     finalizePdfOpen({
       store: targetStore,
       file: fileLike,
@@ -255,14 +257,7 @@ async function runPdfOpen(
       encrypted: encryptedSource,
       draftVersion,
       model: importedModel,
-      resumePageIndex:
-        initialPageIndexOverride ??
-        ports.recents.lastPage(
-          input.path ??
-            input.webFileHandleId ??
-            sourcePayload.cacheId ??
-            fileLike.name,
-        ),
+      resumePageIndex: recovery ? undefined : resumePageIndex,
       view: initialPdfView,
       completedLiveOperationIds,
       // Draft-owned collapsed ids match nothing until the draft is applied.
@@ -298,7 +293,12 @@ async function runPdfOpen(
         recoveryDraft.draftHistory,
         recoveryDraft.completedLiveOperationIds,
       );
-      const overlays = targetStore.getState().model.overlays;
+      // Saved positions refer to the draft's visible order. Inserted pages
+      // can be at the end of the file, and blanks have no source page.
+      const restored = targetStore.getState();
+      const { pages, overlays } = restored.model;
+      const page = pages[resumePageIndex ?? 0] ?? pages[0];
+      if (page && page.id !== restored.activePageId) restored.setActivePage(page.id);
       targetStore
         .getState()
         .setCollapsedNoteIds(

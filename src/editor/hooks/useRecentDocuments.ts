@@ -13,23 +13,18 @@ import {
   type RecentEntry,
 } from "../recentDocs";
 
-function canOffer(entry: RecentEntry, webHandles: boolean): boolean {
-  if (entry.path) return canReopenRecent(entry, CAPABILITIES.nativePaths);
-  if (entry.webFileHandleId) return webHandles;
-  return canReopenRecent(entry, false, CAPABILITIES.workspaceSourceCache);
-}
-
 // Home remounts on each visit. Keep access failures local to this visit and
 // identify copies by their reopen source, even when their names are identical.
 export function useRecentDocuments(
   reopen: (entry: RecentEntry) => Promise<boolean>,
 ) {
-  const webHandles = !IS_TAURI && canUseWebFileHandles();
-  const [items, setItems] = useState(() =>
-    getRecent()
-      .filter((entry) => canOffer(entry, webHandles))
-      .map((entry) => ({ key: recentEntryKey(entry), entry, needsAccess: false })),
-  );
+  const webHandles = CAPABILITIES.webFileHandles && canUseWebFileHandles();
+  const [items, setItems] = useState(() => {
+    const access = { ...CAPABILITIES, webFileHandles: webHandles };
+    return getRecent()
+      .filter((entry) => canReopenRecent({ entry, access }))
+      .map((entry) => ({ key: recentEntryKey(entry), entry, needsAccess: false }));
+  });
 
   function dismiss(key: string) {
     setItems((current) => current.filter((item) => item.key !== key));

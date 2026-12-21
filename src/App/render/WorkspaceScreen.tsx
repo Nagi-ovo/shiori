@@ -295,7 +295,6 @@ export function WorkspaceScreen({
           setPendingPassword={props.setPendingPassword}
           storageFocusKey={props.storageFocusKey}
           setStorageFocusKey={props.setStorageFocusKey}
-          tab={tab}
           doc={opened.doc}
           readerModeSafeTop={readerModeSafeTop}
         />

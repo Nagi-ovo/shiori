@@ -16,7 +16,7 @@
   "src/app.css": 25844,
   "src/brand/InkDripStage.tsx": 20754,
   "src/brand/fluid/simulation.ts": 32386,
-  "src/editor/components/Canvas.tsx": 47022,
+  "src/editor/components/Canvas.tsx": 44455,
   "src/editor/components/ContextualToolbar.tsx": 45051,
   "src/editor/components/DocumentTree.tsx": 21180,
   "src/editor/components/DocumentViewer.render.test.tsx": 20416,
@@ -52,5 +52,5 @@
   "src/pdf/merge/insertPdf.test.ts": 25496,
   "src/storage/drafts.test.ts": 29978,
   "src/storage/workspace.test.ts": 27080,
-  "src/workspace/merge/pageMerge.encrypted.test.tsx": 23002
+  "src/workspace/merge/pageMerge.encrypted.test.tsx": 22997
 }

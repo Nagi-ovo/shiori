@@ -75,9 +75,6 @@ export function updateTab(
 ): void {
   workspaceStore().getState().updateTab(tabId, updater);
 }
-export function currentWorkspaceTabs(): WorkspaceRuntimeTab[] {
-  return workspaceStore().getState().tabs;
-}
 
 function runtimeTabFromMeta(meta: WorkspaceTabMeta): WorkspaceRuntimeTab {
   return { ...meta, status: "unloaded" };

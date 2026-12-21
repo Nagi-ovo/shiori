@@ -5,7 +5,13 @@
 // store a small IndexedDB handle separately and keep only its ID here.
 // Entries with neither path nor webFileHandleId nor cacheId cannot be reopened.
 
-import { detectDocumentKind, type DocumentKind } from "../documents/types";
+import {
+  detectDocumentKind,
+  isTextDocumentKind,
+  sourceForPayload,
+  type DocumentKind,
+  type DocumentSource,
+} from "../documents/types";
 
 const KEY = "shiori:recent:v1";
 const MAX = 8;
@@ -24,6 +30,10 @@ export type RecentEntry = {
   path?: string;
   webFileHandleId?: string;
   cacheId?: string;
+  // A closed working copy still needs the same Save decision as an open
+  // tab. Its hash describes the edit. Only sourceHash describes the original.
+  textDirty?: boolean;
+  sourceHash?: string;
   // JPEG data-URL of page 1 rendered at ~120 CSS px wide (2×). Captured
   // async after the PDF opens (see `attachRecentThumb`) so a fresh
   // entry lands in the list immediately and the thumbnail backfills.
@@ -47,14 +57,34 @@ export function recentEntryKey(
   return entry.path ?? entry.webFileHandleId ?? entry.cacheId ?? entry.name;
 }
 
-export function canReopenRecent(
-  entry: Pick<RecentEntry, "path" | "webFileHandleId" | "cacheId">,
-  supportsNativePaths: boolean,
-  supportsCachedSources: boolean = false,
-): boolean {
-  if (supportsNativePaths && entry.path) return true;
-  if (!supportsNativePaths && entry.webFileHandleId) return true;
-  return supportsCachedSources && Boolean(entry.cacheId);
+type RecentLocation = Pick<RecentEntry, "kind" | "path" | "webFileHandleId" | "cacheId">;
+
+// The file used for identity and write-back can be older than its local edits.
+// A PDF (including a legacy untyped entry) still opens from its original source.
+export function recentByteSource(entry: RecentLocation): DocumentSource {
+  if (entry.kind && entry.kind !== "pdf" && entry.cacheId) {
+    return { type: "cache", id: entry.cacheId };
+  }
+  return sourceForPayload(entry);
+}
+
+export function canReopenRecent({
+  entry,
+  access,
+}: {
+  entry: RecentLocation;
+  access: {
+    nativePaths: boolean;
+    webFileHandles: boolean;
+    workspaceSourceCache: boolean;
+  };
+}): boolean {
+  switch (recentByteSource(entry).type) {
+    case "cache": return access.workspaceSourceCache;
+    case "path": return access.nativePaths;
+    case "webFileHandle": return access.webFileHandles;
+    case "ephemeral": return false;
+  }
 }
 
 export function recentMatchesFile(
@@ -132,6 +162,15 @@ function cover(value: unknown): string | undefined {
     : undefined;
 }
 
+function textSaveState(row: Record<string, unknown>) {
+  if (typeof row.textDirty !== "boolean") return {};
+  const hash = row.sourceHash;
+  return {
+    textDirty: row.textDirty,
+    sourceHash: typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash) ? hash : undefined,
+  };
+}
+
 function readIndex(): StoredRow[] | undefined {
   const stored = readRows();
   // A new visit can start a fresh list after a parse failure. Never write
@@ -159,6 +198,7 @@ function readIndex(): StoredRow[] | undefined {
         path: identifier(row.path),
         webFileHandleId: identifier(row.webFileHandleId),
         hash: identifier(row.hash),
+        ...(cacheId && kind && isTextDocumentKind(kind) ? textSaveState(row) : {}),
         lastViewedPageIndex: nonNegativeInteger(row.lastViewedPageIndex),
         thumb: cover(row.thumb),
         textPreview: typeof row.textPreview === "string" ? row.textPreview : undefined,

@@ -80,10 +80,16 @@ export type PageMergePorts = {
    * supersedes. False means it could not, and the merge must not commit.
    */
   recordMergedRecent: (
-    entry: { name: string; pages: number; size: number; hash: string; cacheId: string },
+    entry: {
+      name: string;
+      pages: number;
+      size: number;
+      hash: string;
+      cacheId: string;
+      lastViewedPageIndex: number;
+    },
     previousCacheId: string | undefined,
   ) => boolean;
-  lastPage: (key: string) => number | undefined;
   settings: () => { animateOverlays: boolean };
   notify: (notice: PageMergeNotice) => void;
 };
@@ -308,6 +314,7 @@ export function createPageMerges(ports: PageMergePorts) {
             size: mergedBytes.byteLength,
             hash,
             cacheId,
+            lastViewedPageIndex: insertionIndex,
           },
           previousSource?.type === "cache" ? previousSource.id : undefined,
         );
@@ -353,7 +360,6 @@ export function createPageMerges(ports: PageMergePorts) {
             encrypted: Boolean(security || targetOpened.encrypted),
             model: { ...mergedModel, historyBaseline, preserveHistory: true },
             modelAsEdit: true,
-            resumePageIndex: ports.lastPage(fileLike.name),
             animateImportedCallouts: ports.settings().animateOverlays,
           });
           store.getState().setSession({
@@ -362,14 +368,7 @@ export function createPageMerges(ports: PageMergePorts) {
             lastExport: preservedLastExport,
           });
           const insertedPage = insertedPages[0];
-          if (insertedPage) {
-            const insertedIndex = mergedPages.findIndex(
-              (page) => page.id === insertedPage.id,
-            );
-            if (insertedIndex >= 0) {
-              editor.getState().goToPage(insertedPage.id, insertedIndex);
-            }
-          }
+          if (insertedPage) editor.getState().goToPage(insertedPage.id, insertionIndex);
           loadedDoc = null;
           if (targetTabId) {
             store.getState().updateTab(targetTabId, (tab) => ({

@@ -26,7 +26,12 @@ const engine: PdfEngine = {
   thumbnail: async () => undefined,
   renderRegion: () => ({ cancel: () => {}, done: Promise.resolve() }),
   label: "fake",
-  pageText: async () => ({ content: { items: [], styles: {}, lang: null }, glyphs: null, fontNames: new Map() }),
+  pageText: async () => ({
+    content: { items: [], styles: {}, lang: null },
+    glyphs: null,
+    fontNames: new Map(),
+    faceFamilies: new Map(),
+  }),
   outline: async () => [],
   pageLinks: async () => [],
   security: () => null,
@@ -83,7 +88,6 @@ function setup(overrides: Partial<PageMergePorts> = {}) {
       },
     },
     recordMergedRecent: () => true,
-    lastPage: () => undefined,
     settings: () => ({ animateOverlays: false }),
     notify: (notice) => notices.push(notice),
     ...overrides,
@@ -96,6 +100,25 @@ function setup(overrides: Partial<PageMergePorts> = {}) {
 const announce = { keepBaseFileName: true, announcePdfInsertion: true };
 
 describe("page merge", () => {
+  test("a recent opens at the first page just inserted, including a later append", async () => {
+    const entries: unknown[] = [];
+    const { store, merges } = setup({
+      recordMergedRecent: (entry) => {
+        entries.push(entry);
+        return true;
+      },
+    });
+
+    const insert = merges.begin({ placement: { kind: "after", pageId: "p1" }, ...announce });
+    expect(await insert(new Uint8Array([3, 4]), "scan.pdf")).toBe(true);
+    expect(entries[0]).toMatchObject({ pages: 4, lastViewedPageIndex: 1 });
+    expect(store.getState().tabs[0]?.pdfView?.pageIndex).toBe(1);
+
+    expect(await merges.begin()(new Uint8Array([5, 6]), "append.pdf")).toBe(true);
+    expect(entries[1]).toMatchObject({ pages: 6, lastViewedPageIndex: 4 });
+    expect(store.getState().tabs[0]?.pdfView?.pageIndex).toBe(4);
+  });
+
   test("inserted pages land after the chosen page, and Undo takes them out", async () => {
     const { store, editor, merges, pageIds, notices } = setup();
 

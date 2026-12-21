@@ -24,14 +24,12 @@ import {
   restoreDraft,
   type DraftDecisionPorts,
 } from "../../workspace/draftDecisions";
-import type { WorkspaceRuntimeTab } from "../../workspace/types";
 import { AppDialogs } from "./AppDialogs";
 import type { AppScreenProps } from "./AppScreen";
 import { FILE_INPUT_A11Y, FILE_INPUT_STYLE, openPickedFiles } from "./fileInput";
 import { MobilePdfChromeToggle } from "./MobilePdfChromeToggle";
 import { PasswordPrompt } from "./PasswordPrompt";
 import { PdfDraftStatusBar } from "./PdfDraftController";
-import { PdfViewStatePersister, RecentPdfPagePersister } from "./persisters";
 import { DocumentPicker } from "./WindowOverlays";
 
 type Props = Pick<
@@ -53,15 +51,13 @@ type Props = Pick<
   | "storageFocusKey"
   | "setStorageFocusKey"
 > & {
-  tab: WorkspaceRuntimeTab | null;
   doc: PdfDocument;
   /** The top safe-area inset the reader-mode exit button clears. */
   readerModeSafeTop: string;
 };
 
 /**
- * Below an open PDF's document row: the view-state persisters, the
- * reader-mode exit, the draft status bar, the dialogs, toasts and the hidden
+ * The reader-mode exit, draft status bar, dialogs, toasts and hidden
  * pickers. Only mounted with an open PDF, so `doc` is always present.
  */
 export function PdfOverlays({
@@ -81,7 +77,6 @@ export function PdfOverlays({
   setPendingPassword,
   storageFocusKey,
   setStorageFocusKey,
-  tab,
   doc,
   readerModeSafeTop,
 }: Props) {
@@ -155,14 +150,6 @@ export function PdfOverlays({
 
   return (
     <>
-      <PdfViewStatePersister
-        activeHash={activeHash}
-        activeTabId={activeTabId}
-        activeTabKind={tab?.kind}
-      />
-      <RecentPdfPagePersister
-        activeSource={tab?.kind === "pdf" ? tab.source : null}
-      />
       {isMobile && readerMode ? (
         <MobilePdfChromeToggle
           collapsed

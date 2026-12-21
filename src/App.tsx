@@ -20,7 +20,6 @@ import type {
   DocumentOpenOptions,
   PendingPassword,
 } from "./workspace/intake/types";
-import { workspaceCacheIdsForTab } from "./workspace/tabSources";
 import { isExpired } from "./runtime/expiry";
 import { appVersion } from "./runtime/version";
 import drafts from "./storage/drafts";
@@ -55,8 +54,6 @@ import { CAPABILITIES } from "./platform";
 import { subscribeToReducedLiveOverlayMotion } from "./live/overlayReveal";
 import { toast } from "./editor/toast";
 import {
-  currentWorkspaceTabs,
-  metaFromRuntimeTab,
   useWorkspace,
   workspaceStore,
 } from "./workspace/appWorkspace";
@@ -105,7 +102,7 @@ function AppContent({
   // `scale` / `fitMode` are deliberately NOT subscribed here: App uses them
   // only to persist the view state, and a render-level subscription meant
   // every zoom tick re-rendered this entire tree (rail included) — the
-  // zoom-flicker bug. PdfViewStatePersister subscribes to them instead.
+  // zoom-flicker bug. Workspace persistence watches the editor directly.
   const rail = useRailLayout(isMobile);
   const showExport = useAppStore((s) => s.showExport);
   const showSettings = useAppStore((s) => s.showSettings);
@@ -163,9 +160,6 @@ function AppContent({
   // backing the update modal / Settings feedback.
   const update = useAutoUpdate();
   const { pendingUpdate, runUpdateCheck } = update;
-  const folderPaths = useWorkspace((state) => state.folderPaths);
-  const tabs = useWorkspace((state) => state.tabs);
-  const activeTabId = useWorkspace((state) => state.activeTabId);
   const mountFolderPath = useCallback(
     (picked: string) => workspaceStore().getState().mountFolder(picked),
     [],
@@ -296,12 +290,8 @@ function AppContent({
     );
   }, [t]);
   useWorkspacePersistence({
-    tabs,
-    activeTabId,
-    getTabs: currentWorkspaceTabs,
-    toMeta: metaFromRuntimeTab,
-    cacheIdsForTab: workspaceCacheIdsForTab,
-    folderPaths,
+    workspace: workspaceStore(),
+    editor: editorStore,
     onSaveError: reportWorkspacePersistenceFailure,
   });
 

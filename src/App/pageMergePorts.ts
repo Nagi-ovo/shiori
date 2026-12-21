@@ -1,4 +1,4 @@
-import { getRecentLastPage, recordMergedPdfRecent } from "../editor/recentDocs";
+import { recordMergedPdfRecent } from "../editor/recentDocs";
 import type { PdfEditorStoreApi } from "../editor/store/store";
 import { getTabEditorStore } from "../editor/store/tabStoreRegistry";
 import { appPdfEngine } from "../pdf/engine/appEngine";
@@ -36,7 +36,6 @@ export function createAppPageMerges(activeEditor: () => PdfEditorStoreApi) {
         removeWorkspaceSourceIfUnreferenced(cacheId),
     },
     recordMergedRecent: recordMergedPdfRecent,
-    lastPage: getRecentLastPage,
     settings: () => ({
       animateOverlays: animateOverlays(),
     }),
