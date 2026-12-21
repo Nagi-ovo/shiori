@@ -281,6 +281,32 @@ describe("Recent documents", () => {
     );
   });
 
+  test("a full index sacrifices optional previews before refusing a local edit", () => {
+    class LimitedStorage extends MemoryStorage {
+      limit = 600;
+      override setItem(key: string, value: string): void {
+        if (value.length > this.limit) throw new DOMException("Full", "QuotaExceededError");
+        super.setItem(key, value);
+      }
+    }
+    const storage = new LimitedStorage();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+    expect(recordRecent({
+      name: "source.pdf", pages: 2, size: 42, cacheId: "source",
+      thumb: "data:image/jpeg;base64," + "YWFh".repeat(80),
+    })).toBe(true);
+    expect(recordRecent({
+      name: "edit.md", kind: "markdown", size: 402, pages: 0, cacheId: "only-copy",
+      textDirty: true, textPreview: "a".repeat(400),
+    })).toBe(true);
+    expect(getRecent().map(recentEntryKey)).toEqual(["only-copy", "source"]);
+    storage.limit = 100;
+    expect(recordMergedPdfRecent({
+      name: "new.pdf", pages: 3, size: 150, cacheId: "new",
+    })).toBe(false);
+    expect(getRecent().map(recentEntryKey)).toEqual(["only-copy", "source"]);
+  });
+
   test("recordRecent without a path falls back to name as the key", () => {
     recordRecent({ name: "drag-drop.pdf", pages: 50, size: 100 });
     updateRecentLastPage("drag-drop.pdf", 11);

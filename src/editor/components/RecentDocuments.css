@@ -1,0 +1,91 @@
+.shioriRecentReview {
+  color: var(--opx-ink2);
+  font: 400 0.9375rem / 1.5 var(--opx-font-sans);
+  overflow-wrap: anywhere;
+}
+
+.shioriRecentReview bdi {
+  display: block;
+  color: var(--opx-ink);
+  font-weight: 600;
+}
+
+.shioriRecentReview bdi + bdi,
+.shioriRecentReview small {
+  display: block;
+  margin-block-start: 4px;
+  color: var(--opx-dim);
+  font: var(--opx-type-hint);
+}
+
+.shioriRecentReview p {
+  margin: 8px 0 0;
+  text-wrap: pretty;
+}
+
+.shioriRecentActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 24px;
+}
+
+.shioriRecentActions button {
+  scroll-margin-block: 8px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--opx-ink);
+  background: var(--opx-surface);
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  min-block-size: 38px;
+  padding: 8px 12px;
+  font: var(--opx-type-control);
+  cursor: pointer;
+}
+
+.shioriRecentActions button:hover {
+  background: var(--opx-tint);
+}
+
+.shioriRecentActions .discard {
+  margin-inline-start: auto;
+  color: var(--opx-dangerText);
+  background: transparent;
+  border-color: transparent;
+}
+
+.shioriRecentActions .discard:hover {
+  background: var(--opx-tint);
+}
+
+.shioriRecentActions .open {
+  color: var(--opx-paper);
+  background: var(--opx-ink);
+  border-color: transparent;
+}
+
+.shioriRecentActions .open:hover {
+  background: var(--opx-ink2);
+}
+
+@media (max-width: 520px), (pointer: coarse) {
+  .shioriRecentActions button {
+    min-block-size: 44px;
+  }
+}
+
+@media (max-width: 520px) {
+  .shioriRecentActions {
+    margin-block-start: 16px;
+  }
+
+  .shioriRecentActions button {
+    flex: 1 1 auto;
+  }
+
+  .shioriRecentActions .discard {
+    flex-basis: 100%;
+  }
+}

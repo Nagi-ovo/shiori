@@ -1,3 +1,4 @@
+import { publishTextRecent } from "./tabSources";
 import type { WorkspaceRuntimeTab } from "./types";
 import type { WorkspaceStore } from "./workspaceStore";
 
@@ -92,7 +93,7 @@ export async function goHome(ports: GoHomePorts): Promise<void> {
     // from there. PDFs record on open with their real page count.
     let recorded = true;
     for (const tab of store.getState().tabs) {
-      if (!ports.recordTextRecent(tab)) recorded = false;
+      if (!publishTextRecent({ store, tab, record: ports.recordTextRecent })) recorded = false;
     }
     if (!recorded) {
       ports.reportTextSaveFailed();

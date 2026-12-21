@@ -10,6 +10,7 @@ import {
 } from "../editor/store/tabStoreRegistry";
 import { toast } from "../editor/toast";
 import { createSerialQueue } from "../shared/serialQueue";
+import { workspaceCacheIdsForTab } from "../storage/workspaceSourceReservations";
 import {
   setActiveHash,
   setActiveWorkspaceTabId,
@@ -30,7 +31,6 @@ import {
   goHome,
   type CloseTabOptions,
 } from "../workspace/tabLifecycle";
-import { workspaceCacheIdsForTab } from "../workspace/tabSources";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
 import { draftConflictChoice } from "./draftConflictChoice";
 import { planTabActivation } from "./tabActivation";
@@ -81,8 +81,7 @@ function moveTab(
 /** What App owns that changes over time: set by `connect`, read per call. */
 type Live = {
   isMobile: boolean;
-  pendingPassword: PendingPassword | null;
-  setPendingPassword: (pending: PendingPassword | null) => void;
+  cancelPassword: () => void;
   setTransitioning: (transitioning: boolean) => void;
   flushActiveDraft: () => Promise<void>;
   /** useDraftSync.discardRefusedEdits for the document on screen. */
@@ -106,8 +105,7 @@ export function createAppTabs(deps: {
   const { intake, pdfRuntime, textSources, activeEditor, showEditor } = deps;
   const live: Live = {
     isMobile: false,
-    pendingPassword: null,
-    setPendingPassword: () => {},
+    cancelPassword: () => {},
     setTransitioning: () => {},
     flushActiveDraft: async () => {},
     discardRefusedEdits: () => false,
@@ -163,11 +161,6 @@ export function createAppTabs(deps: {
     }
   }
 
-  const clearPasswordPrompt = () => {
-    makePasswordPromptRetryable(live.pendingPassword);
-    live.setPendingPassword(null);
-  };
-
   const close = (tabId: string, options?: CloseTabOptions): Promise<void> =>
     enqueueTabClose(() =>
       closeTab(
@@ -207,7 +200,7 @@ export function createAppTabs(deps: {
           },
           reportClosedUnexported: (closing) =>
             toast.show(t("export.closedUnexported"), closing.title),
-          clearPasswordPrompt: () => live.setPendingPassword(null),
+          clearPasswordPrompt: live.cancelPassword,
           applyActivation,
         },
         options,
@@ -221,7 +214,7 @@ export function createAppTabs(deps: {
         flushTextSources: textSources.flush,
         persistActivePdf: pdfRuntime.persistLeaving,
         beforeActivate: () => {
-          clearPasswordPrompt();
+          live.cancelPassword();
           useAppStore.getState().setError(null);
         },
         applyActivation,
@@ -256,7 +249,7 @@ export function createAppTabs(deps: {
         },
         recordTextRecent,
         reportTextSaveFailed: () => toast.error(t("documents.textSaveFailed")),
-        clearPasswordPrompt,
+        clearPasswordPrompt: live.cancelPassword,
         applyActivation,
       }),
 

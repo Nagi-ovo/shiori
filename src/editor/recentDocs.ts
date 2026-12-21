@@ -12,9 +12,10 @@ import {
   type DocumentKind,
   type DocumentSource,
 } from "../documents/types";
+import { isQuotaExceededError } from "../storage/errors";
 
 const KEY = "shiori:recent:v1";
-const MAX = 8;
+const HISTORY_LIMIT = 8;
 
 export type RecentEntry = {
   name: string;
@@ -30,6 +31,9 @@ export type RecentEntry = {
   path?: string;
   webFileHandleId?: string;
   cacheId?: string;
+  // Inserting pages produces a new PDF that the reader cannot reselect
+  // from disk. An ordinary upload also has a cacheId but can be replaced.
+  localPdf?: "merged";
   // A closed working copy still needs the same Save decision as an open
   // tab. Its hash describes the edit. Only sourceHash describes the original.
   textDirty?: boolean;
@@ -177,8 +181,12 @@ function readIndex(): StoredRow[] | undefined {
   // over a potentially intact list when the browser just denied the read.
   if (stored.kind === "unavailable") return undefined;
   if (stored.kind === "damaged") return [];
+  return parseIndex(stored.rows);
+}
+
+function parseIndex(input: Record<string, unknown>[]): StoredRow[] {
   const rows: StoredRow[] = [];
-  for (const row of stored.rows) {
+  for (const row of input) {
     const cacheId = identifier(row.cacheId);
     const name = identifier(row.name);
     const kind = name ? documentKind({ kind: row.kind, name }) : null;
@@ -192,6 +200,10 @@ function readIndex(): StoredRow[] | undefined {
         name,
         kind,
         cacheId,
+        localPdf:
+          cacheId && (kind === "pdf" || kind === undefined) && row.localPdf === "merged"
+            ? "merged"
+            : undefined,
         pages: nonNegativeInteger(row.pages) ?? 0,
         size: nonNegativeInteger(row.size) ?? 0,
         savedAt: nonNegativeInteger(row.savedAt) ?? 0,
@@ -209,12 +221,43 @@ function readIndex(): StoredRow[] | undefined {
   return rows;
 }
 
+// History can rotate. Its references to local work also keep the
+// underlying bytes alive during workspace cleanup. An older text copy
+// attached to a file may predate the unsaved flag, just as on reopen.
+export function hasLocalWork(entry: RecentEntry): boolean {
+  if (!entry.cacheId) return false;
+  if (entry.kind && isTextDocumentKind(entry.kind)) {
+    return entry.textDirty ?? Boolean(entry.path || entry.webFileHandleId);
+  }
+  return entry.localPdf === "merged";
+}
+
 function writeIndex(rows: StoredRow[]): boolean {
+  let ordinary = 0;
+  const kept = rows.filter((row) => {
+    if (row.kind === "document" && hasLocalWork(row.data)) return true;
+    ordinary++;
+    return ordinary <= HISTORY_LIMIT;
+  });
+  const write = (previewCount: number) => {
+    const entries = kept.map(({ data }, index) => index < previewCount
+      ? data
+      : { ...data, thumb: undefined, textPreview: undefined, htmlPreview: undefined });
+    localStorage.setItem(KEY, JSON.stringify(entries));
+  };
   try {
-    localStorage.setItem(KEY, JSON.stringify(rows.slice(0, MAX).map((row) => row.data)));
+    write(HISTORY_LIMIT);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (!isQuotaExceededError(error)) return false;
+    // Retry without previews. A failure leaves the old index intact and
+    // tells the workspace to keep the edited tab open.
+    try {
+      write(0);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -225,15 +268,15 @@ export function getRecent(): RecentEntry[] {
 }
 
 /**
- * All cached sources, including entries Home cannot show. When membership
+ * All stored sources, including entries Home cannot show. When membership
  * is unknown, cleanup must wait for a later read before deleting anything.
  */
-export function recentCacheIds(): ReadonlySet<string> | undefined {
+export function recentSourceIds(field: "cacheId" | "webFileHandleId"): ReadonlySet<string> | undefined {
   const stored = readRows();
   if (stored.kind !== "ready") return undefined;
   const ids = new Set<string>();
   for (const row of stored.rows) {
-    const id = identifier(row.cacheId);
+    const id = identifier(row[field]);
     if (id) ids.add(id);
   }
   return ids;
@@ -241,10 +284,17 @@ export function recentCacheIds(): ReadonlySet<string> | undefined {
 
 type NewEntry = Omit<RecentEntry, "savedAt">;
 
-function remember({ entry, replaces }: { entry: NewEntry; replaces?: RecentEntry }): boolean {
+type RecentChange =
+  | { kind: "visit"; entry: NewEntry }
+  | { kind: "relocate"; entry: NewEntry; previous: RecentEntry }
+  | { kind: "revision"; entry: NewEntry; previousCacheId: string };
+
+function remember(change: RecentChange): boolean {
   const rows = readIndex();
   if (!rows) return false;
+  const { entry } = change;
   const key = recentEntryKey(entry);
+  let replaces = change.kind === "relocate" ? change.previous : undefined;
   const oldKey = replaces && recentEntryKey(replaces);
   let previous: RecentEntry | undefined;
   const rest: StoredRow[] = [];
@@ -254,12 +304,25 @@ function remember({ entry, replaces }: { entry: NewEntry; replaces?: RecentEntry
       continue;
     }
     const current = recentEntryKey(row.data);
-    if (current === key) previous ??= row.data;
-    else if (current !== oldKey) rest.push(row);
+    if (current === key) {
+      previous ??= row.data;
+    } else if (
+      change.kind === "revision" && current === change.previousCacheId &&
+      !row.data.path && !row.data.webFileHandleId && row.data.cacheId === current &&
+      (row.data.kind ?? "pdf") === (entry.kind ?? "pdf")
+    ) {
+      // A second window can still edit the older source. If it has already
+      // left the index, that edit adds its own copy alongside the first.
+      replaces = row.data;
+    } else if (current !== oldKey) rest.push(row);
   }
   const data: RecentEntry = {
     ...entry,
     savedAt: Date.now(),
+    localPdf: entry.localPdf ?? (
+      previous && previous.cacheId === entry.cacheId && previous.hash === entry.hash
+        ? previous.localPdf : undefined
+    ),
     // Reopening renders a fresh cover. Replacing a stale source can keep it.
     thumb: entry.thumb ?? (replaces && (previous?.thumb ?? replaces.thumb)),
     lastViewedPageIndex:
@@ -269,11 +332,16 @@ function remember({ entry, replaces }: { entry: NewEntry; replaces?: RecentEntry
 }
 
 export function recordRecent(entry: NewEntry): boolean {
-  return remember({ entry });
+  return remember({ kind: "visit", entry });
 }
 
-export function replaceRecent(previous: RecentEntry, nextEntry: NewEntry): boolean {
-  return remember({ entry: nextEntry, replaces: previous });
+export function replaceRecent(
+  previous: RecentEntry | Extract<DocumentSource, { type: "cache" }>,
+  entry: NewEntry,
+): boolean {
+  return "type" in previous
+    ? remember({ kind: "revision", entry, previousCacheId: previous.id })
+    : remember({ kind: "relocate", entry, previous });
 }
 
 /**
@@ -281,16 +349,16 @@ export function replaceRecent(previous: RecentEntry, nextEntry: NewEntry): boole
  *
  * The first merge keeps the original path/file-handle recent and adds a cached
  * working document beside it. Later merges replace that derived entry instead
- * of filling the eight-item MRU (and storage) with obsolete whole-PDF copies.
+ * of keeping obsolete whole-PDF copies.
  */
 export function recordMergedPdfRecent(
   entry: NewEntry & { cacheId: string },
   previousCacheId?: string,
 ): boolean {
-  const previous = previousCacheId
-    ? getRecent().find((candidate) => candidate.cacheId === previousCacheId)
-    : undefined;
-  return previous ? replaceRecent(previous, entry) : recordRecent(entry);
+  const merged = { ...entry, localPdf: "merged" } satisfies NewEntry;
+  return previousCacheId
+    ? replaceRecent({ type: "cache", id: previousCacheId }, merged)
+    : recordRecent(merged);
 }
 
 // Delayed page and cover updates must never resurrect a removed file.
@@ -299,14 +367,14 @@ function changeRecent({
   update,
 }: {
   key: string;
-  update: (entry: RecentEntry) => RecentEntry | null;
+  update: (entry: RecentEntry) => RecentEntry;
 }): void {
   let changed = false;
-  const rows = (readIndex() ?? []).flatMap<StoredRow>((row) => {
-    if (row.kind !== "document" || recentEntryKey(row.data) !== key) return [row];
+  const rows = (readIndex() ?? []).map<StoredRow>((row) => {
+    if (row.kind !== "document" || recentEntryKey(row.data) !== key) return row;
     const data = update(row.data);
     if (data !== row.data) changed = true;
-    return data ? [{ kind: "document", data }] : [];
+    return { kind: "document", data };
   });
   if (changed) writeIndex(rows);
 }
@@ -335,6 +403,46 @@ export function attachRecentThumb(key: string, thumb: string): void {
   changeRecent({ key, update: (entry) => ({ ...entry, thumb }) });
 }
 
-export function forgetRecent(entry: RecentEntry): void {
-  changeRecent({ key: recentEntryKey(entry), update: () => null });
+// A Home row can outlive its source. Reopening the same bytes in another
+// window can refresh the visit time, page and preview without changing
+// what the reader agreed to open or remove.
+function sameRevision({ entry, current }: { entry: RecentEntry; current: RecentEntry }): boolean {
+  return entry.name === current.name && entry.kind === current.kind &&
+    entry.size === current.size && entry.path === current.path &&
+    entry.webFileHandleId === current.webFileHandleId && entry.cacheId === current.cacheId &&
+    entry.localPdf === current.localPdf && entry.textDirty === current.textDirty &&
+    entry.sourceHash === current.sourceHash && entry.hash === current.hash &&
+    (entry.hash !== undefined || entry.savedAt === current.savedAt);
+}
+
+type Located =
+  | { kind: "current"; rows: StoredRow[]; index: number }
+  | { kind: "changed" }
+  | { kind: "unavailable" };
+
+function locate(entry: RecentEntry): Located {
+  const stored = readRows();
+  if (stored.kind !== "ready") return { kind: "unavailable" };
+  const rows = parseIndex(stored.rows);
+  const key = recentEntryKey(entry);
+  const index = rows.findIndex((row) =>
+    row.kind === "document" && recentEntryKey(row.data) === key,
+  );
+  const row = rows[index];
+  if (row?.kind !== "document" || !sameRevision({ entry, current: row.data })) {
+    return { kind: "changed" };
+  }
+  return { kind: "current", rows, index };
+}
+
+export function recentStatus(entry: RecentEntry): Located["kind"] {
+  return locate(entry).kind;
+}
+
+export function forgetRecent(entry: RecentEntry): "removed" | "changed" | "unavailable" {
+  const located = locate(entry);
+  if (located.kind !== "current") return located.kind;
+  const { rows, index } = located;
+  rows.splice(index, 1);
+  return writeIndex(rows) ? "removed" : "unavailable";
 }

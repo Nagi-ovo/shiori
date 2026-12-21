@@ -2,13 +2,14 @@ import Dexie, { type Table } from "dexie";
 import {
   detectDocumentKind,
   DOCUMENT_PICKER_ACCEPT,
-  type DocumentKind,
 } from "../documents/types";
 import {
   assertDocumentWithinFileLimit,
   assertSafeDocxPackage,
   DocumentOpenPolicyError,
 } from "../documents/openPolicy";
+import { recentSourceIds } from "../editor/recentDocs";
+import { reserveWebFileHandles, workspaceWebFileHandleIds } from "./workspaceSourceReservations";
 import { assertPdfWithinFileLimit, MAX_PDF_BYTES } from "../pdf/openPolicy";
 
 const DB_NAME = "shiori-recent-file-handles";
@@ -51,7 +52,7 @@ type WebFilePicker = (options?: {
 
 type WebFilePickerType = {
   description?: string;
-  accept: Record<string, string[]>;
+  accept: typeof DOCUMENT_PICKER_ACCEPT;
 };
 
 type RecentFileHandleRecord = {
@@ -109,119 +110,42 @@ class RecentFileHandlesDb extends Dexie {
 
 const db = new RecentFileHandlesDb();
 
+function browserPicker(): WebFilePicker | undefined {
+  if (typeof window === "undefined") return undefined;
+  const host: WindowWithFileSystemPicker = window;
+  return host.showOpenFilePicker;
+}
+
 export function canUseWebFileHandles(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof (window as WindowWithFileSystemPicker).showOpenFilePicker ===
-      "function" &&
-    typeof indexedDB !== "undefined"
-  );
+  return typeof browserPicker() === "function" && typeof indexedDB !== "undefined";
 }
 
-export async function openPdfWithWebFileHandlePicker(
-  options: { persistHandle?: boolean } = {},
-): Promise<WebFileHandlePdfPayload | null> {
-  const picker = (window as WindowWithFileSystemPicker).showOpenFilePicker;
-  if (!picker) return null;
-  return openPdfWithWebFileHandlePickerUsing(picker, options);
-}
-
-async function openPdfWithWebFileHandlePickerUsing(
-  picker: WebFilePicker,
-  options: { persistHandle?: boolean } = {},
-): Promise<WebFileHandlePdfPayload | null> {
-  return openDocumentWithWebFileHandlePickerUsing(
-    picker,
-    [
-      {
-        description: "PDF",
-        accept: { "application/pdf": [".pdf"] },
-      },
-    ],
-    {
-      ...options,
-      requiredKind: "pdf",
-      // A PDF-only command must not offer “All files”. Chromium otherwise
-      // lets a user pick an arbitrary document even though the picker has a
-      // PDF MIME filter.
-      excludeAcceptAllOption: true,
-    },
-  );
-}
-
-type WebFileHandlePickOptions = {
-  persistHandle?: boolean;
-  requiredKind?: DocumentKind;
-  excludeAcceptAllOption?: boolean;
-};
-
-const DOCUMENT_PICKER_TYPES: WebFilePickerType[] = [
-  {
-    description: "Documents",
-    accept: DOCUMENT_PICKER_ACCEPT as Record<string, string[]>,
-  },
-];
-
-export async function openDocumentWithWebFileHandlePicker(
-  types: WebFilePickerType[] = DOCUMENT_PICKER_TYPES,
-  options: WebFileHandlePickOptions = {},
-): Promise<WebFileHandleDocumentPayload | null> {
-  const picker = (window as WindowWithFileSystemPicker).showOpenFilePicker;
-  if (!picker) return null;
-  return openDocumentWithWebFileHandlePickerUsing(picker, types, options);
-}
-
-async function openDocumentWithWebFileHandlePickerUsing(
-  picker: WebFilePicker,
-  types: WebFilePickerType[],
-  options: WebFileHandlePickOptions,
-): Promise<WebFileHandleDocumentPayload | null> {
-  const handles = await pickWebFileHandles(picker, types, options, false);
-  const handle = handles[0];
-  if (!handle) return null;
-  return readAndRememberPickedHandle(handle, options);
-}
-
-/**
- * The Open command on Chromium: a multi-select, like the hidden file input,
- * the desktop dialog and the mobile picker. Each file is read and remembered
- * on its own; one that cannot be read is reported and the rest still open.
- */
-export async function openDocumentsWithWebFileHandlePicker(
-  onError: (error: unknown, name?: string) => void,
-): Promise<WebFileHandleDocumentPayload[]> {
-  const picker = (window as WindowWithFileSystemPicker).showOpenFilePicker;
-  if (!picker) return [];
-  return openDocumentsWithWebFileHandlePickerUsing(picker, onError);
-}
-
-async function openDocumentsWithWebFileHandlePickerUsing(
-  picker: WebFilePicker,
-  onError: (error: unknown, name?: string) => void,
-): Promise<WebFileHandleDocumentPayload[]> {
-  const handles = await pickWebFileHandles(picker, DOCUMENT_PICKER_TYPES, {}, true);
-  const payloads: WebFileHandleDocumentPayload[] = [];
-  for (const handle of handles) {
-    try {
-      payloads.push(await readAndRememberPickedHandle(handle, {}));
-    } catch (err) {
-      onError(err, handle.name);
+export type WebFileSelection =
+  | {
+      kind: "documents";
+      open: (files: WebFileHandleDocumentPayload[]) => Promise<void>;
+      onError: (error: unknown, name?: string) => void;
     }
-  }
-  return payloads;
-}
+  | {
+      kind: "document" | "pdf";
+      open: (file: WebFileHandleDocumentPayload) => Promise<void>;
+    };
 
-async function pickWebFileHandles(
-  picker: WebFilePicker,
-  types: WebFilePickerType[],
-  options: WebFileHandlePickOptions,
-  multiple: boolean,
-): Promise<WebFileHandle[]> {
+async function selectHandles({
+  picker,
+  kind,
+}: {
+  picker: WebFilePicker;
+  kind: WebFileSelection["kind"];
+}): Promise<WebFileHandle[]> {
   try {
     return await picker({
-      multiple,
-      excludeAcceptAllOption: options.excludeAcceptAllOption ?? false,
-      types,
+      multiple: kind === "documents",
+      // A PDF command must not offer an "All files" override.
+      excludeAcceptAllOption: kind === "pdf",
+      types: kind === "pdf"
+        ? [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }]
+        : [{ description: "Documents", accept: DOCUMENT_PICKER_ACCEPT }],
     });
   } catch (err) {
     if (isPickerAbort(err)) return [];
@@ -229,29 +153,70 @@ async function pickWebFileHandles(
   }
 }
 
-async function readAndRememberPickedHandle(
-  handle: WebFileHandle,
-  options: WebFileHandlePickOptions,
-): Promise<WebFileHandleDocumentPayload> {
-  // Validate and read before persisting the capability. A cancelled, invalid,
-  // or unreadable one-off source must never consume one of the recent-handle
-  // slots or leave a durable browser permission behind.
-  const payload = await readPickedWebFileHandle(
-    handle,
-    undefined,
-    options.requiredKind,
-  );
-  // One-off sources such as “Insert pages from PDF” should not leave a
-  // durable browser capability in IndexedDB. Normal document opening keeps
-  // the default so recents can reopen the same file without another picker.
-  const webFileHandleId =
-    options.persistHandle === false
-      ? undefined
-      : await rememberWebFileHandle(handle).catch((err) => {
-          console.warn("web file handle persistence failed", err);
-          return undefined;
-        });
-  return { ...payload, webFileHandleId };
+/** An insertion needs only the bytes. Never save or refresh its grant. */
+export async function pickPdfForInsertion(): Promise<WebFileHandlePdfPayload | null> {
+  const picker = browserPicker();
+  return picker ? pickPdfForInsertionUsing(picker) : null;
+}
+
+async function pickPdfForInsertionUsing(picker: WebFilePicker) {
+  const [handle] = await selectHandles({ picker, kind: "pdf" });
+  return handle ? readPickedWebFileHandle({ handle, requiredKind: "pdf" }) : null;
+}
+
+/**
+ * The picker owns the entire handoff. A tab may be waiting on a password
+ * while another window makes room in the very same handle store.
+ */
+export async function pickWebFiles(request: WebFileSelection): Promise<void> {
+  const picker = browserPicker();
+  if (picker) await pickWebFilesUsing({ request, picker });
+}
+
+async function pickWebFilesUsing({
+  request,
+  picker,
+}: {
+  request: WebFileSelection;
+  picker: WebFilePicker;
+}): Promise<void> {
+  const handles = await selectHandles({ picker, kind: request.kind });
+  const first = handles[0];
+  if (!first) return;
+
+  const selection = reserveWebFileHandles();
+  const read = async (handle: WebFileHandle) => {
+    const payload = await readPickedWebFileHandle({
+      handle,
+      requiredKind: request.kind === "pdf" ? "pdf" : undefined,
+    });
+    // Acquisition reports unsupported files by name. They need no grant.
+    if (!detectDocumentKind(payload.name)) return payload;
+    const webFileHandleId = await rememberWebFileHandle({ handle, hold: selection.hold })
+      .catch((error) => {
+        console.warn("web file handle persistence failed", error);
+        return undefined;
+      });
+    return { ...payload, webFileHandleId };
+  };
+  try {
+    if (request.kind !== "documents") {
+      await request.open(await read(first));
+      return;
+    }
+    const files: WebFileHandleDocumentPayload[] = [];
+    for (const handle of handles) {
+      try {
+        files.push(await read(handle));
+      } catch (error) {
+        request.onError(error, handle.name);
+      }
+    }
+    if (files.length) await request.open(files);
+  } finally {
+    selection.release();
+    await pruneWebFileHandles();
+  }
 }
 
 export async function readPdfFromWebFileHandle(
@@ -366,26 +331,19 @@ export async function forgetWebFileHandle(
   }
 }
 
-async function rememberWebFileHandle(handle: WebFileHandle): Promise<string> {
-  const now = Date.now();
+async function rememberWebFileHandle({
+  handle,
+  hold,
+}: {
+  handle: WebFileHandle;
+  hold: (id: string) => void;
+}): Promise<string> {
   const existing = await findExistingHandle(handle);
-  if (existing) {
-    await db.handles.update(existing.id, {
-      name: handle.name,
-      handle,
-      savedAt: now,
-    });
-    return existing.id;
-  }
-
-  const id = makeHandleId();
-  await db.handles.put({
-    id,
-    name: handle.name,
-    handle,
-    savedAt: now,
-  });
-  await pruneOldHandles();
+  const id = existing?.id ?? makeHandleId();
+  hold(id);
+  // Another window may have reclaimed an unused row during isSameEntry.
+  // A put restores that exact identity in either case.
+  await db.handles.put({ id, name: handle.name, handle, savedAt: Date.now() });
   return id;
 }
 
@@ -404,13 +362,27 @@ async function findExistingHandle(
   return null;
 }
 
-async function pruneOldHandles(): Promise<void> {
-  const stale = await db.handles
-    .orderBy("savedAt")
-    .reverse()
-    .offset(MAX_HANDLES)
-    .primaryKeys();
-  if (stale.length > 0) await db.handles.bulkDelete(stale);
+/**
+ * Keep at most 24 grants whenever there are enough unused ones to retire.
+ * Tabs, selections and recent documents still need their original files.
+ * Serialize the age check and deletion with writes from every window.
+ */
+export async function pruneWebFileHandles(): Promise<void> {
+  try {
+    await db.transaction("rw", db.handles, async () => {
+      const oldestFirst = await db.handles.orderBy("savedAt").primaryKeys();
+      const excess = oldestFirst.length - MAX_HANDLES;
+      if (excess <= 0) return;
+      const recent = recentSourceIds("webFileHandleId");
+      if (!recent) return;
+      const live = workspaceWebFileHandleIds();
+      const unused = oldestFirst.filter((id) => !live.has(id) && !recent.has(id));
+      if (unused.length) await db.handles.bulkDelete(unused.slice(0, excess));
+    });
+  } catch (error) {
+    // The selection already opened. Retry on the next workspace change.
+    console.warn("web file handle cleanup failed", error);
+  }
 }
 
 async function touchWebFileHandle(id: string): Promise<void> {
@@ -434,7 +406,7 @@ async function readWebFileHandle(
     );
   }
   try {
-    return await readPickedWebFileHandle(handle, webFileHandleId);
+    return await readPickedWebFileHandle({ handle, webFileHandleId });
   } catch (err) {
     if (err instanceof DocumentOpenPolicyError) throw err;
     throw new WebFileHandleOpenError(
@@ -446,19 +418,23 @@ async function readWebFileHandle(
 }
 
 export const __recentFileHandlesTest = {
-  openPdfWithWebFileHandlePickerUsing,
-  openDocumentsWithWebFileHandlePickerUsing,
+  pickPdfForInsertionUsing,
+  pickWebFilesUsing,
   readWebFileHandle,
   writeTextToHandle,
   touchWebFileHandle,
   db,
 };
 
-async function readPickedWebFileHandle(
-  handle: WebFileHandle,
-  webFileHandleId: string | undefined,
-  requiredKind?: DocumentKind,
-): Promise<WebFileHandlePdfPayload> {
+async function readPickedWebFileHandle({
+  handle,
+  webFileHandleId,
+  requiredKind,
+}: {
+  handle: WebFileHandle;
+  webFileHandleId?: string;
+  requiredKind?: "pdf";
+}): Promise<WebFileHandlePdfPayload> {
   const file = await handle.getFile();
   const kind = detectDocumentKind(file.name);
   if (requiredKind === "pdf" && kind !== "pdf") {

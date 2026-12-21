@@ -1,4 +1,5 @@
 import { createWindowProtection } from "./draftProtection";
+import type { WorkspaceTabMeta } from "./workspace";
 
 /**
  * Workspace cache rows written for a document that is still opening.
@@ -21,7 +22,80 @@ const reserved = new Set<string>();
 export const WORKSPACE_SOURCE_KEY_PREFIX = "shiori:open-sources:v1:";
 
 const crossWindow = createWindowProtection(WORKSPACE_SOURCE_KEY_PREFIX);
-let tabSources: () => Iterable<string> = () => [];
+type TabSource = Pick<WorkspaceTabMeta, "source" | "workingCopyCacheId">;
+let tabSources: () => readonly TabSource[] = () => [];
+
+// Keep publishing the original opaque cache IDs for older app windows. A
+// generated cache ID never contains ':'. Handles share the same heartbeat
+// but are not cache rows and must never be passed to the orphan sweep.
+const HANDLE_PREFIX = "web:";
+const selections = new Set<Set<string>>();
+
+export function workspaceCacheIdsForTab(tab: TabSource): string[] {
+  const ids = new Set<string>();
+  if (tab.source.type === "cache") ids.add(tab.source.id);
+  if (tab.workingCopyCacheId) ids.add(tab.workingCopyCacheId);
+  return Array.from(ids);
+}
+
+function heldIds(tab: TabSource): string[] {
+  const ids = workspaceCacheIdsForTab(tab);
+  if (tab.source.type === "webFileHandle") ids.push(HANDLE_PREFIX + tab.source.id);
+  return ids;
+}
+
+export function workspaceSourceMembership(tabs: readonly TabSource[]): string {
+  return tabs.flatMap(heldIds).sort().join("\0");
+}
+
+function openSources(): Set<string> {
+  const ids = new Set(tabSources().flatMap(heldIds));
+  for (const selection of selections) {
+    for (const id of selection) ids.add(id);
+  }
+  return ids;
+}
+
+/** Publish before a handle is stored. Overlapping selections may share a file. */
+export function reserveWebFileHandles() {
+  const selection = new Set<string>();
+  selections.add(selection);
+  return {
+    hold(id: string) {
+      selection.add(HANDLE_PREFIX + id);
+      crossWindow.republishOpenDrafts();
+    },
+    release() {
+      selections.delete(selection);
+      // Read the current workspace directly, even before React's next render.
+      if (selection.size) crossWindow.republishOpenDrafts();
+    },
+  };
+}
+
+/** Snapshot for a single eviction pass, including files still opening. */
+export function workspaceWebFileHandleIds(): ReadonlySet<string> {
+  const handles = new Set<string>();
+  for (const id of [...openSources(), ...crossWindow.otherWindowIds()]) {
+    if (id.startsWith(HANDLE_PREFIX)) handles.add(id.slice(HANDLE_PREFIX.length));
+  }
+  return handles;
+}
+
+/** Removing a shortcut must not revoke an open tab's access to Save. */
+export function workspaceSourceUse({
+  cacheId,
+  webFileHandleId,
+}: {
+  cacheId?: string;
+  webFileHandleId?: string;
+}): "here" | "elsewhere" | "unused" {
+  const handle = webFileHandleId && HANDLE_PREFIX + webFileHandleId;
+  const matches = (id: string) => id === cacheId || id === handle;
+  const local = openSources();
+  if ((cacheId && local.has(cacheId)) || (handle && local.has(handle))) return "here";
+  return crossWindow.otherWindowIds().some(matches) ? "elsewhere" : "unused";
+}
 
 export function reserveWorkspaceSource(id: string): void {
   reserved.add(id);
@@ -38,24 +112,24 @@ export function reservedWorkspaceSourceIds(): string[] {
 }
 
 /**
- * Publishes this window's reservations and the cache rows its tabs point at
- * to other windows, until the returned function runs.
+ * Share this window's reservations, open files and edited copies until
+ * the returned function runs.
  */
-export function protectWorkspaceSources(provider: () => Iterable<string>): () => void {
+export function protectWorkspaceSources(provider: () => readonly TabSource[]): () => void {
   tabSources = provider;
-  const stop = crossWindow.protectOpenDrafts(() => [...reserved, ...tabSources()]);
+  const stop = crossWindow.protectOpenDrafts(() => [...reserved, ...openSources()]);
   return () => {
     if (tabSources === provider) tabSources = () => [];
     stop();
   };
 }
 
-/** Republish now: call when this window's tabs' cache rows change. */
+/** Republish immediately when the set of open sources changes. */
 export function republishWorkspaceSources(): void {
   crossWindow.republishOpenDrafts();
 }
 
 /** Cache rows other live windows hold; their sweeps cannot see ours either. */
 export function workspaceSourcesOfOtherWindows(): string[] {
-  return crossWindow.otherWindowIds();
+  return crossWindow.otherWindowIds().filter((id) => !id.startsWith(HANDLE_PREFIX));
 }

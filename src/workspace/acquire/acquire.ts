@@ -17,6 +17,7 @@ import {
   isWebFileHandleOpenError,
   type WebFileHandleDocumentPayload,
   type WebFileHandleOpenErrorCode,
+  type WebFileSelection,
 } from "../../storage/recentFileHandles";
 import type { WorkspaceSourceBlob } from "../../storage/workspace";
 import type { TabSourceRead } from "../intake/readTabSource";
@@ -81,12 +82,7 @@ export type AcquirePorts = {
   };
   webHandles: {
     canUse: () => boolean;
-    pickDocument: () => Promise<PickedFile | null>;
-    /** The Open picker: a multi-select, each unreadable file reported. */
-    pickDocuments: (
-      onError: (error: unknown, name?: string) => void,
-    ) => Promise<PickedFile[]>;
-    pickPdf: () => Promise<PickedFile | null>;
+    pick: (request: WebFileSelection) => Promise<void>;
     readDocument: (id: string) => Promise<PickedFile>;
     readPdf: (id: string) => Promise<PickedFile>;
     forget: (id: string | undefined) => void;
@@ -164,13 +160,15 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
     }
   }
 
-  const pickedPayload = (picked: PickedFile, kind: DocumentKind): LoadedDocumentPayload => ({
-    kind,
-    name: picked.name,
-    size: picked.size,
-    bytes: picked.bytes,
-    webFileHandleId: picked.webFileHandleId,
-  });
+  async function openBatch(files: LoadedDocumentPayload[]): Promise<void> {
+    // Claiming foreground backgrounds slower opens. A cancel or a selection
+    // with no supported documents must leave the current intent in place.
+    if (!files.length) return;
+    const foregroundIntent = ports.store.getState().claimForegroundIntent();
+    for (const file of files) {
+      await ports.open.document(file, { foregroundIntent });
+    }
+  }
 
   /**
    * Opens the platform's picker: the native dialog on desktop (absolute
@@ -182,43 +180,26 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
       await openFile(file);
       return;
     }
-    if (nativePicker()) {
-      try {
-        const picked = await platform.pickDocuments((error, name) =>
-          ports.notify({ kind: "openFailed", error, name }),
-        );
-        // A claimed intent backgrounds every slower open still in flight, so
-        // a pick that opens nothing (a cancel) must not claim one.
-        if (picked.length === 0) return;
-        const foregroundIntent = ports.store.getState().claimForegroundIntent();
-        for (const payload of picked) {
-          await ports.open.document(payload, { foregroundIntent });
-        }
-      } catch (error) {
-        ports.notify({ kind: "openFailed", error });
-      }
-      return;
-    }
-    if (webHandlesUsable()) {
-      try {
-        const picked = await webHandles.pickDocuments((error, name) =>
-          ports.notify({ kind: "openFailed", error, name }),
-        );
-        const accepted = picked.flatMap((file) => {
-          const kind = acceptedKind(file.name);
-          return kind ? [pickedPayload(file, kind)] : [];
+    const onError = (error: unknown, name?: string) =>
+      ports.notify({ kind: "openFailed", error, name });
+    try {
+      if (nativePicker()) {
+        await openBatch(await platform.pickDocuments(onError));
+      } else if (webHandlesUsable()) {
+        await webHandles.pick({
+          kind: "documents",
+          onError,
+          open: (files) => openBatch(files.flatMap((file) => {
+            const kind = acceptedKind(file.name);
+            return kind ? [{ ...file, kind }] : [];
+          })),
         });
-        if (accepted.length === 0) return;
-        const foregroundIntent = ports.store.getState().claimForegroundIntent();
-        for (const loaded of accepted) {
-          await ports.open.document(loaded, { foregroundIntent });
-        }
-      } catch (error) {
-        ports.notify({ kind: "openFailed", error });
+      } else {
+        ports.clickFileInput();
       }
-      return;
+    } catch (error) {
+      onError(error);
     }
-    ports.clickFileInput();
   }
 
   /**
@@ -281,12 +262,15 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
     }
     if (webHandlesUsable()) {
       try {
-        const picked = await webHandles.pickDocument();
-        if (!picked) return;
-        const kind = acceptedKind(picked.name);
-        if (!kind) return;
-        await ports.open.document(pickedPayload(picked, kind), intoTab);
-        ports.settleSupersededLoad(tabId);
+        await webHandles.pick({
+          kind: "document",
+          open: async (picked) => {
+            const kind = acceptedKind(picked.name);
+            if (!kind) return;
+            await ports.open.document({ ...picked, kind }, intoTab);
+            ports.settleSupersededLoad(tabId);
+          },
+        });
       } catch (error) {
         ports.notify({ kind: "openFailed", error, name: tab.title });
       }
@@ -329,22 +313,16 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
       return;
     }
     try {
-      const picked = await webHandles.pickPdf();
-      if (!picked) return;
-      const hash = await ports.hash(picked.bytes);
-      await ports.open.pdf({
-        name: picked.name,
-        size: picked.size,
-        bytes: picked.bytes,
-        hash,
-        webFileHandleId: picked.webFileHandleId,
-        replaceRecentEntry: recentMatchesFile(entry, {
-          name: picked.name,
-          size: picked.size,
-          hash,
-        })
-          ? entry
-          : undefined,
+      await webHandles.pick({
+        kind: "pdf",
+        open: async (picked) => {
+          const hash = await ports.hash(picked.bytes);
+          const file = { ...picked, hash };
+          await ports.open.pdf({
+            ...file,
+            replaceRecentEntry: recentMatchesFile(entry, file) ? entry : undefined,
+          });
+        },
       });
     } catch (error) {
       ports.notify({ kind: "openFailed", error, name: entry.name });

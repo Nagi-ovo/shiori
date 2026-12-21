@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, ReactElement, RefObject, SetStateAction } from "react";
 import { ErrorScreen } from "../../editor/components/ErrorScreen";
 import {
   useAppStore,
@@ -7,7 +7,6 @@ import {
 } from "../../editor/store/store";
 import { useActiveWorkspaceTab } from "../../workspace/appWorkspace";
 import type { ColdLoadPorts } from "../../workspace/intake/coldLoad";
-import type { PendingPassword } from "../../workspace/intake/types";
 import type { AppAcquisition } from "../acquisitionPorts";
 import type { useAppearance } from "../hooks/useAppearance";
 import type { useAutoUpdate } from "../hooks/useAutoUpdate";
@@ -19,7 +18,6 @@ import type { AppMergePicker } from "../mergePickerPorts";
 import type { AppTabs } from "../tabLifecyclePorts";
 import type { AppTextSources } from "../textSourcePorts";
 import { openPickedFiles } from "./fileInput";
-import { PasswordPrompt } from "./PasswordPrompt";
 import {
   DocumentPicker,
   HomeScreen,
@@ -51,8 +49,7 @@ export type AppScreenProps = {
   openPlatformPath: (path: string) => Promise<void>;
   fileInputRef: RefObject<HTMLInputElement | null>;
   insertPdfInputRef: RefObject<HTMLInputElement | null>;
-  pendingPassword: PendingPassword | null;
-  setPendingPassword: (next: PendingPassword | null) => void;
+  passwordDialog: ReactElement | null;
   pdfInsertionBusy: boolean;
   storageFocusKey: number;
   setStorageFocusKey: Dispatch<SetStateAction<number>>;
@@ -64,9 +61,7 @@ export function AppScreen(props: AppScreenProps) {
     acquisition,
     changelog,
     fileInputRef,
-    intake,
-    pendingPassword,
-    setPendingPassword,
+    passwordDialog,
     storageFocusKey,
     update,
   } = props;
@@ -79,14 +74,6 @@ export function AppScreen(props: AppScreenProps) {
   const setError = useAppStore((s) => s.setError);
   const activeTab = useActiveWorkspaceTab();
   const onPickerChange = openPickedFiles(acquisition.openFiles);
-
-  const passwordDialog = (
-    <PasswordPrompt
-      pendingPassword={pendingPassword}
-      setPendingPassword={setPendingPassword}
-      intake={intake}
-    />
-  );
 
   const overlayProps: WindowOverlayProps = {
     showSettings,

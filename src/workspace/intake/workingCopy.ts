@@ -49,7 +49,17 @@ export async function resolveWorkingCopy({
   }
 
   const source = sourceForPayload(payload);
-  if (source.type === "cache" || source.type === "ephemeral") return { payload, hash };
+  if (source.type === "ephemeral") return { payload, hash };
+  if (source.type === "cache") {
+    // A dropped file and an edited copy both live in the cache. Only an
+    // exact match can carry an unsaved edit across close and reopen. It
+    // never supplies a file handle or an overwrite baseline.
+    const dirty = ports.recents.list().some((entry) =>
+      !entry.path && !entry.webFileHandleId && entry.cacheId === source.id &&
+      entry.kind === payload.kind && entry.hash === hash && entry.textDirty === true,
+    );
+    return dirty ? { payload, hash, textDirty: true } : { payload, hash };
+  }
   const recent = ports.recents.list().find((entry) =>
     entry.kind === payload.kind && entry.cacheId &&
     (source.type === "path" ? entry.path === source.path : entry.webFileHandleId === source.id) &&

@@ -3,6 +3,7 @@ import {
   canReopenRecent,
   getRecent,
   recordRecent,
+  replaceRecent,
   type RecentEntry,
 } from "../editor/recentDocs";
 import { CAPABILITIES } from "../platform";
@@ -15,8 +16,7 @@ function recentEntryForDocumentTab(
   if (tab.kind === "pdf") return null;
   const textKind = isTextDocumentKind(tab.kind) ? tab.kind : null;
   if (textKind && tab.text == null) return null;
-  const backedCopy = textKind && tab.workingCopyCacheId &&
-    (tab.source.type === "path" || tab.source.type === "webFileHandle");
+  const cacheId = textReopenCacheId(tab);
   return {
     name: tab.title,
     pages: 0,
@@ -26,8 +26,8 @@ function recentEntryForDocumentTab(
     path: tab.source.type === "path" ? tab.source.path : undefined,
     webFileHandleId:
       tab.source.type === "webFileHandle" ? tab.source.id : undefined,
-    cacheId: textReopenCacheId(tab),
-    ...(backedCopy ? { textDirty: tab.textDirty, sourceHash: tab.sourceHash } : {}),
+    cacheId,
+    ...(textKind && cacheId ? { textDirty: tab.textDirty, sourceHash: tab.sourceHash } : {}),
     ...(textKind && tab.text != null
       ? recentPreviewFields(tab.text, textKind)
       : {}),
@@ -43,8 +43,11 @@ export function recordTextRecent(tab: WorkspaceRuntimeTab): boolean {
   if (!recentEntry || !canReopenRecent({ entry: recentEntry, access: CAPABILITIES })) {
     return true;
   }
-  if (recordRecent(recentEntry)) return true;
-  const reopenCacheId = textReopenCacheId(tab);
+  const recorded = tab.source.type === "cache" && tab.workingCopyCacheId
+    ? replaceRecent(tab.source, recentEntry)
+    : recordRecent(recentEntry);
+  if (recorded) return true;
+  const reopenCacheId = recentEntry.cacheId;
   return (
     !reopenCacheId ||
     getRecent().some((entry) => entry.cacheId === reopenCacheId)

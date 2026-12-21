@@ -3,7 +3,7 @@ import i18n from "../i18n";
 import { CAPABILITIES, IS_TAURI, openPdfFromPlatform } from "../platform";
 import {
   canUseWebFileHandles,
-  openPdfWithWebFileHandlePicker,
+  pickPdfForInsertion,
 } from "../storage/recentFileHandles";
 import {
   createMergePicker,
@@ -33,10 +33,7 @@ export function createAppMergePicker(
       CAPABILITIES.nativePaths || CAPABILITIES.mobileDocumentPicker
         ? () => openPdfFromPlatform(i18n.t("thumbs.insertPdfPages"))
         : null,
-    pickWeb:
-      !IS_TAURI && canUseWebFileHandles()
-        ? () => openPdfWithWebFileHandlePicker({ persistHandle: false })
-        : null,
+    pickWeb: !IS_TAURI && canUseWebFileHandles() ? pickPdfForInsertion : null,
     clickInput: () => live.clickInput(),
     timers: {
       set: (run, ms) => window.setTimeout(run, ms),

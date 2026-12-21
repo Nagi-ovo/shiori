@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import { recentCacheIds } from "../../editor/recentDocs";
+import { recentSourceIds } from "../../editor/recentDocs";
 import type { PdfEditorStoreApi } from "../../editor/store/store";
+import { CAPABILITIES } from "../../platform";
 import { draftIdFor } from "../../storage/draftIdentity";
+import { canUseWebFileHandles, pruneWebFileHandles } from "../../storage/recentFileHandles";
 import {
   protectOpenDrafts,
   republishOpenDrafts,
@@ -17,11 +19,12 @@ import {
   releaseWorkspaceSource,
   republishWorkspaceSources,
   reservedWorkspaceSourceIds,
+  workspaceCacheIdsForTab,
+  workspaceSourceMembership,
   workspaceSourcesOfOtherWindows,
 } from "../../storage/workspaceSourceReservations";
 import { metaFromRuntimeTab } from "../../workspace/appWorkspace";
 import { trackReadingPosition } from "../../workspace/readingPosition";
-import { workspaceCacheIdsForTab } from "../../workspace/tabSources";
 import type { WorkspaceStore } from "../../workspace/workspaceStore";
 
 /** The draft a tab reads and writes: its bytes, from its source (fact 4). */
@@ -111,23 +114,22 @@ function useWorkspaceProtection(useWorkspace: WorkspaceStore): void {
   const openDraftKey = useWorkspace((state) =>
     state.tabs.flatMap(draftIdOf).sort().join("\0"),
   );
-  const protectedWorkspaceCacheKey = useWorkspace((state) =>
-    state.tabs.flatMap(workspaceCacheIdsForTab).sort().join("\0"),
-  );
+  const sourceMembership = useWorkspace((state) => workspaceSourceMembership(state.tabs));
   useLayoutEffect(
     () => protectOpenDrafts(() => useWorkspace.getState().tabs.flatMap(draftIdOf)),
     [useWorkspace],
   );
   useLayoutEffect(() => republishOpenDrafts(), [openDraftKey]);
   useLayoutEffect(
-    () => protectWorkspaceSources(() => useWorkspace.getState().tabs.flatMap(workspaceCacheIdsForTab)),
+    () => protectWorkspaceSources(() => useWorkspace.getState().tabs),
     [useWorkspace],
   );
-  useLayoutEffect(() => republishWorkspaceSources(), [protectedWorkspaceCacheKey]);
+  useLayoutEffect(() => republishWorkspaceSources(), [sourceMembership]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const recent = recentCacheIds();
+      if (CAPABILITIES.webFileHandles && canUseWebFileHandles()) void pruneWebFileHandles();
+      const recent = recentSourceIds("cacheId");
       if (!recent) return;
       const currentTabs = useWorkspace.getState().tabs;
       const protectedCacheIds = new Set([
@@ -149,5 +151,5 @@ function useWorkspaceProtection(useWorkspace: WorkspaceStore): void {
       });
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [protectedWorkspaceCacheKey, useWorkspace]);
+  }, [sourceMembership, useWorkspace]);
 }

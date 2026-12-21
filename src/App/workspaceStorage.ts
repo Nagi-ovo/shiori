@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import type { LoadedDocumentPayload } from "../documents/types";
-import { recentCacheIds } from "../editor/recentDocs";
+import { recentSourceIds } from "../editor/recentDocs";
 import { createSerialQueue } from "../shared/serialQueue";
 import { repairRuntimeSessions } from "../storage/runtimeSessions";
 import {
@@ -13,10 +13,10 @@ import {
   releaseWorkspaceSource,
   reserveWorkspaceSource,
   reservedWorkspaceSourceIds,
+  workspaceCacheIdsForTab,
   workspaceSourcesOfOtherWindows,
 } from "../storage/workspaceSourceReservations";
 import { metaFromRuntimeTab, workspaceStore } from "../workspace/appWorkspace";
-import { workspaceCacheIdsForTab } from "../workspace/tabSources";
 import type { WorkspaceRuntimeTab } from "../workspace/types";
 
 /** Saves the workspace record now; false means it did not persist. */
@@ -42,7 +42,7 @@ function isSourceInUse({
   if (tabs.some((tab) => workspaceCacheIdsForTab(tab).includes(cacheId))) return true;
   if (reservedWorkspaceSourceIds().includes(cacheId)) return true;
   if (workspaceSourcesOfOtherWindows().includes(cacheId)) return true;
-  const recent = recentCacheIds();
+  const recent = recentSourceIds("cacheId");
   return !recent || recent.has(cacheId);
 }
 

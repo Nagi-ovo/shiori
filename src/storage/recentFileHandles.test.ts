@@ -39,14 +39,20 @@ describe("recent web file handles", () => {
     // These fakes hold functions, so IndexedDB cannot clone them to remember.
     const warn = spyOn(console, "warn").mockImplementation(() => {});
 
-    const picked =
-      await __recentFileHandlesTest.openDocumentsWithWebFileHandlePickerUsing(
-        picker as never,
-        (_error, name) => failures.push(name ?? ""),
-      );
-    warn.mockRestore();
-
-    expect(picked.map((entry) => entry.name)).toEqual(["a.pdf", "b.md"]);
+    const names: string[] = [];
+    try {
+      await __recentFileHandlesTest.pickWebFilesUsing({
+        picker,
+        request: {
+          kind: "documents",
+          open: async (files) => { names.push(...files.map((file) => file.name)); },
+          onError: (_error, name) => failures.push(name ?? ""),
+        },
+      });
+    } finally {
+      warn.mockRestore();
+    }
+    expect(names).toEqual(["a.pdf", "b.md"]);
     expect(failures).toEqual(["gone.pdf"]);
   });
 
@@ -68,12 +74,8 @@ describe("recent web file handles", () => {
         },
       ];
     };
-    const picked = await __recentFileHandlesTest.openPdfWithWebFileHandlePickerUsing(
-      picker as never,
-      {
-        persistHandle: false,
-      },
-    );
+    const picked = await __recentFileHandlesTest.pickPdfForInsertionUsing(picker);
+    expect(picked?.name).toBe("source.pdf");
     expect(picked?.webFileHandleId).toBeUndefined();
     expect(await __recentFileHandlesTest.db.handles.count()).toBe(0);
     expect(excludeAcceptAllOption).toBe(true);
@@ -85,29 +87,16 @@ describe("recent web file handles", () => {
       isWebFileHandleOpenError,
     } = await import("./recentFileHandles");
     await __recentFileHandlesTest.db.handles.clear();
-    let bytesRead = false;
-    const picker = async () => [
-      {
-        name: "not-a-pdf.txt",
-        getFile: async () =>
-          ({
-            name: "not-a-pdf.txt",
-            size: 12,
-            arrayBuffer: async () => {
-              bytesRead = true;
-              return new ArrayBuffer(12);
-            },
-          }) as File,
-      },
-    ];
+    const file = new File(["not a PDF"], "not-a-pdf.txt");
+    const read = spyOn(file, "arrayBuffer");
+    const picker = async () => [{ name: file.name, getFile: async () => file }];
     const error = await __recentFileHandlesTest
-      .openPdfWithWebFileHandlePickerUsing(picker as never, {
-        persistHandle: false,
-      })
+      .pickPdfForInsertionUsing(picker)
       .catch((caught) => caught);
     expect(isWebFileHandleOpenError(error)).toBe(true);
     if (isWebFileHandleOpenError(error)) expect(error.code).toBe("notPdf");
-    expect(bytesRead).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
     expect(await __recentFileHandlesTest.db.handles.count()).toBe(0);
   });
 

@@ -85,10 +85,9 @@ describe("paletteForTheme", () => {
     }
   });
 
-  test("keeps secondary text readable on every chrome surface", () => {
-    // ink2 is the enabled-tool label, dim the status bar / hints / metadata.
-    // Both are normal-size text and must clear WCAG 4.5:1 on each surface
-    // the chrome actually paints them over, in all four presets.
+  test("keeps controls, warnings and secondary text readable on every chrome surface", () => {
+    // Tools, destructive actions and metadata use normal-size text.
+    // Check hover surfaces too, in all four presets.
     for (const palette of [
       LIGHT_PALETTE,
       DARK_PALETTE,
@@ -103,6 +102,7 @@ describe("paletteForTheme", () => {
       ]) {
         expect(contrastRatio(palette.ink2, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(palette.dim, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(palette.dangerText, surface)).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

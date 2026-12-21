@@ -62,11 +62,8 @@ function setup(
     },
     webHandles: {
       canUse: () => on === "web",
-      pickDocument: async () => null,
-      pickDocuments: async () => [],
-      pickPdf: async () => {
-        pickers.push("webPdf");
-        return null;
+      pick: async (request) => {
+        if (request.kind === "pdf") pickers.push("webPdf");
       },
       readDocument: async () => ({ name: "x.md", size: 1, bytes }),
       readPdf: async () => ({ name: "x.pdf", size: 1, bytes }),
@@ -158,10 +155,12 @@ describe("picking documents", () => {
   test("on the web, every file of a handle-picker multi-select opens, in order", async () => {
     const { acquire, opened } = setup("web", {
       webHandles: {
-        pickDocuments: async () => [
-          { name: "a.pdf", size: 1, bytes, webFileHandleId: "h-a" },
-          { name: "b.md", size: 1, bytes, webFileHandleId: "h-b" },
-        ],
+        pick: async (request) => {
+          if (request.kind === "documents") await request.open([
+            { name: "a.pdf", size: 1, bytes, webFileHandleId: "h-a" },
+            { name: "b.md", size: 1, bytes, webFileHandleId: "h-b" },
+          ]);
+        },
       },
       open: {
         document: async (loaded, options) => {
@@ -190,7 +189,11 @@ describe("picking documents", () => {
     async (on, _what, files) => {
       const { acquire, store, opened } = setup(on, {
         platform: { pickDocuments: async () => [] },
-        webHandles: { pickDocuments: async () => [...files] },
+        webHandles: {
+          pick: async (request) => {
+            if (request.kind === "documents" && files.length) await request.open([...files]);
+          },
+        },
       });
       const before = store.getState().navigation.foregroundIntent;
 
@@ -203,6 +206,29 @@ describe("picking documents", () => {
 });
 
 describe("a tab whose file could not be restored", () => {
+  test("a web reselect keeps the original tab's place and receives the new handle", async () => {
+    const { acquire, opened } = setup("web", {
+      webHandles: {
+        pick: async (request) => {
+          if (request.kind === "document") {
+            await request.open({ name: "paper.pdf", size: 1, bytes, webFileHandleId: "h-a" });
+          }
+        },
+      },
+      open: {
+        document: async (loaded, options) => {
+          opened.push({ name: `${loaded.name}|${loaded.webFileHandleId}`, options });
+        },
+        pdf: async () => {},
+      },
+    }, [failedTab()]);
+    await acquire.reselectTab("t");
+    expect(opened).toMatchObject([{
+      name: "paper.pdf|h-a",
+      options: { tabId: "t", skipDuplicateCheck: true, pdfView: { pageIndex: 4 } },
+    }]);
+  });
+
   // Desktop once reopened through the generic picker: the same file matched
   // this very tab as a duplicate, so nothing happened and the failure stayed.
   test("on desktop, reads the picked file into itself; extra picks become new tabs", async () => {

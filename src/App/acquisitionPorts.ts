@@ -13,9 +13,7 @@ import { sha256Hex } from "../storage/hash";
 import {
   canUseWebFileHandles,
   forgetWebFileHandle,
-  openDocumentWithWebFileHandlePicker,
-  openDocumentsWithWebFileHandlePicker,
-  openPdfWithWebFileHandlePicker,
+  pickWebFiles,
   readDocumentFromWebFileHandle,
   readPdfFromWebFileHandle,
 } from "../storage/recentFileHandles";
@@ -71,9 +69,7 @@ export function createAppAcquisition() {
     },
     webHandles: {
       canUse: canUseWebFileHandles,
-      pickDocument: () => openDocumentWithWebFileHandlePicker(),
-      pickDocuments: openDocumentsWithWebFileHandlePicker,
-      pickPdf: () => openPdfWithWebFileHandlePicker(),
+      pick: pickWebFiles,
       readDocument: readDocumentFromWebFileHandle,
       readPdf: readPdfFromWebFileHandle,
       forget: (id) => void forgetWebFileHandle(id),
