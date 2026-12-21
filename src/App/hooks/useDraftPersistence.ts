@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DraftSyncState } from "../../editor/hooks/useDraftSync";
@@ -44,25 +44,24 @@ export function useDraftPersistence({
   const { t } = useTranslation();
   const [quitAfterPersisting] = useState(createLeaveGuard);
   const [closeAfterPersisting] = useState(createLeaveGuard);
-  const lastDraftErrorRef = useRef<string | null>(null);
+  const [showWarning] = useState(toast.createDraftWarning);
 
   const flushDraftNow = draftState.flushNowOrThrow;
   const flushDraftBeforeSuspension = draftState.flushNow;
-  const { discardRefusedEdits, holdsRefusedEdits } = draftState;
+  const { failure, holdsRefusedEdits } = draftState;
 
   const persistThen = useCallback(
     (context: string, leave: () => Promise<void>): LeaveSteps => ({
       flushDraft: flushDraftNow,
       flushTextSources: () => flushPendingTextSources(),
       leave,
-      discardRefusedEdits,
-      offerConflictChoice: draftConflictChoice.offer,
+      handleBlockedLeave: draftConflictChoice.handleBlockedLeave,
       reportSaveFailed: (err) => {
         console.error(`Failed to persist documents before ${context}`, err);
         toast.error(t("documents.closeSaveFailed"));
       },
     }),
-    [discardRefusedEdits, flushDraftNow, flushPendingTextSources, t],
+    [flushDraftNow, flushPendingTextSources, t],
   );
 
   const completeNativeExitRequest = useCallback(
@@ -139,26 +138,23 @@ export function useDraftPersistence({
   }, [closeAfterPersisting, persistThen]);
 
   useEffect(() => {
-    if (draftState.status !== "error" || !draftState.error) {
-      lastDraftErrorRef.current = null;
+    // The dialog explains the same conflict. A second warning can cover its
+    // buttons on a phone. Only a fresh save failure should bring it back.
+    if (failure?.kind !== "conflict") {
+      showWarning(failure);
       return;
     }
-    const errorKey = `${draftState.errorKind ?? "transient"}:${draftState.error}`;
-    if (lastDraftErrorRef.current === errorKey) return;
-    lastDraftErrorRef.current = errorKey;
-    if (draftState.errorKind === "quota") {
-      toast.error(t("drafts.saveQuotaFailedToast"), t("drafts.saveQuotaFailedDetail"));
+    if (draftConflictChoice.current()) {
+      showWarning(null);
       return;
     }
-    if (draftState.errorKind === "conflict") {
-      toast.error(t("drafts.saveConflictToast"), t("drafts.saveConflictDetail"));
-      return;
-    }
-    toast.error(
-      t("drafts.saveTransientFailedToast"),
-      t("drafts.saveTransientFailedDetail"),
-    );
-  }, [draftState.error, draftState.errorKind, draftState.status, t]);
+    showWarning(failure);
+    return draftConflictChoice.subscribe(() => {
+      if (draftConflictChoice.current()) showWarning(null);
+    });
+  }, [failure, showWarning]);
+
+  useEffect(() => () => showWarning(null), [showWarning]);
 
   return { completeNativeExitRequest };
 }

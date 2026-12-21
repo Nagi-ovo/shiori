@@ -322,7 +322,7 @@ test("a discarded draft cannot return through a quota retry or evict a different
     }
     expect(await drafts.get(HASH)).toBeUndefined();
     expect((await drafts.get(olderId))?.model.overlays[0]?.id).toBe("saved");
-    expect(view.result.current.error).toBeNull();
+    expect(view.result.current.failure).toBeNull();
   } finally {
     db.draftModels.hook("updating").unsubscribe(full);
     if (storage) Object.defineProperty(navigator, "storage", storage);

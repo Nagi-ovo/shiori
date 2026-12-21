@@ -219,7 +219,6 @@ function AppContent({
     pdfRuntime.connect({
       activeEditor: getActiveEditorStore,
       flushDraft: flushActiveDraftOrThrow,
-      discardRefusedEdits: () => draftControllerRef.current?.discardRefusedEdits() ?? false,
       closeDiscardedTab: (tabId) => void tabFlows.close(tabId, { changesDiscarded: true }),
     });
   }, [flushActiveDraftOrThrow, getActiveEditorStore, pdfRuntime, tabFlows]);
@@ -230,7 +229,6 @@ function AppContent({
       cancelPassword,
       setTransitioning: setLiveContextTransitioning,
       flushActiveDraft: flushActiveDraftOrThrow,
-      discardRefusedEdits: () => draftControllerRef.current?.discardRefusedEdits() ?? false,
       activeNeedsExport: () =>
         exportControllerRef.current?.status.kind === "needsExport",
     });

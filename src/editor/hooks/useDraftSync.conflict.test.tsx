@@ -25,7 +25,7 @@ describe("useDraftSync across windows", () => {
       // A saves on top meanwhile; this window's next save would undo A's work.
       await w.saveInWindowA("a-2");
       expect(await w.editAndFlush("b-2")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["a-2"]);
       // Its crash log must not outrank A's draft on the next open either.
       expect(readOperationLog(id)).toBeNull();
@@ -49,7 +49,7 @@ describe("useDraftSync across windows", () => {
       // finished. Its editor becomes active after that save.
       w.openInThisWindow(null);
       expect(await w.editAndFlush("second")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["first"]);
     } finally {
       await w.dispose();
@@ -65,7 +65,7 @@ describe("useDraftSync across windows", () => {
       w.closeWindowA();
 
       expect(await w.editAndFlush("b-1")).not.toBeNull();
-      expect(w.view.result.current.errorKind).toBe("conflict");
+      expect(w.view.result.current.failure?.kind).toBe("conflict");
       expect(await w.overlays()).toEqual(["a-2"]);
     } finally {
       await w.dispose();
@@ -107,11 +107,13 @@ describe("useDraftSync across windows", () => {
       await w.saveInWindowA("a-2");
       w.edit("b-1");
       await act(() => Bun.sleep(400));
-      expect(await w.flush()).not.toBeNull();
+      const { DraftConflict } = await import("./draftRecovery");
+      const refusal = await w.flush();
+      if (!(refusal instanceof DraftConflict)) throw new Error("Expected a refused write");
 
       let discarded = false;
       act(() => {
-        discarded = w.view.result.current.discardRefusedEdits();
+        discarded = refusal.discard();
       });
       expect(discarded).toBe(true);
       expect(await w.flush()).toBeNull();
@@ -137,13 +139,13 @@ describe("useDraftSync across windows", () => {
       try {
         w.openInThisWindow(await w.saveInWindowA("a-1"));
         await w.saveInWindowA("a-2");
-        expect(await w.editAndFlush("b-1")).not.toBeNull();
+        const refusal = await w.refuseEdit("b-1");
         // With no competing draft left, a late save would silently succeed.
         await drafts.remove(w.id);
         await act(async () => {
           w.edit("b-2");
           const closing = flushing ? w.view.result.current.flushNowOrThrow() : undefined;
-          expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+          expect(refusal.discard()).toBe(true);
           await closing;
         });
         expect(await w.flush()).toBeNull();
@@ -173,7 +175,7 @@ describe("useDraftSync across windows", () => {
     try {
       w.openInThisWindow(await w.saveInWindowA("a-1"));
       await w.saveInWindowA("a-2");
-      expect(await w.editAndFlush("b-1")).not.toBeNull();
+      const refusal = await w.refuseEdit("b-1");
 
       // Window A undoes back to the original: its row is removed.
       await drafts.remove(w.id);
@@ -181,7 +183,7 @@ describe("useDraftSync across windows", () => {
       let leave: Promise<unknown> = Promise.resolve();
       await act(async () => {
         inFlight = w.view.result.current.flushNowOrThrow().catch((err: unknown) => err);
-        expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+        expect(refusal.discard()).toBe(true);
         leave = w.view.result.current.flushNowOrThrow().then(() => null, (err: unknown) => err);
         expect(await leave).toBeNull();
         // The leave has gone on: nothing of this copy may be in the store.
@@ -199,15 +201,39 @@ describe("useDraftSync across windows", () => {
   test("discarding never drops edits a save can still keep", async () => {
     const w = await twoWindowsOnOneHandle();
     try {
-      w.openInThisWindow(await w.saveInWindowA("a-1"));
+      w.openInThisWindow(null);
+      await w.saveInWindowA("a-1");
+      const refusal = await w.refuseEdit("b-0");
+      const { default: drafts } = await import("../../storage/drafts");
+      await drafts.remove(w.id);
+      expect(await w.flush()).toBeNull();
+
       w.edit("b-1");
       let discarded = true;
       act(() => {
-        discarded = w.view.result.current.discardRefusedEdits();
+        discarded = refusal.discard();
       });
       expect(discarded).toBe(false);
       expect(await w.flush()).toBeNull();
       expect(await w.overlays()).toEqual(["b-1"]);
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test("an old discard cannot abandon a later refusal on the same PDF", async () => {
+    const w = await twoWindowsOnOneHandle();
+    try {
+      w.openInThisWindow(null);
+      await w.saveInWindowA("first");
+      const old = await w.refuseEdit("old");
+      w.openInThisWindow(null);
+      const current = await w.refuseEdit("current");
+      act(() => { expect(old.discard()).toBe(false); });
+      expect(w.view.result.current.holdsRefusedEdits).toBe(true);
+      act(() => { expect(current.discard()).toBe(true); });
+      expect(await w.flush()).toBeNull();
+      expect(await w.overlays()).toEqual(["first"]);
     } finally {
       await w.dispose();
     }

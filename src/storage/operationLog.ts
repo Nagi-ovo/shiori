@@ -14,6 +14,8 @@ export type OperationLogEntry = {
   // a log whose row another window has saved over since. Absent in logs from
   // older builds.
   base?: DraftWriteVersion | null;
+  // Only the writer of this exact backup may retract it after a refusal.
+  writeId?: string;
 };
 
 // localStorage origin quota is ~5 MB and the op-log is only a fast second
@@ -33,6 +35,7 @@ export function writeOperationLog(
   model: DocumentModel,
   now: number = Date.now(),
   base?: DraftWriteVersion | null,
+  { writeId }: Pick<OperationLogEntry, "writeId"> = {},
 ): OperationLogWriteResult {
   const storage = getStorage();
   if (!storage) return "unavailable";
@@ -43,6 +46,7 @@ export function writeOperationLog(
       id,
       model,
       lastTouched: now,
+      writeId,
       ...(base !== undefined ? { base } : {}),
     };
     serialized = JSON.stringify(entry);
@@ -77,6 +81,7 @@ export function readOperationLog(id: string): OperationLogEntry | null {
     if (parsed.version !== 1 || parsed.id !== id || !parsed.model) return null;
     if (typeof parsed.lastTouched !== "number") return null;
     if (parsed.base !== undefined && !isDraftVersion(parsed.base)) return null;
+    if (typeof parsed.writeId !== "string") delete parsed.writeId;
     return parsed as OperationLogEntry;
   } catch {
     return null;

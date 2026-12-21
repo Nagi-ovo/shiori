@@ -17,8 +17,6 @@ import { translate as t } from "./translate";
 type Live = {
   activeEditor: () => PdfEditorStoreApi;
   flushDraft: () => Promise<void>;
-  /** useDraftSync.discardRefusedEdits for the document on screen. */
-  discardRefusedEdits: () => boolean;
   /** Closes a tab whose refused copy the reader discarded. */
   closeDiscardedTab: (tabId: string) => void;
 };
@@ -30,11 +28,11 @@ type Live = {
  * blocked is not replayed.
  */
 function reportFlushFailed(live: Live, tab: WorkspaceRuntimeTab, error: unknown): void {
-  const asked = draftConflictChoice.offer(error, {
-    discardRefusedEdits: () => live.discardRefusedEdits(),
+  const handled = draftConflictChoice.handleBlockedLeave({
+    error,
     leave: () => live.closeDiscardedTab(tab.id),
   });
-  if (asked) return;
+  if (handled) return;
   console.error("Failed to persist PDF before switching documents", error);
   toast.error(t("drafts.saveFailedToast"), tab.title);
 }
@@ -51,7 +49,6 @@ export function appPdfRuntime() {
     const live: Live = {
       activeEditor: () => emptyPdfEditorStore,
       flushDraft: async () => {},
-      discardRefusedEdits: () => false,
       closeDiscardedTab: () => {},
     };
     runtime = {

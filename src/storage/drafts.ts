@@ -1,3 +1,4 @@
+import { createDraftRevision } from "./draftVersions";
 import { sharedPageBytes, trimHistory } from "./draftHistory";
 import type Dexie from "dexie";
 import type { HistoryEntry } from "../editor/store/store";
@@ -86,11 +87,6 @@ function isVersion(
     row.lastTouched === expected.lastTouched &&
     (row.revision ?? null) === expected.revision
   );
-}
-
-function createDraftRevision(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return uuid ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function receiptRecordSize(id: string, operationIds: string[]): number {

@@ -1,7 +1,12 @@
 import "../../test/setupDom";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import i18n from "../../i18n";
+import { subscribe, toast } from "../../editor/toast";
+import { ToastHost } from "../../editor/components/ToastHost";
 import { twoWindowsOnOneHandle } from "../../test/twoWindowDraft";
+import { draftConflictChoice } from "../draftConflictChoice";
+import { DraftConflictDialog } from "../render/DraftConflictDialog";
 
 // Closing or reloading a web tab skips the in-app export-or-discard dialog, so
 // the browser's own "Leave site?" prompt has to guard a copy whose draft save
@@ -42,13 +47,14 @@ async function refusedTab() {
   const w = await webTabWithPersistence();
   w.openInThisWindow(await w.saveInWindowA("a-1"));
   await w.saveInWindowA("a-2");
-  expect(await w.editAndFlush("b-1")).not.toBeNull();
-  return w;
+  const refusal = await w.refuseEdit("b-1");
+  return { ...w, refusal };
 }
 
 describe("useDraftPersistence on the web", () => {
   beforeEach(() => {
     cleanup();
+    dismissNotices();
     textSources.pending = false;
   });
   afterEach(() => {
@@ -76,7 +82,7 @@ describe("useDraftPersistence on the web", () => {
     const w = await refusedTab();
     try {
       act(() => {
-        expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+        expect(w.refusal.discard()).toBe(true);
       });
       expect(leaveIsHeld()).toBe(false);
     } finally {
@@ -86,16 +92,18 @@ describe("useDraftPersistence on the web", () => {
 
   // A close can start a strict flush that is refused again only after the
   // reader discarded the copy; that late refusal must not re-arm the prompt.
-  test("a refusal landing after the discard does not hold the tab", async () => {
+  test("a late refusal after discard restores neither the prompt nor its warning", async () => {
+    const ui = render(<ToastHost />);
     const w = await refusedTab();
     try {
       await act(async () => {
         w.edit("b-2");
         const inFlight = w.view.result.current.flushNowOrThrow().catch((err: unknown) => err);
-        expect(w.view.result.current.discardRefusedEdits()).toBe(true);
+        expect(w.refusal.discard()).toBe(true);
         expect(await inFlight).not.toBeNull();
       });
       expect(leaveIsHeld()).toBe(false);
+      expect(ui.getByRole("alert").textContent).not.toContain(i18n.t("drafts.saveConflictToast"));
     } finally {
       await w.dispose();
     }
@@ -153,5 +161,246 @@ describe("useDraftPersistence on the web", () => {
     } finally {
       await w.dispose();
     }
+  });
+});
+
+function dismissNotices() {
+  const ids: number[] = [];
+  subscribe((items) => {
+    for (const item of items) ids.push(item.id);
+  })();
+  for (const id of ids) toast.dismiss(id);
+}
+
+// The leave prompt and alert describe different things. Export can
+// release the prompt while the open document still cannot save locally.
+describe("draft save notices", () => {
+  beforeEach(async () => {
+    cleanup();
+    textSources.pending = false;
+    dismissNotices();
+    await i18n.changeLanguage("en");
+  });
+
+  afterEach(async () => {
+    cleanup();
+    dismissNotices();
+    await i18n.changeLanguage("en");
+  });
+
+  for (const resolution of ["save", "undo", "reopen", "unmount", "restore"]) {
+    test(`a refused close expires on ${resolution} without leaving the editor`, async () => {
+      let leaves = 0;
+      const w = await refusedTab();
+      const ui = render(
+        <DraftConflictDialog
+          choice={draftConflictChoice}
+          fileName="paper.pdf"
+          onExport={() => {}}
+        />,
+      );
+      try {
+        const error = await w.flush();
+        const offer = () => {
+          expect(draftConflictChoice.handleBlockedLeave({
+            error,
+            leave: () => leaves++,
+          })).toBe(true);
+        };
+        act(offer);
+        expect(ui.queryByRole("dialog")).not.toBeNull();
+        if (resolution === "unmount") w.view.unmount();
+        else if (resolution === "reopen") w.openInThisWindow(null);
+        else if (resolution === "restore") w.setDisabled(true);
+        else {
+          if (resolution === "undo") w.undo();
+          else {
+            const { default: drafts } = await import("../../storage/drafts");
+            await drafts.remove(w.id);
+          }
+          expect(await w.flush()).toBeNull();
+          expect(await w.overlays()).toEqual([resolution === "undo" ? "a-2" : "b-1"]);
+        }
+        expect(leaveIsHeld()).toBe(false);
+        expect(ui.queryAllByRole("dialog")).toHaveLength(0);
+        act(offer);
+        expect(ui.queryAllByRole("dialog")).toHaveLength(0);
+        expect(leaves).toBe(0);
+      } finally {
+        act(() => draftConflictChoice.current()?.dismiss());
+        await w.dispose();
+      }
+    });
+  }
+
+  test("the conflict dialog takes over the warning without releasing the unsaved copy", async () => {
+    let exports = 0;
+    let leaves = 0;
+    const ui = render(
+      <>
+        <ToastHost />
+        <DraftConflictDialog
+          choice={draftConflictChoice}
+          fileName="paper.pdf"
+          onExport={() => exports++}
+        />
+      </>,
+    );
+    const w = await refusedTab();
+    const offer = async () => {
+      const error = await w.flush();
+      act(() => {
+        expect(draftConflictChoice.handleBlockedLeave({
+          error,
+          leave: () => leaves++,
+        })).toBe(true);
+      });
+    };
+    try {
+      const alert = ui.getByRole("alert");
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+      act(() => { toast.error("Unrelated"); });
+      await offer();
+      expect(ui.getByRole("dialog").textContent).toContain(i18n.t("drafts.conflictLeaveBody"));
+      expect(alert.textContent).toBe("Unrelated");
+      // A second refusal can finish while the decision is still pending.
+      expect(await w.flush()).not.toBeNull();
+      expect(alert.textContent).toBe("Unrelated");
+      fireEvent.click(ui.getByText(i18n.t("drafts.conflictLeaveKeep")));
+      expect(leaveIsHeld()).toBe(true);
+      expect(leaves).toBe(0);
+      await act(async () => { await i18n.changeLanguage("ja"); });
+      expect(alert.textContent).toBe("Unrelated");
+      expect(await w.editAndFlush("b-2")).not.toBeNull();
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+      await offer();
+      fireEvent.click(ui.getByText(i18n.t("drafts.conflictLeaveExport")));
+      expect(exports).toBe(1);
+      expect(leaveIsHeld()).toBe(true);
+      expect(alert.textContent).toBe("Unrelated");
+      await offer();
+      fireEvent.click(ui.getByText(i18n.t("drafts.conflictLeaveDiscard")));
+      expect(leaves).toBe(1);
+      expect(leaveIsHeld()).toBe(false);
+      expect(alert.textContent).toBe("Unrelated");
+      expect(await w.overlays()).toEqual(["a-2"]);
+    } finally {
+      act(() => draftConflictChoice.current()?.dismiss());
+      await w.dispose();
+    }
+  });
+
+  test("discard releases just the refused copy and the next edit can warn again", async () => {
+    const ui = render(<ToastHost />);
+    const w = await refusedTab();
+    try {
+      const warning = i18n.t("drafts.saveConflictToast");
+      const alert = ui.getByRole("alert");
+      expect(alert.textContent).toContain(warning);
+      expect(ui.getByText(warning)).toBeTruthy();
+      let retries = 0;
+      act(() => {
+        toast.errorAction("Failed to open", { label: "Retry", onClick: () => retries++ });
+        toast.showSaved("web", "notes.pdf");
+      });
+      act(() => { expect(w.refusal.discard()).toBe(true); });
+
+      expect(leaveIsHeld()).toBe(false);
+      expect(ui.queryAllByText(warning).length).toBe(0);
+      expect(alert.textContent).toBe("Failed to open");
+      expect(ui.getByRole("status").textContent).toContain("notes.pdf");
+      fireEvent.click(ui.getByRole("button", { name: "Retry" }));
+      expect(retries).toBe(1);
+      expect(await w.editAndFlush("b-2")).not.toBeNull();
+      expect(alert.textContent).toContain(warning);
+      expect(leaveIsHeld()).toBe(true);
+      expect(await w.overlays()).toEqual(["a-2"]);
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test("a failure stays through another edit and clears on a successful retry", async () => {
+    const ui = render(<ToastHost />);
+    const w = await refusedTab();
+    try {
+      const warning = i18n.t("drafts.saveConflictToast");
+      const alert = ui.getByRole("alert");
+      const close = ui.getByRole("button", { name: "Close" });
+      close.focus();
+      w.edit("b-2");
+      expect(alert.textContent).toContain(warning);
+      expect(await w.flush()).not.toBeNull();
+      expect(ui.getAllByText(warning)).toHaveLength(1);
+      expect(document.activeElement === close).toBe(true);
+
+      // The other writer undoes to the source. This reader can save again.
+      const { default: drafts } = await import("../../storage/drafts");
+      await drafts.remove(w.id);
+      w.edit("b-3");
+      expect(alert.textContent).toContain(warning);
+      expect(await w.flush()).toBeNull();
+      expect(await w.overlays()).toEqual(["b-3"]);
+      expect(leaveIsHeld()).toBe(false);
+      expect(alert.textContent).toBe("");
+      expect(ui.queryAllByText(warning).length).toBe(0);
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test("only a new failure breaks a dismissal, even when React batches the retry", async () => {
+    const ui = render(<ToastHost />);
+    const w = await refusedTab();
+    try {
+      const alert = ui.getByRole("alert");
+      await act(async () => { await i18n.changeLanguage("ja"); });
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+      expect(ui.getByText(i18n.t("drafts.saveConflictDetail"))).toBeTruthy();
+      fireEvent.click(ui.getByRole("button", { name: i18n.t("common.close") }));
+      expect(alert.textContent).toBe("");
+      expect(leaveIsHeld()).toBe(true);
+      await act(async () => { await i18n.changeLanguage("zh"); });
+      expect(alert.textContent).toBe("");
+      expect(await w.flush()).not.toBeNull();
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictDetail"));
+      expect(ui.getByText(i18n.t("drafts.saveConflictToast"))).toBeTruthy();
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test("a different handle and an identical reopen both retire the old warning", async () => {
+    const ui = render(<ToastHost />);
+    const w = await refusedTab();
+    try {
+      const alert = ui.getByRole("alert");
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+      w.openInThisWindow(await w.saveInWindowA("a-3"));
+      expect(alert.textContent).toBe("");
+      await w.saveInWindowA("a-4");
+      expect(await w.editAndFlush("b-4")).not.toBeNull();
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+      w.openInThisWindow(null, "another-handle");
+      expect(alert.textContent).toBe("");
+      expect(leaveIsHeld()).toBe(false);
+    } finally {
+      await w.dispose();
+    }
+  });
+
+  test("an exported copy releases the quit prompt but keeps local status until unmount", async () => {
+    const ui = render(<ToastHost />);
+    const w = await refusedTab();
+    const alert = ui.getByRole("alert");
+    try {
+      w.exportState.exported = true;
+      expect(await w.flush()).toBeNull();
+      expect(leaveIsHeld()).toBe(false);
+      expect(alert.textContent).toContain(i18n.t("drafts.saveConflictToast"));
+    } finally {
+      await w.dispose();
+    }
+    expect(alert.textContent).toBe("");
   });
 });

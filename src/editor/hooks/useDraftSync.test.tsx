@@ -411,17 +411,21 @@ describe("useDraftSync disabled gate", () => {
 
   test("strict flush rejects when the durable draft write fails", async () => {
     const { useEditorStore } = await import("../store/store");
-    const { default: drafts } = await import("../../storage/drafts");
+    const { default: drafts, DraftSaveError } = await import("../../storage/drafts");
     const { useDraftSync } = await import("./useDraftSync");
     const originalPut = drafts.putIfCurrent;
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const originalError = new Error("simulated-write-failure");
     drafts.putIfCurrent = async () => {
-      throw new Error("simulated-write-failure");
+      throw originalError;
     };
 
     try {
       openDirtyDoc(useEditorStore);
-      const view = renderHook(() => useDraftSync(HASH, false));
+      const view = renderHook(
+        ({ disabled }: { disabled: boolean }) => useDraftSync(HASH, disabled),
+        { initialProps: { disabled: false } },
+      );
       let failure: unknown;
       await act(async () => {
         try {
@@ -431,9 +435,18 @@ describe("useDraftSync disabled gate", () => {
         }
       });
 
-      expect(failure).toBeInstanceOf(Error);
+      expect(failure).toBeInstanceOf(DraftSaveError);
+      expect(failure instanceof Error && failure.message).toBe("simulated-write-failure");
+      expect(failure instanceof Error && failure.cause === originalError).toBe(true);
       expect(view.result.current.status).toBe("error");
-      expect(view.result.current.error).toBe("simulated-write-failure");
+      expect(view.result.current.failure?.kind).toBe("transient");
+
+      // Pausing for a restore decision retires the failed attempt. Enabling
+      // writes again must wait for a new attempt before reporting an error.
+      view.rerender({ disabled: true });
+      expect(view.result.current.failure).toBeNull();
+      view.rerender({ disabled: false });
+      expect(view.result.current.failure).toBeNull();
       view.unmount();
     } finally {
       consoleError.mockRestore();

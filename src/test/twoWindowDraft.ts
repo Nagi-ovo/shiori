@@ -86,9 +86,10 @@ export async function twoWindowsOnOneHandle(
   // Whether this window's copy is exported, as the export status reports it.
   const exportState = { exported: false };
   const isExported = () => exportState.exported;
+  let disabled = false;
   const view = renderHook(
     () => {
-      const draft = useDraftSync(HASH, false, isExported);
+      const draft = useDraftSync(HASH, disabled, isExported);
       alongside?.(draft, isExported);
       return draft;
     },
@@ -114,6 +115,12 @@ export async function twoWindowsOnOneHandle(
     edit(overlayId);
     return flush();
   };
+  const refuseEdit = async (overlayId: string) => {
+    const { DraftConflict } = await import("../editor/hooks/draftRecovery");
+    const error = await editAndFlush(overlayId);
+    if (!(error instanceof DraftConflict)) throw new Error("Expected a refused edit", { cause: error });
+    return error;
+  };
   const overlays = async () => (await drafts.get(id))?.model.overlays.map((o) => o.id);
   const dispose = async () => {
     view.unmount();
@@ -122,7 +129,11 @@ export async function twoWindowsOnOneHandle(
     await drafts.remove(id);
   };
   return {
+    setDisabled(next: boolean) {
+      disabled = next;
+      view.rerender();
+    },
     undo: () => act(() => editor.getState().undo()),
-    id, view, exportState, saveInWindowA, closeWindowA, openInThisWindow, edit, flush, editAndFlush, overlays, dispose,
+    id, view, exportState, saveInWindowA, closeWindowA, openInThisWindow, edit, flush, editAndFlush, refuseEdit, overlays, dispose,
   };
 }

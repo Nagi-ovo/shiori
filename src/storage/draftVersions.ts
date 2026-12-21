@@ -1,6 +1,12 @@
 import type { Store } from "../editor/store/store";
 import type { DraftWriteVersion } from "./drafts";
 
+/** Distinguish concurrent writes even on the same millisecond clock tick. */
+export function createDraftRevision(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  return uuid ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 /** Valid in both crash logs and suspended sessions. Older rows lack a revision. */
 export function isDraftVersion(value: unknown): value is DraftWriteVersion | null {
   if (value === null) return true;

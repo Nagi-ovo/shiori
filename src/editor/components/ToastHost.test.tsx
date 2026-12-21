@@ -141,3 +141,57 @@ describe("ToastHost above an open dialog", () => {
     expect(insideInert(close!)).toBe(false);
   });
 });
+
+describe("current draft failures", () => {
+  test("the active reason updates without moving focus or reordering another failure", () => {
+    const view = render(<ToastHost />);
+    const warn = toast.createDraftWarning();
+    act(() => {
+      warn({ kind: "transient" });
+      toast.error("Another document could not open");
+    });
+    const [close] = view.getAllByRole("button", { name: "Close" });
+    if (!close) throw new Error("Missing warning controls");
+    close.focus();
+    act(() => { warn({ kind: "quota" }); });
+    expect(document.activeElement === close).toBe(true);
+    expect(view.queryAllByText(i18n.t("drafts.saveTransientFailedToast")).length).toBe(0);
+    expect(view.getByText(i18n.t("drafts.saveQuotaFailedToast"))).toBeTruthy();
+    const announcement = view.getByRole("alert");
+    expect(announcement.textContent?.endsWith("Another document could not open")).toBe(true);
+    fireEvent.click(close);
+    expect(announcement.textContent).toBe("Another document could not open");
+  });
+
+  test("one session cannot withdraw the same error in another session", () => {
+    const view = render(<ToastHost />);
+    const first = toast.createDraftWarning();
+    const other = toast.createDraftWarning();
+    const warning = i18n.t("drafts.saveQuotaFailedToast");
+    act(() => {
+      first({ kind: "quota" });
+      other({ kind: "quota" });
+      first(null);
+    });
+    expect(view.getByText(warning)).toBeTruthy();
+    act(() => { other(null); });
+    expect(view.getByRole("alert").textContent).toBe("");
+  });
+
+  test("a later failure can be announced after eviction, without reviving the old reason", () => {
+    const view = render(<ToastHost />);
+    const warn = toast.createDraftWarning();
+    act(() => {
+      warn({ kind: "quota" });
+      for (const name of ["Notes.pdf", "Memo.pdf", "Plan.pdf", "Last.pdf"]) toast.showSaved("web", name);
+    });
+    const alert = view.getByRole("alert");
+    expect(alert.textContent).toBe("");
+    act(() => { warn({ kind: "transient" }); });
+    expect(alert.textContent).toContain(i18n.t("drafts.saveTransientFailedDetail"));
+    expect(view.queryAllByText(i18n.t("drafts.saveQuotaFailedToast")).length).toBe(0);
+    act(() => { warn(null); });
+    expect(alert.textContent).toBe("");
+    expect(view.getByRole("status").textContent).toContain("Last.pdf");
+  });
+});

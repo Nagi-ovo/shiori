@@ -19,11 +19,11 @@ type Props = {
  */
 export function DraftConflictDialog({ choice, fileName, onExport }: Props) {
   const { t } = useTranslation();
-  const open = useSyncExternalStore(choice.subscribe, choice.pending);
-  if (!open) return null;
+  const decision = useSyncExternalStore(choice.subscribe, choice.current);
+  if (!decision) return null;
   return (
     <Modal
-      onClose={choice.dismiss}
+      onClose={decision.dismiss}
       title={t("drafts.conflictLeaveTitle")}
       subtitle={fileName}
       footer={
@@ -35,13 +35,13 @@ export function DraftConflictDialog({ choice, fileName, onExport }: Props) {
             flexWrap: "wrap",
           }}
         >
-          <IconBtn tone="ghost" onClick={choice.dismiss}>
+          <IconBtn tone="ghost" onClick={decision.dismiss}>
             {t("drafts.conflictLeaveKeep")}
           </IconBtn>
-          <IconBtn tone="outline" onClick={choice.discard}>
+          <IconBtn tone="outline" onClick={decision.discard}>
             {t("drafts.conflictLeaveDiscard")}
           </IconBtn>
-          <IconBtn tone="primary" onClick={() => choice.exportCopy(onExport)}>
+          <IconBtn tone="primary" onClick={() => decision.exportCopy(onExport)}>
             {t("drafts.conflictLeaveExport")}
           </IconBtn>
         </div>

@@ -22,6 +22,32 @@ export function ToastHost() {
     if (m.kind === "closedDraft") {
       return { ...i, message: t("export.closedUnexported"), detail: m.name };
     }
+    if (m.kind === "draftFailure") {
+      switch (m.reason) {
+        case "conflict":
+          return {
+            ...i,
+            message: t("drafts.saveConflictToast"),
+            detail: t("drafts.saveConflictDetail"),
+          };
+        case "quota":
+          return {
+            ...i,
+            message: t("drafts.saveQuotaFailedToast"),
+            detail: t("drafts.saveQuotaFailedDetail"),
+          };
+        case "transient":
+          return {
+            ...i,
+            message: t("drafts.saveTransientFailedToast"),
+            detail: t("drafts.saveTransientFailedDetail"),
+          };
+        default: {
+          const _exhaustive: never = m.reason;
+          return _exhaustive;
+        }
+      }
+    }
     if (m.kind === "liveAnnotations") {
       return { ...i, message: t("toast.liveAnnotations", { count: m.added }) };
     }
