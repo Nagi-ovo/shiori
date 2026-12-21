@@ -9,7 +9,7 @@ import {
   updateRecentLastPage,
   type RecentEntry,
 } from "../recentDocs";
-import { Landing } from "./Landing";
+import { TestLanding } from "../../test/TestLanding";
 
 const note = {
   kind: "markdown",
@@ -23,7 +23,7 @@ const note = {
 
 function home(reopen: (entry: RecentEntry) => Promise<boolean> = async () => true) {
   const { container } = render(
-    <Landing onOpen={() => undefined} onReopen={reopen} onOpenChangelog={() => undefined} />,
+    <TestLanding onOpen={() => undefined} onReopen={reopen} onOpenChangelog={() => undefined} />,
   );
   const button = (name: RegExp) => {
     const control = Array.from(container.querySelectorAll("button")).find((element) =>
@@ -139,11 +139,11 @@ describe("removing documents on Home", () => {
     expect(document.activeElement === view.button(/^Other\.md$/)).toBe(true);
   });
 
-  test("the recent list cannot discard a file while Continue opens it", async () => {
+  test("the recent list protects a file throughout an open", async () => {
     recordRecent({ ...note, textDirty: false });
     const opening = Promise.withResolvers<boolean>();
     const view = home(() => opening.promise);
-    fireEvent.click(view.button(/^Continue last session$/));
+    fireEvent.click(view.button(/^Minutes\.md$/));
     view.remove();
     const stillThere = getRecent().map((row) => row.cacheId);
     await act(async () => {

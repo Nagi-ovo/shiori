@@ -1,3 +1,13 @@
+.shioriTextViewport {
+  /* The terminal and browser rail can leave a narrow pane on a wide screen. */
+  container: text-viewport / size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
 .shioriDocumentControls,
 .shioriDocumentStatus,
 .shioriDocumentActions {
@@ -24,6 +34,139 @@
 .shioriDocumentActions {
   justify-content: flex-end;
   margin-inline-start: auto;
+}
+
+.shioriDocumentControls:focus-visible {
+  outline: 2px solid var(--opx-accent);
+  outline-offset: -2px;
+}
+
+.shioriHtmlRunHint {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--opx-dim);
+  font: var(--opx-type-control);
+}
+
+.shioriDocumentControls[data-image-choice] {
+  padding-block: 8px;
+  row-gap: 6px;
+}
+
+.shioriImagePrompt {
+  display: contents;
+}
+
+.shioriImageToggle {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.shioriImageToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.shioriImageNotice {
+  display: flex;
+  flex: 1 1 42rem;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.shioriImageNotice p {
+  flex: 1 1 17rem;
+  min-inline-size: 0;
+  margin: 0;
+  font: var(--opx-type-hint);
+  color: var(--opx-ink2);
+  overflow-wrap: anywhere;
+}
+
+.shioriImageChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shioriImageChoices button,
+.shioriImageToggle {
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-surface);
+  color: var(--opx-ink);
+  font: var(--opx-type-control);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.shioriImageChoices button {
+  flex: 1 1 auto;
+}
+
+.shioriImageChoices button:first-child {
+  border-color: var(--opx-accent);
+  color: var(--opx-accentText);
+}
+
+.shioriImageChoices button:hover,
+.shioriImageToggle:hover {
+  background: var(--opx-accentSoft);
+}
+
+@container document-controls (max-width: 34rem) {
+  .shioriImageChoices {
+    flex-basis: 100%;
+  }
+
+  .shioriImageChoices button {
+    min-block-size: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .shioriImageChoices button {
+    min-block-size: 44px;
+  }
+}
+
+/* Keep the reading position and standard tools in place on a short pane.
+   The same decision opens over the document only when requested. */
+@container text-viewport (height < 17rem) {
+  .shioriDocumentControls[data-image-choice] {
+    position: relative;
+    padding-block: 4px;
+    row-gap: 4px;
+  }
+
+  .shioriImageToggle {
+    display: inline-flex;
+    min-block-size: 44px;
+  }
+
+  .shioriImageToggle[aria-expanded="false"] + .shioriImageNotice:not(:focus-within) {
+    display: none;
+  }
+
+  .shioriImageNotice {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 100%;
+    inset-inline: 0;
+    max-block-size: calc(100cqh - 100%);
+    overflow: auto;
+    padding: 6px 12px;
+    background: var(--opx-paper);
+    border-block-end: 1px solid var(--opx-rule);
+    box-shadow: 0 5px 12px rgb(0 0 0 / 8%);
+  }
 }
 
 .shioriTextSave {

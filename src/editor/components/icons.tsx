@@ -18,6 +18,7 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
+  File,
   FileInput,
   FilePlus2,
   FileStack,
@@ -29,6 +30,7 @@ import {
   Keyboard,
   List,
   ListCollapse,
+  ListMinus,
   Languages,
   Lock,
   MessageSquare,
@@ -138,6 +140,7 @@ export const Ic = {
   navigatorOpen: fromLucide(PanelLeftOpen),
   navigatorClose: fromLucide(PanelLeftClose),
   outline: fromLucide(List),
+  removeFromList: fromLucide(ListMinus),
   bookOpen: fromLucide(BookOpen),
 
   // Edit and document
@@ -147,6 +150,7 @@ export const Ic = {
   refresh: fromLucide(RefreshCw),
   copy: fromLucide(Copy),
   dup: fromLucide(CopyPlus),
+  file: fromLucide(File),
   fileInput: fromLucide(FileInput),
   filePlus: fromLucide(FilePlus2),
   trash: fromLucide(Trash2),

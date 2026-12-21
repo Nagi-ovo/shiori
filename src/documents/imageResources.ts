@@ -3,6 +3,7 @@ export type RemoteImagePolicy = "ask" | "always" | "never";
 export type DocumentImageSummary = {
   remoteImages: number;
   blockedRemoteImages: number;
+  canRequestRemoteImages: boolean;
   localImages: number;
   failedLocalImages: number;
 };
@@ -30,6 +31,7 @@ type RemoteUrlKind = "https" | "http" | "protocol-relative";
 const EMPTY_SUMMARY: DocumentImageSummary = {
   remoteImages: 0,
   blockedRemoteImages: 0,
+  canRequestRemoteImages: false,
   localImages: 0,
   failedLocalImages: 0,
 };
@@ -76,10 +78,8 @@ export async function resolveDocumentImageResources(
 
     const remoteKind = getRemoteUrlKind(rawSrc);
     if (remoteKind) {
-      summary.remoteImages += 1;
-      if (shouldBlockImageUrl(remoteKind, options.allowRemoteImages)) {
+      if (checkRemoteImage({ remoteKind, allowRemoteImages: options.allowRemoteImages, summary }) === "block") {
         blockImage(img, "remote");
-        summary.blockedRemoteImages += 1;
       }
       continue;
     }
@@ -195,11 +195,24 @@ function getRemoteUrlKind(src: string): RemoteUrlKind | null {
   }
 }
 
-function shouldBlockImageUrl(
-  remoteKind: RemoteUrlKind,
-  allowRemoteImages: boolean,
-): boolean {
-  return remoteKind !== "https" || !allowRemoteImages;
+// Only offer a choice when permission can actually unblock an image.
+// Apply the same rule to img, background attributes, SVG and CSS.
+function checkRemoteImage({
+  remoteKind,
+  allowRemoteImages,
+  summary,
+}: {
+  remoteKind: RemoteUrlKind;
+  allowRemoteImages: boolean;
+  summary: DocumentImageSummary;
+}): "allow" | "block" {
+  summary.remoteImages += 1;
+  if (remoteKind === "https") {
+    if (allowRemoteImages) return "allow";
+    summary.canRequestRemoteImages = true;
+  }
+  summary.blockedRemoteImages += 1;
+  return "block";
 }
 
 function isLocalRelativeImageSrc(src: string): boolean {
@@ -232,14 +245,12 @@ function scrubRemoteResourceAttributes(
         const remoteKind = getRemoteUrlKind(rawValue);
         if (!remoteKind) continue;
 
-        const isImagePolicy = policy === "image";
-        if (isImagePolicy) summary.remoteImages += 1;
-        if (isImagePolicy && !shouldBlockImageUrl(remoteKind, allowRemoteImages)) {
+        if (policy === "image" &&
+          checkRemoteImage({ remoteKind, allowRemoteImages, summary }) === "allow") {
           continue;
         }
 
         removeResourceAttribute(element, attr);
-        if (isImagePolicy) summary.blockedRemoteImages += 1;
       }
     }
   }
@@ -282,10 +293,9 @@ function sanitizeCssRemoteUrls(
       const rawUrl = String(doubleQuoted ?? singleQuoted ?? unquoted ?? "").trim();
       const remoteKind = getRemoteUrlKind(rawUrl);
       if (!remoteKind) return match;
-      summary.remoteImages += 1;
-      if (!shouldBlockImageUrl(remoteKind, allowRemoteImages)) return match;
-      summary.blockedRemoteImages += 1;
-      return "none";
+      return checkRemoteImage({ remoteKind, allowRemoteImages, summary }) === "allow"
+        ? match
+        : "none";
     });
 }
 

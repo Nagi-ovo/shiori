@@ -336,27 +336,6 @@ describe("DocumentViewer rendering", () => {
     expect(zooms[0]).toBeCloseTo(1.5, 3);
   });
 
-  test("uses on-accent text on solid accent actions", async () => {
-    const view = render(
-      <DocumentViewer
-        kind="markdown"
-        title="remote.md"
-        text="![Remote](https://example.com/image.png)"
-        scrollTop={0}
-        onScrollTopChange={() => undefined}
-        renderHtml={async () =>
-          '<p><img src="https://example.com/image.png" alt="Remote"></p>'
-        }
-      />,
-    );
-
-    const action = await view.findByRole("button", {
-      name: "Load remote images",
-    });
-    expect((action as HTMLElement).style.background).toBe("var(--opx-accent)");
-    expect((action as HTMLElement).style.color).toBe("var(--opx-onAccent)");
-  });
-
   test("edits markdown without rendering preview work", async () => {
     let renderCalls = 0;
     const view = render(

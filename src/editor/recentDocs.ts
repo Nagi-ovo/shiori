@@ -247,18 +247,72 @@ function writeIndex(rows: StoredRow[]): boolean {
   };
   try {
     write(HISTORY_LIMIT);
-    return true;
   } catch (error) {
     if (!isQuotaExceededError(error)) return false;
     // Retry without previews. A failure leaves the old index intact and
     // tells the workspace to keep the edited tab open.
     try {
       write(0);
-      return true;
     } catch {
       return false;
     }
   }
+  for (const refresh of recentReaders) refresh();
+  return true;
+}
+
+const recentReaders = new Set<() => void>();
+
+export type RecentVisit = { entry: RecentEntry; needsAccess: boolean };
+
+// One Home visit owns its snapshot. The browser sends storage events to
+// other windows only. Re-read after subscribing and on successful writes.
+export function createRecentFeed() {
+  let snapshot: RecentVisit[] | null = null;
+  const listeners = new Set<() => void>();
+  const publish = (next: RecentVisit[] | null) => {
+    snapshot = next;
+    for (const listener of listeners) listener();
+  };
+  function reload() {
+    const stored = readRows();
+    if (stored.kind !== "ready") return publish(null);
+    const denied = snapshot?.filter((item) => item.needsAccess);
+    publish(parseIndex(stored.rows).flatMap((row) => {
+      if (row.kind !== "document") return [];
+      const entry = row.data;
+      const needsAccess = denied?.some(({ entry: current }) => sameRevision({ entry, current })) ?? false;
+      return [{ entry, needsAccess }];
+    }));
+  }
+  function onStorage(event: StorageEvent) {
+    if (event.key === KEY || event.key === null) reload();
+  }
+  reload();
+  return {
+    getSnapshot: () => snapshot,
+    reload,
+    markAccess({ entry, needsAccess }: RecentVisit) {
+      if (!snapshot) return;
+      publish(snapshot.map((item) => sameRevision({ entry, current: item.entry })
+        ? { ...item, needsAccess }
+        : item));
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      if (listeners.size === 1) {
+        recentReaders.add(reload);
+        globalThis.window?.addEventListener("storage", onStorage);
+        reload();
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size !== 0) return;
+        recentReaders.delete(reload);
+        globalThis.window?.removeEventListener("storage", onStorage);
+      };
+    },
+  };
 }
 
 export function getRecent(): RecentEntry[] {

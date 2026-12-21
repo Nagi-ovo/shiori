@@ -21,7 +21,6 @@ import {
 } from "../../documents/markdownScrollAnchor";
 import {
   resolveDocumentImageResources,
-  type DocumentImageSummary,
   type ReadLocalImage,
   type RemoteImagePolicy,
 } from "../../documents/imageResources";
@@ -38,7 +37,7 @@ import {
   LoadingBlock,
   MarkdownEditorLoading,
   MarkdownModeToggle,
-  RemoteImageNotice,
+  type RemoteImageChoice,
   RenderError,
 } from "./DocumentViewerParts";
 import { HtmlDocumentView } from "./DocumentViewerHtml";
@@ -75,7 +74,7 @@ type RenderedDocument = {
   text: string;
   resourceKey: string;
   html: string;
-  imageSummary: DocumentImageSummary;
+  canRequestRemoteImages: boolean;
   error: string | null;
 };
 
@@ -164,20 +163,16 @@ export function DocumentViewer({
   const [htmlRefreshKey, setHtmlRefreshKey] = useState(0);
   const { report: reportMarkdownScroll } =
     useDebouncedScrollTopChange(onScrollTopChange);
-  const [remoteImageDecision, setRemoteImageDecision] = useState({
-    documentId: "",
-    allow: false,
-    dismissed: false,
-  });
-  const allowRemoteImages =
-    remoteImageDecision.documentId === resolvedDocumentId &&
-    remoteImageDecision.allow;
-  const dismissedRemotePrompt =
-    remoteImageDecision.documentId === resolvedDocumentId &&
-    remoteImageDecision.dismissed;
+  const [imageDecision, setImageDecision] = useState<{
+    documentId: string;
+    choice: RemoteImageChoice;
+  } | null>(null);
+  const choice = imageDecision?.documentId === resolvedDocumentId
+    ? imageDecision.choice
+    : undefined;
   const shouldLoadRemoteImages =
     remoteImagePolicy === "always" ||
-    (remoteImagePolicy === "ask" && allowRemoteImages);
+    (remoteImagePolicy === "ask" && choice === "load");
   const resourceKey = [
     shouldLoadRemoteImages ? "remote" : "no-remote",
     sourcePath ?? "",
@@ -195,14 +190,10 @@ export function DocumentViewer({
   // wiping the code highlighting and any selection in the preview.
   const bodyHtml = useMemo(() => ({ __html: html }), [html]);
   const error = !loading && rendered ? rendered.error : null;
-  const imageSummary = !loading && rendered ? rendered.imageSummary : null;
-  const showRemoteImagePrompt =
-    remoteImagePolicy === "ask" &&
-    !shouldLoadRemoteImages &&
-    !loading &&
-    !error &&
-    (imageSummary?.blockedRemoteImages ?? 0) > 0 &&
-    !dismissedRemotePrompt;
+  const onImageChoice = markdownMode === "preview" && !loading &&
+    remoteImagePolicy === "ask" && !choice && rendered?.canRequestRemoteImages
+    ? (next: RemoteImageChoice) => setImageDecision({ documentId: resolvedDocumentId, choice: next })
+    : undefined;
   // Code blocks render plain and pick up their highlighting as they near
   // the viewport, so a long document appears as fast as it did unhighlighted.
   // Fetch the editor while the reader is reading, so the first Edit click
@@ -258,7 +249,7 @@ export function DocumentViewer({
           text,
           resourceKey,
           html: next.html,
-          imageSummary: next.summary,
+          canRequestRemoteImages: next.summary.canRequestRemoteImages,
           error: null,
         });
       })
@@ -269,12 +260,7 @@ export function DocumentViewer({
           text,
           resourceKey,
           html: "",
-          imageSummary: {
-            remoteImages: 0,
-            blockedRemoteImages: 0,
-            localImages: 0,
-            failedLocalImages: 0,
-          },
+          canRequestRemoteImages: false,
           error: err instanceof Error ? err.message : String(err),
         });
       });
@@ -332,27 +318,7 @@ export function DocumentViewer({
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         zoom={zoom}
-        imageNotice={
-          showRemoteImagePrompt ? (
-            <RemoteImageNotice
-              count={imageSummary?.blockedRemoteImages ?? 0}
-              onLoad={() =>
-                setRemoteImageDecision({
-                  documentId: resolvedDocumentId,
-                  allow: true,
-                  dismissed: false,
-                })
-              }
-              onDismiss={() =>
-                setRemoteImageDecision({
-                  documentId: resolvedDocumentId,
-                  allow: false,
-                  dismissed: true,
-                })
-              }
-            />
-          ) : null
-        }
+        onImageChoice={onImageChoice}
         toolbar={toolbar}
         onZoomChange={onZoomChange}
         refreshKey={htmlRefreshKey}
@@ -386,40 +352,9 @@ export function DocumentViewer({
   ) : null;
 
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        // minWidth:0 lets the viewer shrink inside its flex-row parent (it sits
-        // beside the optional terminal/browser rail); without it, wide content
-        // blows the flex item past the viewport and pushes everything right.
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
+    <div className="shioriTextViewport">
       <DocumentControlBar
-        leading={
-          markdownMode === "preview" && showRemoteImagePrompt ? (
-            <RemoteImageNotice
-              count={imageSummary?.blockedRemoteImages ?? 0}
-              onLoad={() =>
-                setRemoteImageDecision({
-                  documentId: resolvedDocumentId,
-                  allow: true,
-                  dismissed: false,
-                })
-              }
-              onDismiss={() =>
-                setRemoteImageDecision({
-                  documentId: resolvedDocumentId,
-                  allow: false,
-                  dismissed: true,
-                })
-              }
-            />
-          ) : null
-        }
+        onImageChoice={onImageChoice}
         trailing={
           modeToggle || toolbar ? (
             <>
