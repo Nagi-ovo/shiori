@@ -14,6 +14,10 @@ import type { Draft } from "./drafts";
 
 const TEST_CAP_BYTES = 2 * 1024;
 
+function firstPage(m: Draft["history"][number] | undefined) {
+  return m && "pages" in m ? m.pages[0]?.id : undefined;
+}
+
 const globals = globalThis as typeof globalThis & {
   indexedDB: IDBFactory;
   IDBKeyRange: typeof IDBKeyRange;
@@ -119,28 +123,19 @@ describe("draft storage", () => {
       makeDraft("shared-source", "paper.pdf", new Uint8Array([1, 2, 3]), 10),
     );
     expect(
-      await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(
-        "shared-source",
-        null,
-      ),
+      await drafts.removeIfCurrent({ id: "shared-source", expectedVersion: null }),
     ).toBe(false);
     const secondVersion = await drafts.put(
       makeDraft("shared-source", "paper.pdf", new Uint8Array([1, 2, 3]), 20),
     );
 
     expect(
-      await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(
-        "shared-source",
-        firstVersion,
-      ),
+      await drafts.removeIfCurrent({ id: "shared-source", expectedVersion: firstVersion }),
     ).toBe(false);
     expect((await drafts.get("shared-source"))?.lastTouched).toBe(20);
 
     expect(
-      await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(
-        "shared-source",
-        secondVersion,
-      ),
+      await drafts.removeIfCurrent({ id: "shared-source", expectedVersion: secondVersion }),
     ).toBe(true);
     expect(await drafts.get("shared-source")).toBeUndefined();
   });
@@ -204,7 +199,7 @@ describe("draft storage", () => {
       history,
     });
     const restored = await drafts.get("with-history");
-    expect(restored?.history.map((m) => m.pages[0]?.id)).toEqual([
+    expect(restored?.history.map(firstPage)).toEqual([
       "step-1-page",
       "step-2-page",
     ]);
@@ -221,7 +216,7 @@ describe("draft storage", () => {
       history: [sampleModel("ok"), null, { pages: "nope" }, 42],
     });
     const sanitized = await drafts.get("with-history");
-    expect(sanitized?.history.map((m) => m.pages[0]?.id)).toEqual(["ok-page"]);
+    expect(sanitized?.history.map(firstPage)).toEqual(["ok-page"]);
   });
 
   test("does not resurrect a physically appended page after reopen and continuous Undo", async () => {
@@ -529,8 +524,8 @@ describe("draft storage", () => {
     const restored = await drafts.get("deep-history");
     expect(restored?.history).toHaveLength(HISTORY_MAX_STEPS);
     // Oldest steps fall off; order stays oldest-first.
-    expect(restored?.history[0]?.pages[0]?.id).toBe("step-10-page");
-    expect(restored?.history.at(-1)?.pages[0]?.id).toBe(
+    expect(firstPage(restored?.history[0])).toBe("step-10-page");
+    expect(firstPage(restored?.history.at(-1))).toBe(
       `step-${HISTORY_MAX_STEPS + 9}-page`,
     );
   });
@@ -570,7 +565,7 @@ describe("draft storage", () => {
       history: [bigSnapshot("old"), bigSnapshot("mid"), bigSnapshot("new")],
     });
     const restored = await drafts.get("fat-history");
-    expect(restored?.history.map((m) => m.pages[0]?.id)).toEqual([
+    expect(restored?.history.map(firstPage)).toEqual([
       "mid-page",
       "new-page",
     ]);

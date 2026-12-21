@@ -9,8 +9,6 @@ import { useAppStore, useEditorStore } from "../../editor/store/store";
 import type { PdfDocument } from "../../pdf/engine/types";
 import { CAPABILITIES } from "../../platform";
 import { WINDOW_CAPTION_HEIGHT } from "../../platform/windowCaption";
-import drafts from "../../storage/drafts";
-import { clearOperationLog } from "../../storage/operationLog";
 import {
   setLastExport,
   updateTab,
@@ -18,12 +16,11 @@ import {
   workspaceStore,
 } from "../../workspace/appWorkspace";
 import {
-  deferDraft,
-  discardDraft,
+  decideDraft,
   openOriginal,
-  restoreDraft,
   type DraftDecisionPorts,
 } from "../../workspace/draftDecisions";
+import { resolvePdfDraft } from "../../workspace/intake/pdfRecovery";
 import { AppDialogs } from "./AppDialogs";
 import type { AppScreenProps } from "./AppScreen";
 import { FILE_INPUT_A11Y, FILE_INPUT_STYLE, openPickedFiles } from "./fileInput";
@@ -131,10 +128,7 @@ export function PdfOverlays({
   const draftPorts: DraftDecisionPorts = {
     store: workspaceStore(),
     editor: getActiveEditorStore,
-    removeDraft: (draftId) => {
-      void drafts.removeDraftPreservingLiveOperationReceipts(draftId);
-      clearOperationLog(draftId);
-    },
+    resolve: resolvePdfDraft,
   };
 
   // The exit button floats in the top-right corner, which on Windows belongs
@@ -200,6 +194,7 @@ export function PdfOverlays({
       {readerMode ? null : <PageIndicatorPill />}
       {readerMode ? null : (
         <PdfDraftStatusBar
+          key={activeTabId}
           onOpenStorage={() => {
             setStorageFocusKey((n) => n + 1);
             setShowSettings(true);
@@ -213,8 +208,12 @@ export function PdfOverlays({
               : null
           }
           draftSetAside={deferredDraft !== null && pendingRestore === null}
-          onOpenOriginal={() => openOriginal(draftPorts)}
-          onRestoreSetAsideDraft={() => restoreDraft(draftPorts)}
+          onOpenOriginal={() => {
+            if (restoredDraft) openOriginal({ ...draftPorts, notice: restoredDraft });
+          }}
+          onRestoreSetAsideDraft={() => {
+            if (deferredDraft) void decideDraft({ ...draftPorts, draft: deferredDraft, action: "recall" });
+          }}
         />
       )}
       <AppDialogs
@@ -249,10 +248,10 @@ export function PdfOverlays({
         doc={doc}
         showFind={showFind}
         setShowFind={setShowFind}
-        pendingRestore={pendingRestore}
-        onRestoreDraft={() => restoreDraft(draftPorts)}
-        onDeferDraft={() => deferDraft(draftPorts)}
-        onDiscardDraft={() => discardDraft(draftPorts)}
+        draftPrompt={pendingRestore && {
+          draft: pendingRestore,
+          onDecide: (action) => void decideDraft({ ...draftPorts, draft: pendingRestore, action }),
+        }}
       />
       <ToastHost />
       <DocumentPicker

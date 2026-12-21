@@ -126,46 +126,25 @@ export function MobileDraftNotice({
     onRestoreSetAsideDraftRef.current = onRestoreSetAsideDraft;
   }, [onOpenOriginal, onRestoreSetAsideDraft]);
 
-  const announcedRestoreAt = useRef<number | null>(null);
   useEffect(() => {
-    if (restoredDraftAt == null) {
-      announcedRestoreAt.current = null;
-      return;
-    }
-    if (announcedRestoreAt.current === restoredDraftAt) return;
-    announcedRestoreAt.current = restoredDraftAt;
-    toast.showActions(
-      t("drafts.restoredNotice", {
-        rel: formatRelative(
-          restoredDraftAt,
-          Date.now(),
-          relativeLabelsFor(language),
-        ),
-      }),
-      [
-        {
-          label: t("drafts.openOriginal"),
-          onClick: () => onOpenOriginalRef.current(),
-        },
-      ],
-    );
-  }, [language, restoredDraftAt, t]);
-
-  const announcedSetAside = useRef(false);
-  useEffect(() => {
-    if (!draftSetAside) {
-      announcedSetAside.current = false;
-      return;
-    }
-    if (announcedSetAside.current) return;
-    announcedSetAside.current = true;
-    toast.showActions(t("drafts.setAside"), [
-      {
-        label: t("drafts.restoreSetAside"),
-        onClick: () => onRestoreSetAsideDraftRef.current(),
-      },
-    ]);
-  }, [draftSetAside, t]);
+    if (restoredDraftAt == null && !draftSetAside) return;
+    const original = restoredDraftAt != null;
+    const message = original
+      ? t("drafts.restoredNotice", {
+          rel: formatRelative(restoredDraftAt, Date.now(), relativeLabelsFor(language)),
+        })
+      : t("drafts.setAside");
+    const callback = original ? onOpenOriginalRef : onRestoreSetAsideDraftRef;
+    let active = true;
+    const withdraw = toast.showActions(message, [{
+      label: original ? t("drafts.openOriginal") : t("drafts.restoreSetAside"),
+      onClick: () => { if (active) callback.current(); },
+    }]);
+    return () => {
+      active = false;
+      withdraw();
+    };
+  }, [draftSetAside, language, restoredDraftAt, t]);
 
   return null;
 }

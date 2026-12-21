@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useEditorStore } from "../store/store";
+import { useEditorStore, useEditorStoreApi } from "../store/store";
 import drafts, { DraftSaveError } from "../../storage/drafts";
 import type { DraftSyncState, SaveStatus } from "./draftSyncState";
 import { isModelClean } from "../../pdf/model/clean";
@@ -18,8 +18,8 @@ import {
 } from "../../storage/operationLog";
 import { draftIdForPayload } from "../../storage/draftIdentity";
 import {
+  beginDraftWrite,
   observedDraftVersion,
-  rememberDraftVersion,
 } from "../../storage/draftVersions";
 
 export type { DraftSyncState, SaveStatus } from "./draftSyncState";
@@ -27,21 +27,9 @@ export type { DraftSyncState, SaveStatus } from "./draftSyncState";
 export const SAVE_DEBOUNCE_MS = 800;
 const OPERATION_LOG_DEBOUNCE_MS = 250;
 
-// Watches the current document model and persists a debounced snapshot to
-// IndexedDB whenever the user has committed at least one edit.
-//
-// Key design points:
-// - Opening a fresh PDF (no draft) does NOT create a draft until the first
-//   commit. A session latch remembers that edit even after Undo reaches the
-//   clean source model, so an older saved draft is removed instead of revived.
-// - Opening a restored PDF keeps its existing draft fresh on the next commit.
-// - Every successful save refreshes totalBytes so the status bar stays honest.
-// - flushNow() is exposed so UI actions (e.g., clicking Home) can drain the
-//   pending debounce before tearing the document down.
-// `disabled` suspends all persistence (the debounced put AND the op-log).
-// App.tsx sets it while a draft-restore decision is pending so that an edit
-// made before the user chooses cannot overwrite the un-restored draft, which
-// has the same draft id. Re-enabling resumes saving normally.
+// Save after the first edit, including an Undo all the way back to the
+// clean source. A restore decision suspends both autosave and crash logs.
+// Closing, switching files and suspension all join the same pending save.
 //
 // Drafts and the op-log are keyed by the draft id (storage/draftIdentity.ts):
 // the hash, qualified by the path or web file handle the document opened
@@ -52,6 +40,7 @@ export function useDraftSync(
   disabled = false,
   isExported?: () => boolean,
 ): DraftSyncState {
+  const editorStore = useEditorStoreApi();
   const opened = useEditorStore((s) => s.opened);
   const model = useEditorStore((s) => s.model);
   const undoStack = useEditorStore((s) => s.undoStack);
@@ -80,10 +69,6 @@ export function useDraftSync(
   // Unlike undoStack.length, this survives a complete Undo back to the source
   // model. The clean revision still has to delete an older saved draft.
   const persistenceStartedRef = useRef(false);
-  const persistenceDraftIdRef = useRef<string | null>(draftId);
-  const persistenceDocumentRef = useRef(opened?.doc ?? null);
-  const persistenceReceiptsRef = useRef(completedLiveOperationIds);
-  const draftVersionRef = useRef(observedDraftVersion(opened, draftId));
   // Two windows on one file share a draft id, so every save names the row this
   // one last saw. Once a save is refused, no crash logs go there until an
   // open reads the row again.
@@ -91,13 +76,14 @@ export function useDraftSync(
   // Bumped by discardRefusedEdits: a save begun before it must not land.
   const discardGenerationRef = useRef(0);
   const ownLogStampRef = useRef<number | null>(null);
-  const revisionRef = useRef(0);
   const saveDrainInFlightRef = useRef<Promise<void> | null>(null);
   // Keep a mutable snapshot of the latest inputs so the timer callback always
   // flushes current state even if the timer was scheduled with stale values.
   // A layout effect publishes the new revision before async IndexedDB work can
   // resume and incorrectly mark an intervening edit as durable.
   const latestRef = useRef({
+    saveSession: 0,
+    disabled,
     opened,
     model,
     undoStack,
@@ -105,29 +91,43 @@ export function useDraftSync(
     hash,
     draftId,
   });
+  const discardedRef = useRef<Pick<
+    typeof latestRef.current, "model" | "undoStack" | "completedLiveOperationIds"
+  > | null>(null);
   useLayoutEffect(() => {
-    if (
-      persistenceDraftIdRef.current !== draftId ||
-      persistenceDocumentRef.current !== (opened?.doc ?? null)
-    ) {
-      persistenceDraftIdRef.current = draftId;
-      persistenceDocumentRef.current = opened?.doc ?? null;
+    const previous = latestRef.current;
+    const switched = previous.draftId !== draftId || previous.opened?.doc !== opened?.doc;
+    const discarded = discardedRef.current;
+    if (discarded && (
+      switched ||
+      discarded.model !== model ||
+      discarded.undoStack !== undoStack ||
+      discarded.completedLiveOperationIds !== completedLiveOperationIds
+    )) {
+      discardedRef.current = null;
+    }
+    if (switched) {
       persistenceStartedRef.current = false;
-      persistenceReceiptsRef.current = completedLiveOperationIds;
-      draftVersionRef.current = observedDraftVersion(opened, draftId);
+      savedDraftStampRef.current = 0;
+      ownLogStampRef.current = null;
+      cleanOperationLogStampRef.current = null;
       if (opened?.draftVersion) conflictedDraftIdRef.current = null;
-    } else if (persistenceReceiptsRef.current !== completedLiveOperationIds) {
+    } else if (previous.completedLiveOperationIds !== completedLiveOperationIds) {
       // A Live commit can be immediately undone before React observes a
       // non-empty undo stack. The new receipt reference still proves a real
       // authorized edit occurred and its clean revision must be persisted.
       persistenceStartedRef.current = true;
-      persistenceReceiptsRef.current = completedLiveOperationIds;
     }
     if (opened && hash && undoStack.length > 0) {
       persistenceStartedRef.current = true;
     }
-    revisionRef.current += 1;
+    // A new edit can queue behind a write in progress. A new document
+    // or draft decision revokes it, even after saves are enabled again.
     latestRef.current = {
+      saveSession: switched || previous.disabled !== disabled
+        ? previous.saveSession + 1
+        : previous.saveSession,
+      disabled,
       opened,
       model,
       undoStack,
@@ -137,14 +137,9 @@ export function useDraftSync(
     };
     // Publish dirtiness in the same commit as the new model. A native quit can
     // arrive before passive effects; it must still see this revision to drain.
-    if (
-      !disabled &&
-      opened &&
-      hash &&
-      persistenceStartedRef.current
-    ) {
-      dirtyRef.current = true;
-    }
+    dirtyRef.current = Boolean(
+      !disabled && !discardedRef.current && opened && hash && persistenceStartedRef.current,
+    );
   }, [
     disabled,
     opened,
@@ -155,10 +150,8 @@ export function useDraftSync(
     draftId,
   ]);
 
-  // Reset transient state when the document changes (two tabs of the same
-  // bytes share a hash, not a draft id). These setState calls
-  // are a legitimate sync to document-switch input; the lint rule targets
-  // render-time cascades, not this pattern.
+  // A reopened PDF can have the same storage key as the previous one.
+  // Reset the visible save state and timers for the new handle too.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus("idle");
@@ -166,7 +159,6 @@ export function useDraftSync(
     setError(null);
     setErrorKind(null);
     setHoldsRefusedEdits(false);
-    dirtyRef.current = false;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -175,7 +167,7 @@ export function useDraftSync(
       window.clearTimeout(operationLogTimerRef.current);
       operationLogTimerRef.current = null;
     }
-  }, [draftId]);
+  }, [draftId, opened?.doc]);
 
   useEffect(
     () => () => {
@@ -190,13 +182,18 @@ export function useDraftSync(
   // state or the crash-recovery operation log; if the user edits while the
   // write is awaiting IndexedDB, the drain loop below immediately saves again.
   const performSave = useCallback(async () => {
-    const revision = revisionRef.current;
     const generation = discardGenerationRef.current;
     const snap = latestRef.current;
     if (!snap.opened || !snap.hash || !snap.draftId) {
       dirtyRef.current = false;
       return;
     }
+    const write = beginDraftWrite(snap.opened);
+    const canWrite = () =>
+      latestRef.current.saveSession === snap.saveSession &&
+      discardGenerationRef.current === generation &&
+      write.isCurrent();
+    const check = { expectedVersion: write.expectedVersion, canWrite };
     try {
       const now = Date.now();
       const clean = isModelClean(snap.model, snap.opened.sourcePages);
@@ -209,20 +206,14 @@ export function useDraftSync(
           snap.hash,
           liveOperationReceipts,
         );
+        if (!canWrite()) return;
       }
       if (clean) {
-        cleanRemovalSucceeded =
-          await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(
-            snap.draftId,
-            draftVersionRef.current,
-          );
-        if (cleanRemovalSucceeded) {
-          draftVersionRef.current = null;
-          rememberDraftVersion(snap.opened.doc, snap.draftId, null);
-        }
+        cleanRemovalSucceeded = await drafts.removeIfCurrent({ id: snap.draftId, ...check });
+        if (!cleanRemovalSucceeded && !canWrite()) return;
+        if (cleanRemovalSucceeded && !write.commit(null)) return;
       } else {
-        if (discardGenerationRef.current !== generation) return;
-        const writtenVersion = await drafts.put({
+        const writtenVersion = await drafts.putIfCurrent({
           id: snap.draftId,
           fileName: snap.opened.fileName,
           fileSize: snap.opened.fileSize,
@@ -233,26 +224,22 @@ export function useDraftSync(
           lastTouched: now,
           // Another window on the same file may have saved since this one
           // last read or wrote the row; its work must not be replaced.
-          expectedVersion: draftVersionRef.current,
+          ...check,
         });
+        if (!writtenVersion) return;
         if (discardGenerationRef.current !== generation) {
           // Discarded while this write was in flight (the other window's row
           // had gone, so it was accepted): take this copy back out.
-          if (await drafts.removeDraftPreservingLiveOperationReceiptsIfVersion(snap.draftId, writtenVersion)) {
-            draftVersionRef.current = null;
-            rememberDraftVersion(snap.opened.doc, snap.draftId, null);
+          if (await drafts.removeIfCurrent({ id: snap.draftId, expectedVersion: writtenVersion })) {
+            write.commit(null);
           }
           return;
         }
-        draftVersionRef.current = writtenVersion;
-        rememberDraftVersion(snap.opened.doc, snap.draftId, writtenVersion);
-        savedDraftStampRef.current = now;
+        if (!write.commit(writtenVersion)) return;
+        if (latestRef.current.opened?.doc === snap.opened.doc) savedDraftStampRef.current = now;
       }
 
-      const revisionIsCurrent =
-        revisionRef.current === revision &&
-        latestRef.current.draftId === snap.draftId;
-      if (revisionIsCurrent) {
+      if (latestRef.current === snap) {
         if (operationLogTimerRef.current !== null) {
           window.clearTimeout(operationLogTimerRef.current);
           operationLogTimerRef.current = null;
@@ -276,6 +263,7 @@ export function useDraftSync(
 
       refreshAfterSave();
     } catch (err) {
+      if (latestRef.current.saveSession !== snap.saveSession || !write.isCurrent()) return;
       console.error("Draft save failed:", err);
       const draftError = err instanceof DraftSaveError ? err : null;
       if (draftError?.kind === "conflict") {
@@ -288,7 +276,7 @@ export function useDraftSync(
         const log = readOperationLog(snap.draftId);
         if (log && log.lastTouched === ownLogStampRef.current) clearOperationLog(snap.draftId);
       }
-      setError(draftError?.message || (err as Error).message || "unknown");
+      setError(err instanceof Error ? err.message : "unknown");
       setErrorKind(draftError?.kind ?? "transient");
       setStatus("error");
       throw err;
@@ -302,7 +290,9 @@ export function useDraftSync(
     const inFlight = saveDrainInFlightRef.current;
     if (inFlight) return inFlight;
     const promise = (async () => {
-      while (dirtyRef.current) await performSave();
+      // The previous save may have been awaiting the database when
+      // the reader set a draft aside. Never drain the protected model.
+      while (dirtyRef.current && !latestRef.current.disabled) await performSave();
     })();
     saveDrainInFlightRef.current = promise;
     const clearInFlight = () => {
@@ -329,7 +319,8 @@ export function useDraftSync(
       }
       return;
     }
-    if (!opened || !draftId || !persistenceStartedRef.current) return;
+    if (!opened || !draftId || !dirtyRef.current) return;
+    const { saveSession } = latestRef.current;
     const clean = isModelClean(model, opened.sourcePages);
 
     setStatus(clean ? "saving" : "dirty");
@@ -340,13 +331,13 @@ export function useDraftSync(
     if (!clean) {
       operationLogTimerRef.current = window.setTimeout(() => {
         operationLogTimerRef.current = null;
-        if (conflictedDraftIdRef.current === draftId) return;
+        if (latestRef.current.saveSession !== saveSession || conflictedDraftIdRef.current === draftId) return;
         ownLogStampRef.current = Date.now();
         const result = writeOperationLog(
           draftId,
           model,
           ownLogStampRef.current,
-          draftVersionRef.current,
+          observedDraftVersion(opened),
         );
         if (result !== "written") {
           // The op-log second tier couldn't capture this doc (too large for
@@ -361,7 +352,6 @@ export function useDraftSync(
         }
       }, OPERATION_LOG_DEBOUNCE_MS);
     }
-    dirtyRef.current = true;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
 
     if (clean) {
@@ -370,6 +360,7 @@ export function useDraftSync(
     }
 
     timerRef.current = window.setTimeout(() => {
+      if (latestRef.current.saveSession !== saveSession) return;
       setStatus("saving");
       void drainLatestSave().catch(() => undefined);
     }, SAVE_DEBOUNCE_MS);
@@ -388,7 +379,7 @@ export function useDraftSync(
     }
     // Don't drain to disk while a restore decision is pending — that is
     // exactly the overwrite we are protecting the un-restored draft from.
-    if (disabled) return;
+    if (latestRef.current.disabled) return;
     // After a discard nothing is dirty, but a save it overtook may still be
     // undoing itself; a quit right after must not cut that short.
     if (!dirtyRef.current) return void (await saveDrainInFlightRef.current?.catch(() => undefined));
@@ -401,7 +392,7 @@ export function useDraftSync(
       const { draftId: logId, model: logModel } = latestRef.current;
       if (logId && conflictedDraftIdRef.current !== logId) {
         ownLogStampRef.current = Date.now();
-        const base = draftVersionRef.current;
+        const base = observedDraftVersion(latestRef.current.opened);
         writeOperationLog(logId, logModel, ownLogStampRef.current, base);
       }
     } else {
@@ -414,7 +405,7 @@ export function useDraftSync(
         logOpened &&
         conflictedDraftIdRef.current !== logId &&
         isModelClean(logModel, logOpened.sourcePages) &&
-        (draftVersionRef.current !== null || readOperationLog(logId))
+        (observedDraftVersion(logOpened) !== null || readOperationLog(logId))
       ) {
         cleanOperationLogStampRef.current = Math.max(
           Date.now(),
@@ -425,7 +416,7 @@ export function useDraftSync(
           logId,
           logModel,
           cleanOperationLogStampRef.current,
-          draftVersionRef.current,
+          observedDraftVersion(logOpened),
         );
       }
     }
@@ -436,7 +427,7 @@ export function useDraftSync(
       const refused = err instanceof DraftSaveError && err.kind === "conflict";
       if (throwOnError && !(refused && isExported?.())) throw err;
     }
-  }, [drainLatestSave, disabled, isExported]);
+  }, [drainLatestSave, isExported]);
 
   // Nothing is written: the other window's row stays, and no crash log was
   // kept since the refusal. The next edit is unsaved and protected again.
@@ -445,11 +436,15 @@ export function useDraftSync(
     if (!current || conflictedDraftIdRef.current !== current) return false;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = null;
+    // The store can already contain a refused edit whose React effects
+    // have not run. Discard that revision too, and only that revision.
+    const { model, undoStack, completedLiveOperationIds } = editorStore.getState();
+    discardedRef.current = { model, undoStack, completedLiveOperationIds };
     dirtyRef.current = false;
     discardGenerationRef.current += 1;
     setHoldsRefusedEdits(false);
     return true;
-  }, []);
+  }, [editorStore]);
 
   const flushNow = useCallback(
     () => flushPendingSave(false),
@@ -460,11 +455,14 @@ export function useDraftSync(
     [flushPendingSave],
   );
 
+  // Opening the original suspends saves. Escape can leave a new edit
+  // in memory without giving permission to replace the saved draft.
+  const visibleStatus: SaveStatus = disabled ? (undoCount ? "dirty" : "idle") : status;
   return useMemo(
     () => ({
-      status,
+      status: visibleStatus,
       hash,
-      lastTouched,
+      lastTouched: disabled ? null : lastTouched,
       error,
       errorKind,
       usedBytes,
@@ -477,6 +475,7 @@ export function useDraftSync(
       holdsRefusedEdits,
     }),
     [
+      disabled,
       discardRefusedEdits,
       error,
       errorKind,
@@ -488,7 +487,7 @@ export function useDraftSync(
       persisted,
       quotaBytes,
       realUsedBytes,
-      status,
+      visibleStatus,
       usedBytes,
     ],
   );

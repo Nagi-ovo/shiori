@@ -4,10 +4,8 @@ import type { PdfEditorStoreApi } from "../editor/store/store";
 import { removeTabEditorStore } from "../editor/store/tabStoreRegistry";
 import type { CapturedPdfTabPreview } from "../editor/tabPreview";
 import type { PdfDocument, PdfEngine } from "../pdf/engine/types";
-import {
-  captureSuspendedPdfSnapshot,
-  type SuspendedPdfSnapshot,
-} from "../storage/runtimeSessions";
+import type { SuspendedPdfSnapshot } from "../storage/runtimeSessions";
+import { capturePdfSession } from "./intake/pdfRecovery";
 import { pdfViewFromStore } from "./pdfView";
 import type { WorkspaceRuntimeTab } from "./types";
 import type { WorkspaceStore } from "./workspaceStore";
@@ -94,7 +92,7 @@ export function createPdfRuntime(ports: PdfRuntimePorts) {
     await sessions.put({
       tabId,
       bytes: state.opened.bytes,
-      snapshot: captureSuspendedPdfSnapshot(editor),
+      snapshot: capturePdfSession({ tab, editor }),
       lastTouched: tab.updatedAt,
     });
     const tabStillExists = findTab(tabId) !== undefined;
@@ -119,6 +117,10 @@ export function createPdfRuntime(ports: PdfRuntimePorts) {
     store.getState().updateTab(tabId, (current) => ({
       ...current,
       status: "suspended",
+      // The verified snapshot now carries the decision. Release the draft
+      // history and original model along with the editor.
+      draftRestore: undefined,
+      restoredDraft: undefined,
       pdfView: pdfViewFromStore(editor),
       suspendedSnapshotKey: exportSnapshotKey(state.model),
     }));

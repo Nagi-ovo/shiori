@@ -43,11 +43,14 @@ export async function legacyDraftBytesById(): Promise<Map<string, number>> {
 //     (the browser's estimate is approximate, and other databases on this
 //     origin — shiori-workspace — consume the same budget without appearing
 //     in these rows)
-export async function evictAfterQuotaFailure(
-  capBytes: number,
-  protectId: string,
-  incomingBytes: number,
-): Promise<boolean> {
+export async function evictAfterQuotaFailure({
+  capBytes, protectId, incomingBytes, canWrite,
+}: {
+  capBytes: number;
+  protectId: string;
+  incomingBytes: number;
+  canWrite?: () => boolean;
+}): Promise<boolean> {
   const rows = await db.draftModels.toArray();
   const stored = rows.reduce((sum, row) => sum + row.storageBytes, 0);
 
@@ -71,16 +74,21 @@ export async function evictAfterQuotaFailure(
     0,
     Math.min(byAppCap, byBrowserQuota, byProgress),
   );
-  return enforceQuota(capBytes, protectId, target);
+  // A storage estimate can outlast the editor's authority to save.
+  if (canWrite && !canWrite()) return false;
+  return enforceQuota({ capBytes, protectId, targetBytes: target, canWrite });
 }
 
 // Evict oldest drafts until total bytes <= targetBytes (the cap by default),
 // never the one being written (`protectId`) nor one an open tab holds.
-export async function enforceQuota(
-  capBytes: number,
-  protectId?: string,
-  targetBytes: number = capBytes,
-): Promise<boolean> {
+export async function enforceQuota({
+  capBytes, protectId, targetBytes = capBytes, canWrite,
+}: {
+  capBytes: number;
+  protectId?: string;
+  targetBytes?: number;
+  canWrite?: () => boolean;
+}): Promise<boolean> {
   const rows = await db.draftModels.orderBy("lastTouched").toArray();
   // Legacy v1 rows are counted here for the same reason totalBytes counts
   // them: they occupy the origin's quota even though only the v2 tables
@@ -97,13 +105,16 @@ export async function enforceQuota(
     // Delete the legacy v1 row too: the v2 upgrade keeps it as a safety copy
     // and get() falls back to it, so dropping only the v2 tables would let an
     // evicted draft be resurrected (and make the eviction notice a lie).
-    await db.transaction("rw", db.drafts, db.pdfBlobs, db.draftModels, async () => {
+    const removed = await db.transaction("rw", db.drafts, db.pdfBlobs, db.draftModels, async () => {
+      if (canWrite && !canWrite()) return false;
       await Promise.all([
         db.drafts.delete(r.id),
         db.pdfBlobs.delete(r.id),
         db.draftModels.delete(r.id),
       ]);
+      return true;
     });
+    if (!removed) break;
     clearOperationLog(r.id);
     total -= r.storageBytes + (legacyBytesById.get(r.id) ?? 0);
     evictedNames.push(r.fileName);

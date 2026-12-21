@@ -188,7 +188,7 @@ describe("openPdf", () => {
     await openPdf(pdf("paper.pdf"), { tabId, runtimeSnapshot: snapshot, skipDuplicateCheck: true }, ports);
 
     const { opened } = editors.get(tabId!)!.getState();
-    expect(observedDraftVersion(opened, null)).toEqual({ lastTouched: 5, revision: "seen" });
+    expect(observedDraftVersion(opened)).toEqual({ lastTouched: 5, revision: "seen" });
   });
 
   test("a saved draft is restored silently, with a way back to the original", async () => {

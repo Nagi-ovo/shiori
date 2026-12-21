@@ -105,6 +105,36 @@ describe("useDraftSync disabled gate", () => {
     await drafts.remove(HASH);
   });
 
+  test("resuming after reviewing a newer draft saves against the approved revision", async () => {
+    const { useEditorStore } = await import("../store/store");
+    const { default: drafts } = await import("../../storage/drafts");
+    const { rememberDraftVersion } = await import("../../storage/draftVersions");
+    const { useDraftSync } = await import("./useDraftSync");
+    await drafts.remove(HASH);
+    openDirtyDoc(useEditorStore);
+    const opened = useEditorStore.getState().opened;
+    if (!opened) throw new Error("Missing test document");
+    const view = renderHook(
+      ({ disabled }) => useDraftSync(HASH, disabled),
+      { initialProps: { disabled: true } },
+    );
+    try {
+      // Another window saves while the decision is open. The user accepts
+      // that version and adds a mark in the same editor, without a remount.
+      const approved = await drafts.put({
+        id: HASH, fileName: opened.fileName, fileSize: opened.fileSize,
+        pdfBytes: opened.bytes, model: { pages: [page], overlays: [] }, lastTouched: 19,
+      });
+      rememberDraftVersion({ doc: opened.doc, version: approved });
+      view.rerender({ disabled: false });
+      await act(async () => { await view.result.current.flushNowOrThrow(); });
+      expect((await drafts.get(HASH))?.model.overlays.map((o) => o.id)).toEqual(["h1"]);
+    } finally {
+      view.unmount();
+      await drafts.remove(HASH);
+    }
+  });
+
   test("full Undo removes the old draft but preserves the Live receipt ledger", async () => {
     const { useEditorStore } = await import("../store/store");
     const { default: drafts } = await import("../../storage/drafts");
@@ -264,8 +294,8 @@ describe("useDraftSync disabled gate", () => {
     );
     await drafts.remove(HASH);
     clearOperationLog(HASH);
-    const originalPut = drafts.put;
-    drafts.put = () => new Promise(() => {});
+    const originalPut = drafts.putIfCurrent;
+    drafts.putIfCurrent = () => new Promise(() => {});
 
     try {
       openDirtyDoc(useEditorStore);
@@ -278,7 +308,7 @@ describe("useDraftSync disabled gate", () => {
       ).toEqual(["h1"]);
       view.unmount();
     } finally {
-      drafts.put = originalPut;
+      drafts.putIfCurrent = originalPut;
       clearOperationLog(HASH);
       await drafts.remove(HASH);
     }
@@ -302,12 +332,12 @@ describe("useDraftSync disabled gate", () => {
     expect(await drafts.get(HASH)).toBeTruthy();
     expect(readOperationLog(HASH)).toBeNull();
 
-    const originalRemove = drafts.removeDraftPreservingLiveOperationReceiptsIfVersion;
+    const originalRemove = drafts.removeIfCurrent;
     let releaseRemoval!: () => void;
     const held = new Promise<void>((resolve) => {
       releaseRemoval = resolve;
     });
-    drafts.removeDraftPreservingLiveOperationReceiptsIfVersion = async (...args) => {
+    drafts.removeIfCurrent = async (...args) => {
       await held;
       return originalRemove(...args);
     };
@@ -316,7 +346,7 @@ describe("useDraftSync disabled gate", () => {
       void view.result.current.flushNow();
     });
     const restore = async () => {
-      drafts.removeDraftPreservingLiveOperationReceiptsIfVersion = originalRemove;
+      drafts.removeIfCurrent = originalRemove;
       view.unmount();
       clearOperationLog(HASH);
       await drafts.remove(HASH);
@@ -383,9 +413,9 @@ describe("useDraftSync disabled gate", () => {
     const { useEditorStore } = await import("../store/store");
     const { default: drafts } = await import("../../storage/drafts");
     const { useDraftSync } = await import("./useDraftSync");
-    const originalPut = drafts.put;
+    const originalPut = drafts.putIfCurrent;
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    drafts.put = async () => {
+    drafts.putIfCurrent = async () => {
       throw new Error("simulated-write-failure");
     };
 
@@ -407,7 +437,7 @@ describe("useDraftSync disabled gate", () => {
       view.unmount();
     } finally {
       consoleError.mockRestore();
-      drafts.put = originalPut;
+      drafts.putIfCurrent = originalPut;
       await drafts.remove(HASH);
     }
   });
@@ -418,7 +448,7 @@ describe("useDraftSync disabled gate", () => {
     const { useDraftSync } = await import("./useDraftSync");
     await drafts.remove(HASH);
 
-    const originalPut = drafts.put;
+    const originalPut = drafts.putIfCurrent;
     let releaseFirstWrite!: () => void;
     const firstWriteGate = new Promise<void>((resolve) => {
       releaseFirstWrite = resolve;
@@ -426,13 +456,13 @@ describe("useDraftSync disabled gate", () => {
     let putCalls = 0;
     let activeWrites = 0;
     let maxActiveWrites = 0;
-    drafts.put = async (incoming) => {
+    drafts.putIfCurrent = async (incoming) => {
       putCalls += 1;
       activeWrites += 1;
       maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
       try {
         if (putCalls === 1) await firstWriteGate;
-        await originalPut(incoming);
+        return await originalPut(incoming);
       } finally {
         activeWrites -= 1;
       }
@@ -477,7 +507,7 @@ describe("useDraftSync disabled gate", () => {
       view.unmount();
     } finally {
       releaseFirstWrite();
-      drafts.put = originalPut;
+      drafts.putIfCurrent = originalPut;
       await drafts.remove(HASH);
     }
   });

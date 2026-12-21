@@ -53,10 +53,7 @@ type AppDialogsProps = {
   doc: PdfDocument;
   showFind: boolean;
   setShowFind: (v: boolean) => void;
-  pendingRestore: { file: { name: string }; lastTouched: number } | null;
-  onRestoreDraft: () => void;
-  onDeferDraft: () => void;
-  onDiscardDraft: () => void;
+  draftPrompt: ComponentProps<typeof RestoreDraftDialog> | null;
 };
 
 /**
@@ -96,10 +93,7 @@ export function AppDialogs({
   doc,
   showFind,
   setShowFind,
-  pendingRestore,
-  onRestoreDraft,
-  onDeferDraft,
-  onDiscardDraft,
+  draftPrompt,
 }: AppDialogsProps) {
   const pages = useEditorStore((state) => state.model.pages);
   const opened = useEditorStore((state) => state.opened);
@@ -163,16 +157,7 @@ export function AppDialogs({
         open={showFind}
         onClose={() => setShowFind(false)}
       />
-      {pendingRestore ? (
-        <RestoreDraftDialog
-          open
-          fileName={pendingRestore.file.name}
-          lastTouched={pendingRestore.lastTouched}
-          onRestore={onRestoreDraft}
-          onCancel={onDeferDraft}
-          onDiscard={onDiscardDraft}
-        />
-      ) : null}
+      {draftPrompt ? <RestoreDraftDialog {...draftPrompt} /> : null}
     </>
   );
 }

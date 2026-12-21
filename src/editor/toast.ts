@@ -126,7 +126,8 @@ export const toast = {
     return () => dismiss(id);
   },
   showActions(message: string, actions: ToastAction[], detail?: string) {
-    push({ message, detail, tone: "info", actions }, 8000);
+    const id = push({ message, detail, tone: "info", actions }, 8000);
+    return () => dismiss(id);
   },
   error(message: string, detail?: string) {
     push({ message, detail, tone: "error" }, 5200);

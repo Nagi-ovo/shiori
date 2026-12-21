@@ -47,6 +47,12 @@ export const SUSPENDED_PDF_SNAPSHOT_VERSION = 1 as const;
 export const RUNTIME_SESSION_CAP_BYTES = 1024 * 1024 * 1024;
 let runtimeSessionCapBytes = RUNTIME_SESSION_CAP_BYTES;
 
+// The editor's model is in the snapshot. Keep only a reference to a
+// separate draft so a later edit or deletion is respected on return.
+export type SuspendedDraftState =
+  | { kind: "current" }
+  | { kind: "restored" | "pending" | "deferred"; sourceId: string; draftId: string };
+
 export type SuspendedPdfSnapshot = {
   version: typeof SUSPENDED_PDF_SNAPSHOT_VERSION;
   sourcePages: PageModel[];
@@ -75,6 +81,8 @@ export type SuspendedPdfSnapshot = {
   // own row from one another window wrote meanwhile. Absent in snapshots
   // from older builds.
   draftVersion?: DraftWriteVersion | null;
+  /** Older snapshots have no decision. Compare the models before writing. */
+  draftState?: SuspendedDraftState;
 };
 
 export type RuntimeSessionRecord = {
@@ -128,7 +136,7 @@ export function captureSuspendedPdfSnapshot(
     textDefaults: { ...state.textDefaults },
     showThumbs: state.showThumbs,
     readerMode: state.readerMode,
-    draftVersion: observedDraftVersion(state.opened, null),
+    draftVersion: observedDraftVersion(state.opened),
   };
 }
 
@@ -405,10 +413,21 @@ function validStoredFields(model: unknown): boolean {
   return isRecord(model) && (model.formEdits === undefined || isFormEdits(model.formEdits));
 }
 
+function isSuspendedDraftState(value: unknown): value is SuspendedDraftState {
+  if (!isRecord(value)) return false;
+  if (value.kind === "current") return true;
+  return (
+    (value.kind === "deferred" || value.kind === "pending" || value.kind === "restored") &&
+    typeof value.sourceId === "string" && value.sourceId.length > 0 &&
+    typeof value.draftId === "string" && value.draftId.length > 0
+  );
+}
+
 function isSuspendedPdfSnapshot(snapshot: unknown): snapshot is SuspendedPdfSnapshot {
   if (!isRecord(snapshot)) return false;
   return (
     snapshot.version === SUSPENDED_PDF_SNAPSHOT_VERSION &&
+    (snapshot.draftState === undefined || isSuspendedDraftState(snapshot.draftState)) &&
     Array.isArray(snapshot.sourcePages) &&
     validStoredFields(snapshot.model) &&
     Array.isArray(snapshot.selectedIds) &&
