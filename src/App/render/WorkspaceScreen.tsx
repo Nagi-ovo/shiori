@@ -118,6 +118,11 @@ export function WorkspaceScreen({
     onHome: () => {
       void tabFlows.goHome();
     },
+    onCloseTab: activeTabId
+      ? () => {
+          void tabFlows.close(activeTabId);
+        }
+      : undefined,
     onOpen: () => {
       void acquisition.pick();
     },

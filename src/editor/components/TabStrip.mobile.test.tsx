@@ -94,17 +94,22 @@ describe("TabStrip mobile scrolling", () => {
     );
 
     const tablist = view.getByRole("tablist");
+    const scrollport = view.container.querySelector<HTMLElement>("[data-mobile-tab-scrollport]")!;
     const renderedTabs = view.getAllByRole("tab");
     const newTabButton = view.getByRole("button", { name: "Open document" });
+    const closeButton = view.getByRole("button", { name: "Close “document-0.pdf”" });
 
     expect(renderedTabs).toHaveLength(TABS.length);
     expect(view.queryByRole("button", { name: /more tabs/i })).toBeNull();
-    expect(tablist.style.overflowX).toBe("auto");
-    expect(tablist.style.touchAction).toBe("pan-x");
-    expect(newTabButton.parentElement).not.toBe(tablist);
+    expect(tablist.querySelector('[role="status"]')).toBeNull();
+    expect(scrollport.style.overflowX).toBe("auto");
+    expect(scrollport.style.touchAction).toBe("pan-x");
+    expect(newTabButton.parentElement).not.toBe(scrollport);
     expect(newTabButton.style.flex).toBe("0 0 auto");
+    expect(Number.parseInt(closeButton.style.width, 10)).toBeGreaterThanOrEqual(32);
     for (const tab of renderedTabs) {
-      expect(tab.style.flex).toBe("0 0 auto");
+      const slot = tab.closest<HTMLElement>(".shioriTab")!;
+      expect(slot.style.flex).toBe("0 0 auto");
     }
   });
 });

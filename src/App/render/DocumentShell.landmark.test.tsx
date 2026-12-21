@@ -1,10 +1,13 @@
 import "../../test/setupDom";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import i18n from "../../i18n";
 import { DocumentShell, MAIN_LANDMARK_ID } from "./DocumentShell";
 
-function renderShell() {
+const originalMatchMedia = window.matchMedia;
+const originalObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+
+function renderShell(overrides: Partial<Parameters<typeof DocumentShell>[0]> = {}) {
   return render(
     <DocumentShell
       documentKind="pdf"
@@ -16,12 +19,13 @@ function renderShell() {
       onOpenShortcuts={() => {}}
       workspaceSwitcher={null}
       navigator={null}
-      tabStrip={null}
+      tabStrip={<div data-testid="tab-strip">tabs</div>}
       tabCount={1}
       viewport={<div data-testid="viewport">page</div>}
       railDoc={null}
       showRail={false}
       onCloseRail={() => {}}
+      {...overrides}
     />,
   );
 }
@@ -34,6 +38,12 @@ describe("DocumentShell landmarks", () => {
   afterEach(() => {
     cleanup();
     document.body.replaceChildren();
+    window.matchMedia = originalMatchMedia;
+    if (originalObserver) {
+      Object.defineProperty(globalThis, "ResizeObserver", originalObserver);
+    } else {
+      Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
   });
 
   // The app was an untagged div tree: no <main>, no skip link. Every visit
@@ -65,5 +75,37 @@ describe("DocumentShell landmarks", () => {
     const view = renderShell();
     const main = view.container.querySelector("main")!;
     expect(main.getAttribute("tabindex")).toBe("-1");
+  });
+
+  test("compact 639 px single-tab shell exposes Close tab in TopBar and hands off to TabStrip with two tabs", () => {
+    window.matchMedia = (query) => ({
+      ...originalMatchMedia.call(window, query),
+      matches: query.includes("max-width"),
+    });
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{
+            target, contentRect: new window.DOMRectReadOnly(0, 0, 623, 48),
+            contentBoxSize: [], borderBoxSize: [], devicePixelContentBoxSize: [],
+          }],
+          this,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+
+    let closed = 0;
+    const single = renderShell({ tabCount: 1, onCloseTab: () => { closed += 1; } });
+    expect(single.queryByTestId("tab-strip")).toBeNull();
+    fireEvent.click(single.getByRole("button", { name: "Close “annual-report.pdf”" }));
+    expect(closed).toBe(1);
+    single.unmount();
+
+    const multi = renderShell({ tabCount: 2, onCloseTab: () => { closed += 1; } });
+    expect(multi.getByTestId("tab-strip")).toBeTruthy();
+    expect(multi.queryByRole("button", { name: "Close “annual-report.pdf”" })).toBeNull();
   });
 });

@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { nanoid } from "nanoid";
 import {
   useAppStore,
   useEditorStore,
   type PdfEditorStoreApi,
 } from "../store/store";
-import { rotatedSize } from "../../pdf/geometry/coords";
+import { toast } from "../toast";
 import { dismissUndoNotice, useAnnotationEdits } from "../undoableEdits";
 import { isModalOpen } from "./useModalFocus";
-import { finishCreationDrag } from "./overlays/overlayCreation";
-import {
-  RECT_KEYBOARD_HEIGHT_PT,
-  RECT_KEYBOARD_WIDTH_PT,
-} from "./overlays/overlayConstants";
+import { createKeyboardOverlay } from "./overlays/overlayCreation";
 import { requestPrint } from "../viewport/requestPrint";
 import { zoomStepDown, zoomStepUp } from "../viewport/zoomCommands";
 import { nudgeOverlays } from "../overlays/nudge";
@@ -40,7 +37,18 @@ export function useCanvasKeyboard({
   panRef: { current: unknown };
 }): void {
   const annotations = useAnnotationEdits();
-  useLayoutEffect(() => () => dismissUndoNotice(editorStore), [editorStore]);
+  const { t } = useTranslation();
+  // True while the physical Enter press that placed an annotation (or showed
+  // the unavailable hint) is still held down, so auto-repeat neither places
+  // duplicates nor inserts unwanted newlines into a newly focused text box.
+  const placementEnterHeldRef = useRef(false);
+  const dismissPlacementHint = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => {
+    dismissPlacementHint.current?.();
+    dismissPlacementHint.current = null;
+    placementEnterHeldRef.current = false;
+    dismissUndoNotice(editorStore);
+  }, [editorStore]);
   const nudgeSelected = useEditorStore((s) => s.nudgeSelected);
   const nudgeSelectedNoHistory = useEditorStore((s) => s.nudgeSelectedNoHistory);
   const beginHistoryStep = useEditorStore((s) => s.beginHistoryStep);
@@ -84,69 +92,6 @@ export function useCanvasKeyboard({
       document.removeEventListener("focusin", onFocusIn, true);
     };
   }, []);
-
-  // Place the armed tool at the centre of the active page, without a pointer.
-  // A zero-extent drag is deliberate: finishCreationDrag routes anything below
-  // the minimum size through the same path a tap takes, which is where each
-  // tool's default dimensions already live. So this reuses the exact geometry,
-  // defaults and overlay construction the mouse path uses — no second
-  // definition of "what a new note looks like" to drift out of sync.
-  //
-  // Returns whether it placed anything, so the caller only swallows the key
-  // when something actually happened.
-  const placeArmedToolAtPageCentre = useCallback((): boolean => {
-    const state = editorStore.getState();
-    const appState = useAppStore.getState();
-    const kind = state.tool;
-    // `ink` is a freehand path with no meaningful default shape, and area
-    // `highlight` has a better keyboard route already: select text, then use
-    // the selection popup. Everything else places a default-sized overlay.
-    if (
-      kind !== "rect" &&
-      kind !== "note" &&
-      kind !== "text" &&
-      kind !== "stamp" &&
-      kind !== "signature"
-    ) {
-      return false;
-    }
-    if (kind === "signature" && !appState.activeSignature) return false;
-    const page = state.model.pages.find((p) => p.id === state.activePageId);
-    if (!page) return false;
-
-    const size = rotatedSize(page.widthPt, page.heightPt, page.rotation);
-    const centreX = (size.width * state.scale) / 2;
-    const centreY = (size.height * state.scale) / 2;
-    // Note, text, stamp and signature all define a tap size, so a zero-extent
-    // drag is enough. Rectangle deliberately yields nothing on a tap — a stray
-    // click must not leave a stray box — so keyboard placement supplies its
-    // own extent from the one constant that owns that decision.
-    const halfW =
-      kind === "rect" ? (RECT_KEYBOARD_WIDTH_PT * state.scale) / 2 : 0;
-    const halfH =
-      kind === "rect" ? (RECT_KEYBOARD_HEIGHT_PT * state.scale) / 2 : 0;
-    const creation = finishCreationDrag({
-      drag: {
-        kind,
-        startX: centreX - halfW,
-        startY: centreY - halfH,
-        curX: centreX + halfW,
-        curY: centreY + halfH,
-      },
-      page,
-      scale: state.scale,
-      annotDefaults: appState.annotDefaults,
-      textDefaults: state.textDefaults,
-      activeSignature: appState.activeSignature,
-      makeId: nanoid,
-    });
-    if (creation.kind !== "overlay") return false;
-
-    annotations.place(creation);
-    return true;
-    // Everything else is read through editorStore.getState() at call time, so
-    // this stays stable across the store updates it causes.
-  }, [annotations, editorStore]);
 
   useEffect(() => {
     // Applies a command; false when the document's state made it a no-op,
@@ -227,18 +172,38 @@ export function useCanvasKeyboard({
           annotations.removeSelected();
           // Delete never claimed the key.
           return false;
-        case "placeArmedTool":
-          // Putting an annotation down was the one step of the whole flow
-          // with no keyboard path: arming, moving and deleting all had keys,
-          // but creating an overlay sat behind pointerdown→pointerup.
-          return placeArmedToolAtPageCentre();
+        case "placeArmedTool": {
+          const page = state.model.pages.find((p) => p.id === state.activePageId);
+          if (!page) return false;
+          const { annotDefaults, activeSignature } = useAppStore.getState();
+          const creation = createKeyboardOverlay({
+            tool: state.tool,
+            scroller: scrollerRef.current,
+            page,
+            scale: state.scale,
+            annotDefaults,
+            textDefaults: state.textDefaults,
+            activeSignature,
+            makeId: nanoid,
+          });
+          if (creation.kind === "none") return false;
+          placementEnterHeldRef.current = true;
+          if (creation.kind === "unavailable") {
+            dismissPlacementHint.current = toast.hint(t("toast.placementUnavailable"));
+            return true;
+          }
+          dismissPlacementHint.current?.();
+          dismissPlacementHint.current = null;
+          annotations.place(creation);
+          return true;
+        }
         case "shortcuts":
           setShowShortcuts(true);
           return true;
         case "escape":
           // Esc returns to the select tool (a dialog's own Esc closes it;
           // keys never reach here while one is open, see onKey).
-          if (state.tool === "select") return false;
+          if (state.tool === "select" || state.readerMode || useAppStore.getState().showFind) return false;
           setTool("select");
           return true;
         case "tool":
@@ -257,11 +222,28 @@ export function useCanvasKeyboard({
           return false;
       }
     };
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Enter") return;
+      if (!e.repeat) {
+        placementEnterHeldRef.current = false;
+        return;
+      }
+      if (placementEnterHeldRef.current && !e.isComposing && e.keyCode !== 229 && !isModalOpen()) {
+        // Prevent auto-repeat from the placement press while leaving
+        // propagation intact so descendant listeners stay observable.
+        e.preventDefault();
+      }
+    };
+    const onKeyUpCapture = (e: KeyboardEvent) => {
+      if (e.key === "Enter") placementEnterHeldRef.current = false;
+    };
     const onKey = (e: KeyboardEvent) => {
       // Dialogs own their shortcuts even with focus on the panel. Widgets
       // such as the tab strip also claim arrows before they reach the canvas.
-      if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
-      const targetFocusedByPointer = e.target === pointerFocusedRef.current;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || isModalOpen()) return;
+      if (e.altKey && e.key === "Enter") return;
+      const targetFocusedByPointer = e.target === pointerFocusedRef.current &&
+        !(e.target instanceof HTMLButtonElement && e.target.classList.contains("shioriReaderExit"));
       const command = resolveCanvasKey({
         key: e.key,
         code: e.code,
@@ -291,17 +273,22 @@ export function useCanvasKeyboard({
       if (arrowDelta(e.key)) arrowNudgeHeldRef.current = false;
       if (e.code === "Space") releasePan();
     };
+    window.addEventListener("keydown", onKeyDownCapture, true);
+    window.addEventListener("keyup", onKeyUpCapture, true);
     window.addEventListener("keydown", onKey);
     // An arrow held while the window loses focus (Cmd+Tab) sends its keyup
     // elsewhere. Left set, the latch skipped the history step of every
     // later nudge, which kept a stale redo entry that Redo swapped in.
     const onBlur = () => {
       arrowNudgeHeldRef.current = false;
+      placementEnterHeldRef.current = false;
       if (spaceHeldRef.current) releasePan();
     };
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("keydown", onKeyDownCapture, true);
+      window.removeEventListener("keyup", onKeyUpCapture, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -324,7 +311,7 @@ export function useCanvasKeyboard({
     setShowGoToPage,
     setScale,
     setFitMode,
-    placeArmedToolAtPageCentre,
+    t,
     setSpacePan,
     setPanning,
     panRef,
@@ -353,7 +340,10 @@ function scrollPdfWithKey({
     target instanceof HTMLButtonElement &&
     !target.hasAttribute("role") &&
     target.closest("[data-shiori-toolbar-flow]");
-  if (target !== document.body && target !== scroller.closest("main") && !toolbarClick) return false;
+  const readerExit = target instanceof HTMLButtonElement && target.classList.contains("shioriReaderExit");
+  if (target !== document.body && target !== scroller.closest("main") && !toolbarClick && !readerExit) {
+    return false;
+  }
 
   if (arrow) {
     if (arrow.x) scroller.scrollLeft += arrow.x * 40;

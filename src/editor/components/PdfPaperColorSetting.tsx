@@ -25,7 +25,6 @@ export function PdfPaperColorSetting({ color, onChange }: Props) {
       }}
     >
       <ThemeColorControl
-        key={`${color}:${resolved.color}`}
         label={t("settings.pdfPaperCustom")}
         value={color === EVERFOREST_PDF_PAPER ? null : color}
         resolvedColor={resolved.color}

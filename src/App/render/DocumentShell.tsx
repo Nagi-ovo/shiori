@@ -25,6 +25,7 @@ type Props = {
   readerMode?: boolean;
   navigatorOpen: boolean;
   onHome: () => void;
+  onCloseTab?: () => void;
   onOpen?: () => void;
   onOpenSettings: () => void;
   onOpenShortcuts: () => void;
@@ -65,6 +66,7 @@ function DocumentShellComponent({
   readerMode = false,
   navigatorOpen,
   onHome,
+  onCloseTab,
   onOpen,
   onOpenSettings,
   onOpenShortcuts,
@@ -135,6 +137,7 @@ function DocumentShellComponent({
           onToggleTerminal={onToggleTerminal}
           onToggleBrowser={onToggleBrowser}
           onGoHome={onHome}
+          onCloseTab={identityRow === "fileName" ? onCloseTab : undefined}
           onFind={onFind}
           onPrint={onPrint}
           exportNeedsAttention={exportStatus.kind === "needsExport"}

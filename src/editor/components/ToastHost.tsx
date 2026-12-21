@@ -2,10 +2,11 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { T, WINDOW_LAYERS } from "../../design/tokens";
 import { Ic } from "./icons";
-import { subscribe, toast, type ToastItem } from "../toast";
+import { formatToastAnnouncement, subscribe, toast, type ToastItem } from "../toast";
 
 export function ToastHost() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const [current, setCurrent] = useState<ToastItem[]>([]);
   useEffect(() => subscribe(setCurrent), []);
   // Translate here so pending notices follow a language change and callers
@@ -59,11 +60,11 @@ export function ToastHost() {
   });
   const politeText = display
     .filter((i) => i.tone !== "error")
-    .map(toAnnouncementText)
+    .map((item) => formatToastAnnouncement({ message: item.message, detail: item.detail, language }))
     .join("\n");
   const assertiveText = display
     .filter((i) => i.tone === "error")
-    .map(toAnnouncementText)
+    .map((item) => formatToastAnnouncement({ message: item.message, detail: item.detail, language }))
     .join("\n");
   return (
     <div
@@ -101,24 +102,26 @@ export function ToastHost() {
             font: `500 12.5px/1.35 ${T.sans}`,
             boxShadow: "0 14px 40px rgba(10,8,6,0.28)",
             pointerEvents: "auto",
-            maxWidth: 420,
+            maxWidth: i.tone === "hint" ? "min(420px, 100vw - 40px)" : 420,
             minWidth: 200,
             animation: "opxToastIn 180ms ease",
           }}
         >
           <style>{`@keyframes opxToastIn { from { transform: translateY(8px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }`}</style>
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-            <span
-              style={{
-                flex: "0 0 auto",
-                marginTop: 1,
-                color: i.tone === "error" ? "#ffd7d0" : T.cream,
-              }}
-            >
-              {/* Not an X: a status glyph shaped like a close button reads as
-                  one, and clicking it did nothing (reported on Windows). */}
-              {i.tone === "error" ? <Ic.alert /> : <Ic.check />}
-            </span>
+            {i.tone !== "hint" && (
+              <span
+                style={{
+                  flex: "0 0 auto",
+                  marginTop: 1,
+                  color: i.tone === "error" ? "#ffd7d0" : T.cream,
+                }}
+              >
+                {/* Not an X: a status glyph shaped like a close button reads as
+                    one, and clicking it did nothing (reported on Windows). */}
+                {i.tone === "error" ? <Ic.alert /> : <Ic.check />}
+              </span>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ wordBreak: "break-word" }}>{i.message}</div>
               {i.detail ? (
@@ -211,11 +214,6 @@ export function ToastHost() {
       ))}
     </div>
   );
-}
-
-// Display items have already resolved structured payloads to strings.
-function toAnnouncementText(item: { message: string; detail?: string }): string {
-  return item.detail ? `${item.message}. ${item.detail}` : item.message;
 }
 
 const VISUALLY_HIDDEN = {

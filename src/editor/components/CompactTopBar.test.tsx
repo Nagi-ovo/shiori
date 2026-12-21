@@ -268,3 +268,28 @@ test("an overflow action fires once and returns to its trigger", () => {
   checkFocus(view.getByRole("button", { name: "More tools" }));
   expect(view.queryByRole("menu")).toBeNull();
 });
+
+test("compact single-tab window at 639 px exposes an inline Close tab control while Home leaves the tab open", () => {
+  const calls: string[] = [];
+  width = 623;
+  const view = render(
+    <TopBar
+      {...base}
+      tabCount={1}
+      onGoHome={() => calls.push("home")}
+      onCloseTab={() => calls.push("close")}
+    />,
+  );
+  const close = view.getByRole("button", { name: "Close “annual-report.pdf”" });
+  expect(close.style.width).toBe("44px");
+  fireEvent.click(view.getByRole("button", { name: /Back to home/i }));
+  fireEvent.click(close);
+  expect(calls).toEqual(["home", "close"]);
+
+  // At 320 px narrow phone width, the single-tab Close action stays reachable in More.
+  resize(304);
+  expect(view.queryByRole("button", { name: "Close “annual-report.pdf”" })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "More tools" }));
+  fireEvent.click(view.getByRole("menuitem", { name: "Close “annual-report.pdf”" }));
+  expect(calls).toEqual(["home", "close", "close"]);
+});

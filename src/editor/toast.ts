@@ -5,7 +5,7 @@
 // Components subscribe via <ToastHost /> — see editor/components/ToastHost.tsx.
 import type { DraftFailure } from "./hooks/draftSyncState";
 
-export type ToastTone = "info" | "error";
+export type ToastTone = "info" | "hint" | "error";
 
 export type ToastAction = { label: string; onClick: () => void };
 
@@ -126,6 +126,12 @@ export const toast = {
   show(message: ToastMessage, detail?: string) {
     push({ message, detail, tone: "info" });
   },
+  // Guidance is neither a confirmation nor an interrupting error. Its
+  // owner can withdraw it as soon as the reader completes the action.
+  hint(message: string) {
+    const id = push({ message, tone: "hint" });
+    return () => dismiss(id);
+  },
   // The owner can withdraw an action early. Expiry, eviction and manual
   // dismissal release the same resources as an explicit withdrawal.
   showAction({ message, action, onDismiss }: {
@@ -202,3 +208,27 @@ export const toast = {
   },
   dismiss,
 };
+
+const TRAILING_ASCII_STOP = /[.!?:…][)"'”’\]]*$/u;
+const TRAILING_CJK_STOP = /[。！？：…][）”’」』】]*$/u;
+
+// Join a toast title and detail for live regions without duplicating a trailing
+// stop, using each language's natural sentence separator when none is present.
+export function formatToastAnnouncement({
+  message,
+  detail,
+  language,
+}: {
+  message: string;
+  detail?: string;
+  language: string;
+}): string {
+  const head = message.trim();
+  const tail = detail?.trim() ?? "";
+  if (!head) return tail;
+  if (!tail) return head;
+  if (TRAILING_CJK_STOP.test(head)) return `${head}${tail}`;
+  if (TRAILING_ASCII_STOP.test(head)) return `${head} ${tail}`;
+  const isCjk = language.startsWith("ja") || language.startsWith("zh");
+  return isCjk ? `${head}。${tail}` : `${head}. ${tail}`;
+}

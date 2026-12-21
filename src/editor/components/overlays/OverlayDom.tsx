@@ -53,6 +53,8 @@ import { contentFontFamilyCss, fontFamilyCss } from "./overlayTextStyle";
 import { LiveRevealText } from "./LiveRevealText";
 import { TextOverlayEditor } from "./TextOverlayEditor";
 import { textBoxSurface } from "./textBoxSurface";
+import { TEXT_LINE_HEIGHT_RATIO } from "./overlayConstants";
+import { useOverlayAutoHeight } from "./textAutoHeight";
 import {
   findActiveLiveOverlayReveal,
   liveRevealAnimationDelay,
@@ -86,6 +88,7 @@ type OverlayDomProps = {
     text: string,
   ) => void;
   onCalloutAutoHeight?: (overlay: CalloutOverlay, heightPt: number) => void;
+  onTextAutoHeight?: (overlay: TextOverlay, heightPt: number) => void;
   onMaybeSuppressEditDragBlur: (overlayId: string, now: number) => boolean;
   now: number;
   liveReveals?: readonly LiveOverlayRevealBatch[];
@@ -274,6 +277,7 @@ function OverlayDomImpl({
   onRotateHandlePointerDown,
   onDraftTextChange,
   onCalloutAutoHeight,
+  onTextAutoHeight,
   onMaybeSuppressEditDragBlur,
   now,
   liveReveals = [],
@@ -310,6 +314,11 @@ function OverlayDomImpl({
         onCalloutAutoHeight={
           onCalloutAutoHeight && overlay.type === "callout"
             ? (heightPt) => onCalloutAutoHeight(overlay, heightPt)
+            : undefined
+        }
+        onTextAutoHeight={
+          onTextAutoHeight && overlay.type === "text"
+            ? (heightPt) => onTextAutoHeight(overlay, heightPt)
             : undefined
         }
         onMaybeSuppressEditDragBlur={onMaybeSuppressEditDragBlur}
@@ -458,6 +467,7 @@ function TextOverlayDom({
   onRotateHandlePointerDown,
   onDraftTextChange,
   onCalloutAutoHeight,
+  onTextAutoHeight,
   onMaybeSuppressEditDragBlur,
   placeholder,
   rotateLabel,
@@ -482,6 +492,7 @@ function TextOverlayDom({
   onRotateHandlePointerDown: (e: PointerEvent, overlay: ResizableOverlay) => void;
   onDraftTextChange?: (text: string) => void;
   onCalloutAutoHeight?: (heightPt: number) => void;
+  onTextAutoHeight?: (heightPt: number) => void;
   onMaybeSuppressEditDragBlur: (overlayId: string, now: number) => boolean;
   placeholder: string;
   rotateLabel: string;
@@ -580,7 +591,7 @@ function TextOverlayDom({
   // original leading (usually 1.15–1.4×) and drifts further every line.
   const textLineHeight = isContentEdit
     ? contentTextLineHeightRatio(overlay)
-    : 1.45;
+    : TEXT_LINE_HEIGHT_RATIO;
   const fallbackFontFamily = isContentEdit
     ? overlay.renderedFont ?? contentFontFamilyCss(overlay.fontFamily)
     : fontFamilyCss(overlay.fontFamily);
@@ -619,38 +630,16 @@ function TextOverlayDom({
       ? overlay.firstLineIndentPt * scale
       : 0;
   const overlayText = overlay.text;
-  // Grow the label to its text as it is typed. Measured from the live
-  // textarea rather than a canvas: it already inherits the exact font,
-  // wrapping and padding the committed render uses, so the box can never
-  // disagree with what is inside it. Collapsing the control to zero first is
-  // the standard autosize trick — without it scrollHeight can only report
-  // growth, never that the text got shorter.
-  useLayoutEffect(() => {
-    if (!isCallout || !editing || !onCalloutAutoHeight) return;
-    // rAF-deferred: a measure-then-setState inside the effect body would trip
-    // both the impure-read and cascading-render lint rules.
-    const frame = window.requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      const previous = textarea.style.height;
-      textarea.style.height = "0px";
-      const contentPx = textarea.scrollHeight;
-      textarea.style.height = previous;
-      if (!Number.isFinite(contentPx) || contentPx <= 0) return;
-      onCalloutAutoHeight(
-        contentPx / Math.max(0.01, scale) + CALLOUT_LABEL_PADDING_Y_PT * 2,
-      );
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
-    isCallout,
+  useOverlayAutoHeight({
+    overlay,
     editing,
-    onCalloutAutoHeight,
-    overlayText,
-    p.width,
     scale,
+    widthPx: p.width,
     fontShorthand,
-  ]);
+    textareaRef,
+    onCalloutAutoHeight,
+    onTextAutoHeight,
+  });
   useLayoutEffect(() => {
     if (!contentEditing) return;
     // rAF-deferred: measuring + setState directly in the effect would both

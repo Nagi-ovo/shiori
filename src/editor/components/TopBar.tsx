@@ -29,6 +29,8 @@ export type TopBarProps = {
   onToggleTerminal?: () => void;
   onToggleBrowser?: () => void;
   onGoHome?: () => void;
+  /** Closes the active document when compact layout hides the tab strip. */
+  onCloseTab?: () => void;
   onFind?: () => void;
   onPrint?: () => void;
   exportNeedsAttention?: boolean;

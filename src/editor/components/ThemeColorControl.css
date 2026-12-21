@@ -1,0 +1,156 @@
+.shioriColorDisclosure {
+  width: 100%;
+  min-block-size: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--opx-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.shioriColorReset {
+  width: 100%;
+  min-block-size: 36px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--opx-ink);
+  cursor: pointer;
+  text-align: left;
+  font: 600 12px/1.25 var(--opx-font-sans);
+}
+
+.shioriColorReset[aria-pressed="true"] {
+  background: var(--opx-accentGhost);
+  color: var(--opx-accentText);
+}
+
+.shioriColorSwatches {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 8px;
+}
+
+.shioriColorSwatch {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  aspect-ratio: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--opx-rule);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 120ms ease;
+}
+
+.shioriColorSwatch[aria-pressed="true"] {
+  border-color: var(--opx-ink);
+  box-shadow: 0 0 0 2px var(--opx-surface), 0 0 0 3.5px var(--opx-ink);
+}
+
+.shioriColorCustomRow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.shioriColorCustomRow[data-has-apply="true"] {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+
+.shioriColorNative {
+  inline-size: 36px;
+  block-size: 36px;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-paper);
+  cursor: pointer;
+}
+
+.shioriColorHex {
+  min-inline-size: 0;
+  block-size: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-paper);
+  color: var(--opx-ink);
+  font: 500 12.5px/1 var(--opx-font-mono);
+}
+
+.shioriColorHex[aria-invalid="true"] {
+  border-color: var(--opx-rect);
+}
+
+.shioriColorApply {
+  min-block-size: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-surface);
+  color: var(--opx-ink2);
+  cursor: pointer;
+  font: 600 12px/1 var(--opx-font-sans);
+}
+
+@media (max-width: 959px), (any-pointer: coarse) {
+  .shioriColorDisclosure,
+  .shioriColorReset,
+  .shioriColorHex,
+  .shioriColorApply {
+    min-block-size: 44px;
+  }
+
+  .shioriColorHex {
+    block-size: 44px;
+  }
+
+  .shioriColorCustomRow {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .shioriColorCustomRow[data-has-apply="true"] {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .shioriColorNative {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
+.shioriColorDisclosure:focus-visible,
+.shioriColorReset:focus-visible,
+.shioriColorSwatch:focus-visible,
+.shioriColorNative:focus-visible,
+.shioriColorHex:focus-visible,
+.shioriColorApply:focus-visible {
+  outline: 2px solid var(--opx-accentText);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .shioriColorDisclosure:focus-visible,
+  .shioriColorReset:focus-visible,
+  .shioriColorSwatch:focus-visible,
+  .shioriColorNative:focus-visible,
+  .shioriColorHex:focus-visible,
+  .shioriColorApply:focus-visible {
+    outline-color: CanvasText;
+  }
+}

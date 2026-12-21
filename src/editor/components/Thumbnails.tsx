@@ -42,6 +42,8 @@ import { useIsMobile } from "../hooks/useIsMobile";
 import { usePageRemoval } from "../undoableEdits";
 import { pdfPaperColor } from "../../design/pdfPaperTone";
 import { useEscapeClose } from "./useEscapeClose";
+import { useMobilePagesDrawerDismiss } from "./mobileDrawerDismiss";
+import { PageMenuItem } from "./pageMenuItem";
 import { placePageMenu, type PageMenuPlacement } from "./pageMenuPlacement";
 import { pageMenuSafeInsets, pageMenuViewport } from "./pageMenuViewport";
 
@@ -114,12 +116,10 @@ export function Thumbnails({
   );
   const defaultItemHeight = heightEstimates[0] ?? 252;
 
-  // Escape goes through the shared overlay stack rather than a local keydown
-  // listener. The local one only called preventDefault, which Canvas's own
-  // Escape handler does not check, so dismissing this menu also disarmed the
-  // active tool: press `h`, right-click a page, press Escape, and the next
-  // drag selected text instead of highlighting. useEscapeClose listens in
-  // capture phase and stops the event dead.
+  // Register the mobile Pages drawer below nested menus (PageAddControl,
+  // ThumbContextMenu) and dialogs on the Escape stack so Escape always
+  // closes only the topmost dismissible surface.
+  const closeMobileDrawer = useMobilePagesDrawerDismiss(isMobile && !embedded);
   useEscapeClose(menu != null, () => setMenu(null));
 
   // Smoothly track the canvas's active page in the rail, keeping the
@@ -339,7 +339,8 @@ export function Thumbnails({
           {isMobile && !embedded ? (
             <MiniIconBtn
               title={t("rail.close")}
-              onClick={() => setShowThumbs(false)}
+              size={44}
+              onClick={closeMobileDrawer}
             >
               <Ic.x />
             </MiniIconBtn>
@@ -675,77 +676,6 @@ function PageAddControl({
         </div>
       ) : null}
     </>
-  );
-}
-
-function PageMenuItem({
-  icon,
-  label,
-  active,
-  mobile = false,
-  disabled = false,
-  busy = false,
-  tone = "default",
-  menuIndex,
-  onActivate,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  active: boolean;
-  mobile?: boolean;
-  disabled?: boolean;
-  busy?: boolean;
-  tone?: "default" | "danger";
-  menuIndex?: number;
-  onActivate: () => void;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className="shioriPageMenuItem"
-      data-active={active ? "true" : undefined}
-      data-tone={tone}
-      data-menu-index={menuIndex}
-      tabIndex={active ? 0 : -1}
-      disabled={disabled}
-      aria-busy={busy || undefined}
-      onClick={onClick}
-      onFocus={onActivate}
-      style={{
-        width: "100%",
-        minHeight: mobile ? 44 : 38,
-        display: "grid",
-        gridTemplateColumns: "24px minmax(0, 1fr)",
-        columnGap: 9,
-        alignItems: "center",
-        border: "none",
-        borderRadius: 6,
-        padding: "6px 10px",
-        color: tone === "danger" ? T.rect : T.ink2,
-        textAlign: "start",
-        fontFamily: T.sans,
-      }}
-    >
-      <span
-        className="shioriPageMenuItemIcon"
-        style={{ display: "inline-grid", width: 24, placeItems: "center" }}
-      >
-        {icon}
-      </span>
-      <span style={{ minWidth: 0 }}>
-        <span
-          style={{
-            display: "block",
-            font: `500 13px/1.25 ${T.sans}`,
-          }}
-        >
-          {label}
-        </span>
-      </span>
-    </button>
   );
 }
 

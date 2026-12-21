@@ -65,6 +65,7 @@
     "terminal": "ターミナル",
     "readerMode": "リーダーモード · ツールバーを隠す",
     "readerModeExit": "リーダーモードを終了",
+    "readerModeEntered": "リーダーモードです。Escape キーを押すか、「{{action}}」を選ぶと元に戻ります。",
     "annotateEnter": "注釈",
     "annotateExit": "注釈を終了",
     "pdfChromeCollapse": "ツールバーを隠す",
@@ -325,6 +326,7 @@
     "undo": "元に戻す",
     "liveAnnotations_one": "Shiori CLI が {{count}} 件の注釈を追加しました",
     "liveAnnotations_other": "Shiori CLI が {{count}} 件の注釈を追加しました",
+    "placementUnavailable": "配置できません。スクロールするか、表示範囲を広げてください。",
     "placedAnnotation": "注釈を配置しました"
   },
   "drafts": {
@@ -961,7 +963,7 @@
   "shortcuts": {
     "title": "キーボードショートカット",
     "pdfTitle": "PDF のキー操作",
-    "placementTools": "矩形、付箋、テキスト、スタンプ、保存済みの署名",
+    "placementTools": "矩形、テキスト、スタンプ、保存済みの署名",
     "groups": {
       "navigation": "ページ移動",
       "view": "ファイルと表示",
@@ -1011,7 +1013,7 @@
       "stamp": "チェック印",
       "rect": "矩形",
       "text": "テキスト",
-      "place": "ページ中央に配置",
+      "place": "ページの表示範囲の中央に配置",
       "undo": "取り消し",
       "redo": "やり直し",
       "deleteSel": "選択した注釈を削除",

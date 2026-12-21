@@ -12,6 +12,7 @@ import { DocumentShell, type DocumentShellProps } from "./DocumentShell";
 export type WorkspaceChrome = Pick<
   DocumentShellProps,
   | "onHome"
+  | "onCloseTab"
   | "onOpenSettings"
   | "onOpenShortcuts"
   | "onToggleTerminal"

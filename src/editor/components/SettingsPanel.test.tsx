@@ -175,13 +175,14 @@ describe("Settings choices", () => {
     }
   });
 
-  test("paper color appears only when Custom is selected", async () => {
+  test("paper color appears only when Custom is selected and exposes one named custom group", async () => {
     const view = await openSettings();
     const paper = within(view.getByRole("group", { name: "PDF paper tone" }));
     const custom = () => view.queryByRole("textbox", { name: "Custom HEX color" });
     expect(custom()).toBeNull();
     fireEvent.click(paper.getByRole("radio", { name: "Custom" }));
     expect(loadInitialPrefs().pdfPaperTone).toBe("Custom");
+    expect(view.getAllByRole("group", { name: "Custom PDF paper color" })).toHaveLength(1);
     expect(custom()).toBeTruthy();
     fireEvent.click(paper.getByRole("radio", { name: "Original" }));
     expect(custom()).toBeNull();

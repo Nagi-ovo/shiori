@@ -13,6 +13,7 @@ import type {
   RectOverlay,
   StampOverlay,
   TextOverlay,
+  ToolId,
 } from "../../../pdf/model/types";
 import {
   createNoteOverlay,
@@ -22,11 +23,17 @@ import {
 import type { SavedSignature } from "../../../storage/signatures";
 import { signatureToOverlay } from "../../../storage/signatures";
 import type { AnnotationDefaults, Store } from "../../store/store";
+import type { DisplayRect } from "../../textSelection/highlightRects";
+import { keyboardPlacement, type PlacementSize } from "./keyboardPlacement";
 import type { DragState } from "../../overlays/dragState";
 import {
+  RECT_KEYBOARD_HEIGHT_PT,
+  RECT_KEYBOARD_WIDTH_PT,
   STAMP_DEFAULT_SIZE_PT,
   STAMP_MIN_SIZE_PT,
+  TEXT_DEFAULT_WIDTH_PT,
 } from "./overlayConstants";
+import { defaultTextHeightPt, markTextBoxAutoHeight } from "./textAutoHeight";
 
 type CreationDrag = Extract<
   DragState,
@@ -63,23 +70,110 @@ export function isCreationDrag(drag: DragState): drag is CreationDrag {
   );
 }
 
-export function finishCreationDrag({
-  drag,
-  page,
-  scale,
-  annotDefaults,
-  textDefaults,
-  activeSignature,
-  makeId,
-}: {
-  drag: CreationDrag;
+type CreationContext = {
   page: PageModel;
   scale: number;
   annotDefaults: AnnotationDefaults;
   textDefaults: Store["textDefaults"];
   activeSignature: SavedSignature | null;
   makeId: () => string;
-}): OverlayCreationResult {
+};
+
+type BoxTool = Exclude<CreationDrag["kind"], "ink" | "highlight">;
+type Mark =
+  | { kind: Exclude<BoxTool, "signature"> }
+  | { kind: "signature"; signature: SavedSignature };
+
+function armedMark({ kind, activeSignature }: {
+  kind: BoxTool;
+  activeSignature: SavedSignature | null;
+}): Mark | null {
+  if (kind !== "signature") return { kind };
+  return activeSignature ? { kind, signature: activeSignature } : null;
+}
+
+function defaultSize({ mark, scale, page, textDefaults }: {
+  mark: Mark;
+  scale: number;
+  page: PageModel;
+  textDefaults: Store["textDefaults"];
+}): PlacementSize {
+  switch (mark.kind) {
+    case "rect":
+      return {
+        w: RECT_KEYBOARD_WIDTH_PT * scale,
+        h: RECT_KEYBOARD_HEIGHT_PT * scale,
+        fit: "uniform",
+        minWidth: 48,
+      };
+    case "stamp": {
+      const side = STAMP_DEFAULT_SIZE_PT * scale;
+      return { w: side, h: side, fit: "fixed" };
+    }
+    case "text": {
+      const heightPt = defaultTextHeightPt(textDefaults.fontSize);
+      const { width, height } = rotatedSize(
+        TEXT_DEFAULT_WIDTH_PT,
+        heightPt,
+        page.rotation,
+      );
+      const size = { w: width * scale, h: height * scale };
+      return page.rotation === 90 || page.rotation === 270
+        ? { ...size, fit: "height", minHeight: 100 }
+        : { ...size, fit: "width", minWidth: 100 };
+    }
+    case "note": {
+      const { width, height } = rotatedSize(
+        NOTE_DEFAULT_WIDTH_PT, NOTE_DEFAULT_HEIGHT_PT, page.rotation,
+      );
+      return { w: width * scale, h: height * scale, fit: "fixed" };
+    }
+    case "signature": {
+      const w = 180;
+      const h = w / Math.max(1, mark.signature.aspectRatio);
+      return { w, h, fit: "uniform", minWidth: 96 };
+    }
+  }
+}
+
+type KeyboardCreation =
+  | Exclude<OverlayCreationResult, { kind: "highlight" }>
+  | { kind: "unavailable" };
+
+export function createKeyboardOverlay({
+  tool, scroller, ...context
+}: CreationContext & {
+  tool: ToolId;
+  scroller: HTMLElement | null;
+}): KeyboardCreation {
+  if (
+    tool !== "rect" && tool !== "text" && tool !== "note" &&
+    tool !== "stamp" && tool !== "signature"
+  ) return { kind: "none" };
+  const { page, scale, activeSignature } = context;
+  const mark = armedMark({ kind: tool, activeSignature });
+  if (!mark) return { kind: "none" };
+
+  const box = keyboardPlacement({
+    scroller,
+    page,
+    scale,
+    size: defaultSize({ mark, page, scale, textDefaults: context.textDefaults }),
+  });
+  if (!box) return { kind: "unavailable" };
+  return createMark({
+    mark,
+    box,
+    context,
+    sizing: "default",
+  });
+}
+
+export function finishCreationDrag({
+  drag,
+  ...context
+}: CreationContext & { drag: CreationDrag }): OverlayCreationResult {
+  const { page, scale, annotDefaults, activeSignature, makeId } = context;
   if (drag.kind === "ink") {
     if (drag.points.length <= 1) return { kind: "none" };
     const pathPdf = drag.points.map((point) =>
@@ -89,171 +183,82 @@ export function finishCreationDrag({
     // stroke enters the model — pointermove captures far more points than the
     // shape needs, and they otherwise dominate draft/export size.
     const compactPath = compactInkPath(pathPdf);
-    return {
-      kind: "overlay",
-      overlay: {
-        type: "ink",
-        id: makeId(),
-        pageId: page.id,
-        paths: [compactPath],
-        color: annotDefaults.inkColor,
-        width: annotDefaults.inkWidth,
-      } satisfies InkOverlay,
-      edit: false,
-      focus: false,
-      clearEditingFirst: false,
-    };
-  }
-
-  const displayRect = creationDisplayRect(drag);
-  const minSize =
-    drag.kind === "highlight"
-      ? 4
-      : drag.kind === "stamp"
-        ? STAMP_MIN_SIZE_PT * scale
-        : drag.kind === "signature"
-          ? 8
-        : 8;
-  const tooSmall = displayRect.w < minSize || displayRect.h < minSize;
-  if (tooSmall) {
-    return finishSmallCreationDrag({
-      drag,
-      page,
-      scale,
-      annotDefaults,
-      textDefaults,
-      activeSignature,
-      makeId,
+    return overlayResult({
+      type: "ink",
+      id: makeId(),
+      pageId: page.id,
+      paths: [compactPath],
+      color: annotDefaults.inkColor,
+      width: annotDefaults.inkWidth,
     });
   }
 
-  const rect = displayRectToPdf(
-    displayRect,
-    page.widthPt,
-    page.heightPt,
-    page.rotation,
-    scale,
-  );
+  const box = creationDisplayRect(drag);
   if (drag.kind === "highlight") {
-    return { kind: "highlight", rect };
+    if (box.w < 4 || box.h < 4) return { kind: "none" };
+    return {
+      kind: "highlight",
+      rect: displayRectToPdf(box, page.widthPt, page.heightPt, page.rotation, scale),
+    };
   }
-  if (drag.kind === "stamp") {
-    return overlayResult(createStampOverlay(makeId(), page.id, rect, annotDefaults));
+
+  const mark = armedMark({ kind: drag.kind, activeSignature });
+  if (!mark) return { kind: "none" };
+  const minSize = mark.kind === "stamp" ? STAMP_MIN_SIZE_PT * scale : 8;
+  if (box.w >= minSize && box.h >= minSize) {
+    return createMark({ mark, box, context, sizing: "dragged" });
   }
-  if (drag.kind === "rect") {
-    return overlayResult(createRectOverlay(makeId(), page.id, rect, annotDefaults));
-  }
-  if (drag.kind === "signature") {
-    if (!activeSignature) return { kind: "none" };
-    return overlayResult(signatureToOverlay(activeSignature, rect, page.id, makeId));
-  }
-  if (drag.kind === "note") {
-    return overlayResult(
-      createNoteOverlay({
-        id: makeId(),
-        pageId: page.id,
-        rect,
-        color: annotDefaults.noteColor,
-      }),
-      { edit: true },
-    );
-  }
-  return overlayResult(
-    createTextOverlay(makeId(), page.id, rect, textDefaults),
-    { edit: true, focus: true, clearEditingFirst: true },
-  );
+  // A stray click with the rectangle tool must leave no mark.
+  if (mark.kind === "rect") return { kind: "none" };
+  const { w, h } = defaultSize({ mark, page, scale, textDefaults: context.textDefaults });
+  const centered = mark.kind === "stamp" || mark.kind === "signature";
+  const x = centered ? drag.startX - w / 2 : drag.startX;
+  const y = centered ? drag.startY - h / 2 : drag.startY;
+  return createMark({
+    mark,
+    box: { x, y, w, h },
+    context,
+    sizing: "default",
+  });
 }
 
-function finishSmallCreationDrag({
-  drag,
-  page,
-  scale,
-  annotDefaults,
-  textDefaults,
-  activeSignature,
-  makeId,
-}: {
-  drag: Exclude<CreationDrag, { kind: "ink" }>;
-  page: PageModel;
-  scale: number;
-  annotDefaults: AnnotationDefaults;
-  textDefaults: Store["textDefaults"];
-  activeSignature: SavedSignature | null;
-  makeId: () => string;
-}): OverlayCreationResult {
-  if (drag.kind === "stamp") {
-    const size = STAMP_DEFAULT_SIZE_PT * scale;
-    const rect = displayRectToPdf(
-      {
-        x: drag.startX - size / 2,
-        y: drag.startY - size / 2,
-        w: size,
-        h: size,
-      },
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      scale,
-    );
-    return overlayResult(createStampOverlay(makeId(), page.id, rect, annotDefaults));
+function createMark({ mark, box, context, sizing }: {
+  mark: Mark;
+  box: DisplayRect;
+  context: CreationContext;
+  sizing: "default" | "dragged";
+}) {
+  const { page, scale, annotDefaults, textDefaults, makeId } = context;
+  const rect = displayRectToPdf(box, page.widthPt, page.heightPt, page.rotation, scale);
+  switch (mark.kind) {
+    case "rect":
+      return overlayResult(createRectOverlay(makeId(), page.id, rect, annotDefaults));
+    case "stamp":
+      return overlayResult(createStampOverlay(makeId(), page.id, rect, annotDefaults));
+    case "signature":
+      return overlayResult(signatureToOverlay(mark.signature, rect, page.id, makeId));
+    case "note":
+      return overlayResult(
+        createNoteOverlay({
+          id: makeId(), pageId: page.id, rect, color: annotDefaults.noteColor,
+        }),
+        { edit: true, focus: sizing === "default" },
+      );
+    case "text":
+      if (sizing === "default") {
+        // A tap anchors the corner. At high zoom the rest of the default
+        // box may run off the sheet, where even its first line is lost.
+        rect.w = Math.min(rect.w, page.widthPt);
+        rect.h = Math.min(rect.h, page.heightPt);
+        rect.x = Math.max(0, Math.min(rect.x, page.widthPt - rect.w));
+        rect.y = Math.max(0, Math.min(rect.y, page.heightPt - rect.h));
+        markTextBoxAutoHeight(rect);
+      }
+      return overlayResult(
+        createTextOverlay(makeId(), page.id, rect, textDefaults),
+        { edit: true, focus: true, clearEditingFirst: true },
+      );
   }
-  if (drag.kind === "text") {
-    const rect = displayRectToPdf(
-      { x: drag.startX, y: drag.startY, w: 180, h: 42 },
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      scale,
-    );
-    return overlayResult(
-      createTextOverlay(makeId(), page.id, rect, textDefaults),
-      { edit: true, focus: true, clearEditingFirst: true },
-    );
-  }
-  if (drag.kind === "note") {
-    const displaySize = rotatedSize(
-      NOTE_DEFAULT_WIDTH_PT,
-      NOTE_DEFAULT_HEIGHT_PT,
-      page.rotation,
-    );
-    const rect = displayRectToPdf(
-      {
-        x: drag.startX,
-        y: drag.startY,
-        // Note defaults are PDF-space dimensions. Multiply before the
-        // display→PDF conversion so zoom never changes the physical size.
-        w: displaySize.width * scale,
-        h: displaySize.height * scale,
-      },
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      scale,
-    );
-    return overlayResult(
-      createNoteOverlay({
-        id: makeId(),
-        pageId: page.id,
-        rect,
-        color: annotDefaults.noteColor,
-      }),
-      { edit: true, focus: true },
-    );
-  }
-  if (drag.kind === "signature") {
-    if (!activeSignature) return { kind: "none" };
-    const w = 180;
-    const h = w / Math.max(1, activeSignature.aspectRatio);
-    const rect = displayRectToPdf(
-      { x: drag.startX - w / 2, y: drag.startY - h / 2, w, h },
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      scale,
-    );
-    return overlayResult(signatureToOverlay(activeSignature, rect, page.id, makeId));
-  }
-  return { kind: "none" };
 }
 
 function creationDisplayRect(
@@ -329,7 +334,7 @@ function overlayResult(
       "edit" | "focus" | "clearEditingFirst"
     >
   > = {},
-): OverlayCreationResult {
+): Extract<OverlayCreationResult, { kind: "overlay" }> {
   return {
     kind: "overlay",
     overlay,
