@@ -1,0 +1,228 @@
+.draftStorage,
+.draftReview {
+  color: var(--opx-ink2);
+  font: var(--opx-type-hint);
+  overflow-wrap: anywhere;
+}
+
+.draftStorage p,
+.draftReview p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.draftStorage p + p,
+.draftReview p + p,
+.draftStorage > p,
+.draftStorage > .draftWarning {
+  margin-block-start: 8px;
+}
+
+.draftStorage > [role="status"]:not(:empty),
+.draftReview [role="alert"] {
+  color: var(--opx-ink);
+  margin-block-end: 12px;
+  scroll-margin-block: 16px;
+}
+
+.draftUsage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--opx-ink2);
+  font-variant-numeric: tabular-nums;
+}
+
+.draftUsage span:first-child {
+  color: var(--opx-ink);
+  font: var(--opx-type-label);
+}
+
+.draftMeter {
+  height: 5px;
+  margin-block: 8px;
+  background: var(--opx-tint);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.draftMeter > div {
+  height: 100%;
+  background: currentColor;
+  color: var(--opx-ink);
+  min-inline-size: 1px;
+}
+
+.draftList,
+.draftReview ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.draftList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+  padding-block: 10px;
+  border-block-end: 1px solid var(--opx-ruleSoft);
+}
+
+.draftName,
+.draftSource {
+  display: block;
+}
+
+.draftName {
+  color: var(--opx-ink);
+  font: var(--opx-type-label);
+}
+
+.draftSource {
+  margin-block-start: 2px;
+}
+
+.draftList .draftName,
+.draftList .draftSource {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.draftDetails {
+  display: flex;
+  gap: 2px 12px;
+  margin-block-start: 4px;
+  flex-wrap: wrap;
+  color: var(--opx-dim);
+  font: var(--opx-type-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+.draftDetails strong {
+  color: var(--opx-accentText);
+  font-weight: 600;
+}
+
+.draftStorage button,
+.draftActions button {
+  border: 1px solid var(--opx-rule);
+  border-radius: 6px;
+  background: var(--opx-surface);
+  padding: 8px 12px;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  font: var(--opx-type-control);
+  color: var(--opx-ink);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-wrap: balance;
+  scroll-margin-block: 6px;
+}
+
+.draftStorage .draftList button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--opx-ink2);
+  background: transparent;
+  border-color: transparent;
+}
+
+.draftStorage .draftBulk {
+  display: block;
+  margin: 12px 0 0 auto;
+  max-inline-size: min(100%, calc(50vw - 42px - var(--shiori-safe-right, 0px)));
+}
+
+.draftWarning button {
+  margin-block-start: 8px;
+}
+
+.draftStorage button:not([aria-disabled=true]):hover,
+.draftActions button:not([aria-disabled=true]):hover {
+  background: var(--opx-tint);
+}
+
+.draftActions .draftDelete,
+.draftStorage .draftList button:not([aria-disabled=true]):hover,
+.draftStorage .draftWarning,
+.draftReview .draftWarning {
+  color: var(--opx-dangerText);
+}
+
+.draftActions .draftDelete {
+  border-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.draftStorage button[aria-disabled=true],
+.draftActions button[aria-disabled=true] {
+  color: var(--opx-dim);
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.draftReview {
+  font: 400 0.9375rem / 1.5 var(--opx-font-sans);
+}
+
+.draftReview li {
+  padding-block-start: 12px;
+  font: var(--opx-type-hint);
+}
+
+.draftReview li + li {
+  margin-block-start: 12px;
+  border-block-start: 1px solid var(--opx-ruleSoft);
+}
+
+.draftReview .draftName {
+  font-weight: 600;
+}
+
+/* All opening controls occupy the trailing half. A second tap at the
+   same point can never confirm deletion, even if the labels wrap. */
+.draftActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.draftProgress {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-height: 24rem) {
+  .draftReview ul,
+  .draftReview li + li,
+  .draftReview p + p {
+    margin-block-start: 4px;
+  }
+
+  .draftReview li {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 8px;
+    padding-block-start: 5px;
+  }
+
+  .draftReview .draftDetails {
+    margin-block-start: 0;
+  }
+}
+
+@media (max-width: 26rem) {
+  .draftActions button {
+    padding-inline: 6px;
+  }
+}

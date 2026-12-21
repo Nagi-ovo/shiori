@@ -8,9 +8,8 @@ export function ToastHost() {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<ToastItem[]>([]);
   useEffect(() => subscribe(setCurrent), []);
-  // Resolve structured payloads emitted by toast.showSaved into the active
-  // locale. Keeping this logic in the host (not the helper) lets the helper
-  // stay i18n-agnostic and callable from non-React code.
+  // Translate here so pending notices follow a language change and callers
+  // outside React can publish without importing the UI dictionaries.
   const display = current.map((i) => {
     const m = i.message;
     if (typeof m === "string") return { ...i, message: m };
@@ -19,6 +18,9 @@ export function ToastHost() {
     }
     if (m.kind === "sharedAs") {
       return { ...i, message: t("toast.sharedAs", { path: m.path }) };
+    }
+    if (m.kind === "closedDraft") {
+      return { ...i, message: t("export.closedUnexported"), detail: m.name };
     }
     if (m.kind === "liveAnnotations") {
       return { ...i, message: t("toast.liveAnnotations", { count: m.added }) };

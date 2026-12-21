@@ -149,6 +149,18 @@ describe("draft protection across windows", () => {
     expect(b.protection.isDraftProtected("open-in-a")).toBe(true);
   });
 
+  test("a crash on a heartbeat-only origin does not pin the file forever", () => {
+    const w = world({ webLocks: false });
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    a.protection.protectOpenDrafts(() => ["paper"]);
+    a.crashed = true;
+    w.advance(TTL_MS - 1);
+    expect(b.protection.isDraftProtected("paper")).toBe(true);
+    w.advance(2);
+    expect(b.protection.isDraftProtected("paper")).toBe(false);
+  });
+
   test("a crashed window stops protecting once its entry expires", async () => {
     const w = world();
     const a = w.makeWindow("a");
@@ -381,6 +393,90 @@ describe("draft protection across windows", () => {
     c.protection.protectOpenDrafts(() => []);
     await settle();
     expect(w.storage.getItem(key)).toBeNull();
+  });
+});
+
+describe("checking open documents before cleanup", () => {
+  test("the reviewed set includes local, remote and adoptable drafts and leaves other paths alone", async () => {
+    const w = world();
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    const hash = "ac".repeat(32);
+    const path = hash + "|path:/open.pdf";
+    a.protection.protectOpenDrafts(() => [path]);
+    b.protection.protectOpenDrafts(() => ["local"]);
+    await settle();
+    a.frozen = true;
+    w.advance(TTL_MS + 1);
+    const seen = await b.protection.refreshProtection();
+    expect(seen.kind).toBe("ready");
+    if (seen.kind === "ready") {
+      expect([...seen.protectedIds].sort()).toEqual([hash, path, "local"].sort());
+    }
+  });
+
+  for (const raw of [null, "{"]) {
+    test(`an open owner with ${raw === null ? "missing" : "damaged"} data blocks cleanup until checked again`, async () => {
+      const w = world();
+      const a = w.makeWindow("a");
+      const b = w.makeWindow("b");
+      a.protection.protectOpenDrafts(() => ["paper"]);
+      const key = w.storage.key(0);
+      if (!key) throw new Error("Missing registration");
+      if (raw === null) w.storage.removeItem(key);
+      else w.storage.setItem(key, raw);
+      b.protection.protectOpenDrafts(() => []);
+      await settle();
+      expect(w.storage.getItem(key)).toBe(raw);
+      expect((await b.protection.refreshProtection()).kind).toBe("unavailable");
+      expect(w.storage.getItem(key)).toBe(raw);
+      a.protection.republishOpenDrafts();
+      const repaired = await b.protection.refreshProtection();
+      expect(repaired.kind === "ready" && repaired.protectedIds.has("paper")).toBe(true);
+      a.crashed = true;
+      w.storage.removeItem(key);
+      expect((await b.protection.refreshProtection()).kind).toBe("ready");
+    });
+  }
+
+  test("a registry that disappears partway through a read is not an empty registry", async () => {
+    const w = world({ webLocks: false });
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    a.protection.protectOpenDrafts(() => ["paper"]);
+    b.protection.protectOpenDrafts(() => []);
+    const get = w.storage.getItem;
+    w.storage.getItem = () => { throw new DOMException("Blocked", "SecurityError"); };
+    expect((await b.protection.refreshProtection()).kind).toBe("unavailable");
+    w.storage.getItem = get;
+    const checked = await b.protection.refreshProtection();
+    expect(checked.kind === "ready" && checked.protectedIds.has("paper")).toBe(true);
+  });
+
+  test("membership changes reach Settings once, heartbeats and a released view stay quiet", async () => {
+    const w = world({ webLocks: false });
+    const a = w.makeWindow("a");
+    const b = w.makeWindow("b");
+    let open: string[] = [];
+    a.protection.protectOpenDrafts(() => open);
+    const results: string[][] = [];
+    const stop = a.protection.watchProtection(state => {
+      if (state.kind === "ready") results.push([...state.protectedIds].sort());
+    });
+    await settle();
+    open = ["first"];
+    a.protection.republishOpenDrafts();
+    w.advance(HEARTBEAT_MS);
+    b.protection.protectOpenDrafts(() => ["peer"]);
+    a.target.dispatchEvent(new window.StorageEvent("storage"));
+    await settle();
+    w.advance(HEARTBEAT_MS);
+    stop();
+    open = [];
+    a.protection.republishOpenDrafts();
+    a.target.dispatchEvent(new window.StorageEvent("storage"));
+    await settle();
+    expect(results).toEqual([[], ["first"], ["first", "peer"]]);
   });
 });
 

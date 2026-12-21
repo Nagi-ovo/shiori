@@ -1,4 +1,5 @@
 import type { DocumentModel, Overlay, TextFlowChain } from "../../pdf/model/types";
+import type { HistoryEntry, OverlayBatchHistoryEntry } from "./store";
 
 function cloneChains(chains: readonly TextFlowChain[]): TextFlowChain[] {
   return chains.map((chain) => ({
@@ -45,5 +46,23 @@ export function mergeModel(prev: DocumentModel, next: Partial<DocumentModel>): D
     overlays: next.overlays ?? prev.overlays,
     ...(formEdits?.length ? { formEdits } : null),
     ...(flowChains ? { flowChains } : null),
+  };
+}
+
+export function cloneOverlays(overlays: Overlay[]): Overlay[] {
+  return cloneModel({ pages: [], overlays }).overlays;
+}
+
+export function isOverlayBatchHistoryEntry(
+  entry: HistoryEntry,
+): entry is OverlayBatchHistoryEntry {
+  return "kind" in entry && entry.kind === "overlay-batch";
+}
+
+export function cloneHistoryEntry(entry: HistoryEntry): HistoryEntry {
+  if (!isOverlayBatchHistoryEntry(entry)) return cloneModel(entry);
+  return {
+    ...entry,
+    overlays: cloneOverlays(entry.overlays),
   };
 }

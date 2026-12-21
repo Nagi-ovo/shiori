@@ -16,6 +16,7 @@ export type ToastL10nMessage =
   | { kind: "savedTo"; path: string }
   | { kind: "savedAs"; path: string }
   | { kind: "sharedAs"; path: string }
+  | { kind: "closedDraft"; name: string }
   | { kind: "liveAnnotations"; added: number };
 
 export type ToastMessage = string | ToastL10nMessage;
@@ -112,7 +113,7 @@ export function subscribe(fn: Listener): () => void {
 }
 
 export const toast = {
-  show(message: string, detail?: string) {
+  show(message: ToastMessage, detail?: string) {
     push({ message, detail, tone: "info" });
   },
   // The owner can withdraw an action early. Expiry, eviction and manual
@@ -158,6 +159,11 @@ export const toast = {
       // The "check your Downloads folder" detail is attached by ToastHost,
       // which owns localisation for structured messages.
       push({ message: { kind: "savedAs", path }, tone: "info" });
+    }
+  },
+  dismissByKind({ kind }: Pick<ToastL10nMessage, "kind">) {
+    for (const { message, id } of items) {
+      if (typeof message !== "string" && message.kind === kind) dismiss(id);
     }
   },
   dismiss,

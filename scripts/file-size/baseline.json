@@ -36,7 +36,7 @@
   "src/editor/components/ui.tsx": 32073,
   "src/editor/quotes.ts": 21089,
   "src/editor/store/store.test.ts": 57704,
-  "src/editor/store/store.ts": 55922,
+  "src/editor/store/store.ts": 51791,
   "src/editor/textSelection/highlightRects.test.ts": 22735,
   "src/editor/textSelection/highlightRects.ts": 22802,
   "src/editor/viewport/viewportController.test.ts": 20316,
@@ -48,7 +48,7 @@
   "src/pdf/export/navigation.ts": 42625,
   "src/pdf/import/annotations.test.ts": 32620,
   "src/pdf/merge/insertPdf.test.ts": 25496,
-  "src/storage/drafts.test.ts": 29950,
+  "src/storage/drafts.test.ts": 28518,
   "src/storage/workspace.test.ts": 27080,
   "src/workspace/merge/pageMerge.encrypted.test.tsx": 22997
 }

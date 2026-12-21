@@ -60,19 +60,29 @@ type Locks = {
 };
 
 type Entry = { at: number; ids: string[] };
+type Registration = { key: string; raw: string; entry: Entry | null };
+export type DraftProtection =
+  | { kind: "unavailable" }
+  | { kind: "ready"; protectedIds: ReadonlySet<string> };
 
-function parseEntry(raw: string | null): Entry | null {
-  if (raw === null) return null;
+function parseEntry(raw: string): Entry | null {
   try {
     const value: unknown = JSON.parse(raw);
-    if (typeof value !== "object" || value === null) return null;
-    const { at, ids } = value as Partial<Entry>;
+    if (!value || typeof value !== "object" || !("at" in value) || !("ids" in value)) return null;
+    const { at, ids } = value;
     if (typeof at !== "number" || !Number.isFinite(at)) return null;
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) return null;
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === "string")) return null;
     return { at, ids };
   } catch {
     return null;
   }
+}
+
+function equalProtection(a: DraftProtection | undefined, b: DraftProtection): boolean {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === "unavailable" || b.kind === "unavailable") return true;
+  return a.protectedIds.size === b.protectedIds.size &&
+    [...a.protectedIds].every(id => b.protectedIds.has(id));
 }
 
 export function createDraftProtection(deps: DraftProtectionDeps) {
@@ -82,12 +92,12 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   let phase: "stopped" | "active" | "away" = "stopped";
   let timer: number | null = null;
   let releaseLock: (() => void) | null = null;
-  // Keys whose window held its lock at the last query, and when that query
-  // was asked: it says nothing of an entry published after it.
+  const listeners = new Set<(state: DraftProtection) => void>();
   let lockedKeys = new Set<string>();
   let lockedKeysAt = Number.NEGATIVE_INFINITY;
-  // Whether lockedKeys answers for anything yet; without Web Locks it never will.
   let locksKnown = deps.locks === null;
+  let nextQuery = 0;
+  let answeredQuery = 0;
 
   function storage(): Storage | null {
     try {
@@ -97,31 +107,55 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
     }
   }
 
-  // Calls `visit` with every other window's key and its live entry (null when
-  // expired or corrupt). Clock steps either way count as expiry.
-  function otherEntries(visit: (key: string, entry: Entry | null) => void): void {
+  function registrations(): Registration[] | null {
     const store = storage();
-    if (!store) return;
+    if (!store) return null;
     try {
-      const keys: string[] = [];
-      for (let i = 0; i < store.length; i++) {
+      const rows: Registration[] = [];
+      const count = store.length;
+      for (let i = 0; i < count; i++) {
         const key = store.key(i);
-        if (key?.startsWith(keyPrefix) && key !== ownKey) keys.push(key);
+        if (key === null) return null;
+        if (!key.startsWith(keyPrefix) || key === ownKey) continue;
+        const raw = store.getItem(key);
+        if (raw === null) return null;
+        rows.push({ key, raw, entry: parseEntry(raw) });
       }
-      const now = deps.now();
-      for (const key of keys) {
-        const entry = parseEntry(store.getItem(key));
-        const live =
-          entry &&
-          (Math.abs(now - entry.at) < EXPIRY_MS ||
-            !locksKnown ||
-            lockedKeys.has(key) ||
-            entry.at >= lockedKeysAt);
-        visit(key, live ? entry : null);
-      }
+      return store.length === count ? rows : null;
     } catch {
-      // Storage went away mid-read: only this window's own drafts are known.
+      return null;
     }
+  }
+
+  function isLive({ key, entry }: Registration): boolean {
+    return !!entry && (Math.abs(deps.now() - entry.at) < EXPIRY_MS ||
+      !locksKnown || lockedKeys.has(key) ||
+      (deps.locks !== null && entry.at >= lockedKeysAt));
+  }
+
+  // An expired row can belong to a frozen tab. An unreadable row or a
+  // held lock with no registration can also be an active reader. The
+  // latter two cannot prove that any particular draft is safe to delete.
+  function readProtection(): DraftProtection {
+    const rows = registrations();
+    if (!rows || !locksKnown) return { kind: "unavailable" };
+    const owners = new Set(lockedKeys);
+    const protectedIds = new Set<string>();
+    function include(id: string) {
+      protectedIds.add(id);
+      protectedIds.add(draftContentHash(id));
+    }
+    for (const id of openDraftIds()) include(id);
+    for (const row of rows) {
+      if (!row.entry) return { kind: "unavailable" };
+      owners.delete(row.key);
+      if (isLive(row)) row.entry.ids.forEach(include);
+    }
+    return owners.size ? { kind: "unavailable" } : { kind: "ready", protectedIds };
+  }
+
+  function otherWindowIds(): string[] {
+    return (registrations() ?? []).flatMap(row => isLive(row) && row.entry ? row.entry.ids : []);
   }
 
   function holdLock(): void {
@@ -136,27 +170,75 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
     }
   }
 
-  // Re-reads lock state, then removes expired entries. A failed query keeps
-  // the last answer; with none yet, the heartbeat alone decides from then on.
-  function refreshLocksThenSweep(): void {
-    const answered = () => {
-      locksKnown = true;
-      sweepExpired();
-    };
-    const locks = deps.locks;
-    if (!locks) return sweepExpired();
-    const askedAt = deps.now();
+  // A query speaks only for registrations we had seen when it started.
+  // Compare the exact value again before removing even an expired key.
+  function sweepExpired(rows: Registration[]): void {
+    const store = storage();
+    if (!store) return;
     try {
-      locks.query().then((snapshot) => {
-        if (askedAt >= lockedKeysAt) {
-          lockedKeys = new Set((snapshot.held ?? []).flatMap((lock) => lock.name ?? []));
-          lockedKeysAt = askedAt;
-        }
-        answered();
-      }, answered);
+      for (const row of rows) {
+        if (isLive(row) || lockedKeys.has(row.key)) continue;
+        if (!row.entry && !deps.locks) continue;
+        if (store.getItem(row.key) === row.raw) store.removeItem(row.key);
+      }
     } catch {
-      answered();
+      // A later heartbeat can retry. A failed read still blocks cleanup.
     }
+  }
+
+  function announce(): DraftProtection {
+    const state = readProtection();
+    for (const receive of listeners) receive(state);
+    return state;
+  }
+
+  async function refreshProtection(): Promise<DraftProtection> {
+    const rows = registrations();
+    const locks = deps.locks;
+    if (locks) {
+      const query = ++nextQuery;
+      const askedAt = deps.now();
+      try {
+        const snapshot = await locks.query();
+        if (query < answeredQuery) return readProtection();
+        answeredQuery = query;
+        const names = (snapshot.held ?? []).flatMap(lock => lock.name ?? []);
+        lockedKeys = new Set(names.filter(name => name.startsWith(keyPrefix) && name !== ownKey));
+        lockedKeysAt = askedAt;
+        locksKnown = true;
+      } catch {
+        if (query < answeredQuery) return readProtection();
+        answeredQuery = query;
+        locksKnown = false;
+        return announce();
+      }
+    }
+    if (rows) sweepExpired(rows);
+    return announce();
+  }
+
+  // The visible file list is a review of specific versions. Keep open
+  // status live separately so a heartbeat never replaces that review.
+  function watchProtection(receive: (state: DraftProtection) => void): () => void {
+    let previous: DraftProtection | undefined;
+    function update(state: DraftProtection) {
+      if (equalProtection(previous, state)) return;
+      previous = state;
+      receive(state);
+    }
+    function check(event: Event) {
+      if ("key" in event && typeof event.key === "string" && !event.key.startsWith(keyPrefix)) return;
+      void refreshProtection();
+    }
+    listeners.add(update);
+    deps.target?.addEventListener("storage", check);
+    deps.target?.addEventListener("focus", check);
+    void refreshProtection();
+    return () => {
+      listeners.delete(update);
+      deps.target?.removeEventListener("storage", check);
+      deps.target?.removeEventListener("focus", check);
+    };
   }
 
   function publish(): void {
@@ -166,24 +248,18 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
       try {
         store.setItem(ownKey, JSON.stringify({ at: deps.now(), ids: [...openDraftIds()] }));
       } catch {
-        // Full or read-only storage: other windows fall back to their own tabs.
+        // With a held lock, a missing entry means unknown membership.
+        // Do not let an earlier list count as a successful publication.
+        if (releaseLock) {
+          try {
+            store.removeItem(ownKey);
+          } catch {
+            // Storage is inaccessible in this window.
+          }
+        }
       }
     }
-    refreshLocksThenSweep();
-  }
-
-  function sweepExpired(): void {
-    const store = storage();
-    if (!store) return;
-    const expired: string[] = [];
-    otherEntries((key, entry) => {
-      if (!entry) expired.push(key);
-    });
-    try {
-      for (const key of expired) store.removeItem(key);
-    } catch {
-      // Best effort; expired entries protect nothing either way.
-    }
+    void refreshProtection();
   }
 
   function withdraw(): void {
@@ -206,12 +282,15 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
   // publish would make the new page see a second owner until expiry.
   function onPageHide() {
     phase = "away";
+    releaseLock?.();
+    releaseLock = null;
     withdraw();
   }
 
   function onPageShow() {
     if (phase !== "away") return publish();
     phase = "active";
+    holdLock();
     beat();
   }
 
@@ -235,14 +314,15 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
 
   function anyOpen(match: (openId: string) => boolean): boolean {
     for (const openId of openDraftIds()) if (match(openId)) return true;
-    let found = false;
-    otherEntries((_key, entry) => {
-      if (entry?.ids.some(match)) found = true;
-    });
-    return found;
+    return otherWindowIds().some(match);
   }
 
   return {
+    readProtection,
+    refreshProtection,
+    watchProtection,
+    otherWindowIds,
+
     protectOpenDrafts(provider: () => Iterable<string>): () => void {
       stop();
       openDraftIds = provider;
@@ -254,6 +334,7 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
         if (openDraftIds !== provider) return;
         openDraftIds = () => [];
         stop();
+        if (listeners.size) announce();
       };
     },
 
@@ -277,14 +358,6 @@ export function createDraftProtection(deps: DraftProtectionDeps) {
       return anyOpen((openId) => openId === id);
     },
 
-    /** Every id the other live windows publish. */
-    otherWindowIds(): string[] {
-      const ids: string[] = [];
-      otherEntries((_key, entry) => {
-        if (entry) ids.push(...entry.ids);
-      });
-      return ids;
-    },
   };
 }
 
@@ -311,6 +384,9 @@ export function createWindowProtection(keyPrefix?: string) {
 
 const shared = createWindowProtection();
 
+export const readDraftProtection = shared.readProtection;
+export const refreshDraftProtection = shared.refreshProtection;
+export const watchDraftProtection = shared.watchProtection;
 export const protectOpenDrafts = shared.protectOpenDrafts;
 export const isDraftProtected = shared.isDraftProtected;
 export const isDraftOpen = shared.isDraftOpen;

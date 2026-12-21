@@ -1,5 +1,5 @@
 import "../../test/setupDom";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import i18n from "../../i18n";
 import { subscribe, toast, type ToastItem } from "../toast";
@@ -32,6 +32,36 @@ afterEach(() => {
 });
 
 describe("ToastHost dismissal", () => {
+  test("the saved draft list replaces close notices and keeps unrelated actions", async () => {
+    const { StorageControls } = await import("./SettingsStorage");
+    const view = render(<ToastHost />);
+    let retries = 0;
+    act(() => {
+      toast.show({ kind: "closedDraft", name: "notes.pdf" });
+      toast.show({ kind: "closedDraft", name: "letter.pdf" });
+      toast.showSaved("web", "export.pdf");
+      toast.errorAction("Could not sync", { label: "Retry", onClick: () => retries++ });
+    });
+
+    const announcement = view.getByRole("status");
+    expect(announcement.textContent).toContain("notes.pdf");
+    expect(announcement.textContent).toContain("letter.pdf");
+    expect(view.getByText("notes.pdf")).toBeTruthy();
+    expect(view.getByText("letter.pdf")).toBeTruthy();
+
+    const settings = render(<StorageControls />);
+    await waitFor(() => expect(announcement.textContent).not.toContain("notes.pdf"));
+    expect(announcement.textContent).toContain("export.pdf");
+    expect(announcement.textContent).not.toContain("letter.pdf");
+    expect(view.queryByText("notes.pdf")).toBeNull();
+    expect(view.queryByText("letter.pdf")).toBeNull();
+    expect(retries).toBe(0);
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    expect(retries).toBe(1);
+    settings.unmount();
+    expect(announcement.textContent).not.toContain("notes.pdf");
+  });
+
   test("an error toast with an action closes without running the action", () => {
     let reselected = 0;
     const view = render(<ToastHost />);
