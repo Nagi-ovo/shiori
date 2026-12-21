@@ -17,6 +17,13 @@ const panels: HTMLElement[] = [];
 const isolated = new Set<HTMLElement>();
 let observer: MutationObserver | null = null;
 
+/** Document commands also yield to dialogs with their own focus handling,
+ * such as the workspace switcher. Paste can target the window itself. */
+export function isModalOpen(): boolean {
+  return panels.some((panel) => panel.isConnected) ||
+    document.querySelector('[aria-modal="true"], [data-shiori-modal-open]') !== null;
+}
+
 function updateBackground() {
   observer?.disconnect();
   const panel = panels.at(-1);

@@ -1,11 +1,15 @@
 import "../../test/setupDom";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   createPdfEditorStore,
+  EditorStoreContext,
   useAppStore,
   useEditorStore,
 } from "../../editor/store/store";
+import { Modal } from "../../editor/components/Modal";
+import type { PageModel, RectOverlay } from "../../pdf/model/types";
+import { fakePdfDocument } from "../../test/fakePdfEngine";
 import i18n from "../../i18n";
 import { useAppShortcuts } from "./useAppShortcuts";
 
@@ -210,5 +214,126 @@ describe("pasting an image binds its target before awaiting", () => {
       menu.remove();
       useEditorStore.setState({ readerMode: previous });
     }
+  });
+});
+
+// The desktop Paste menu sends an event without a preceding canvas key.
+// A dialog can own focus on its panel or on a button rather than a field.
+describe("Pasting while a dialog owns input", () => {
+  afterEach(() => {
+    cleanup();
+    useAppStore.setState({ overlayClipboard: [] });
+  });
+
+  function openReport() {
+    const editor = createPdfEditorStore();
+    const page: PageModel = {
+      id: "report",
+      sourceIndex: 0,
+      rotation: 0,
+      widthPt: 612,
+      heightPt: 792,
+    };
+    const mark: RectOverlay = {
+      id: "source",
+      pageId: page.id,
+      type: "rect",
+      rect: { x: 234, y: 348, w: 144, h: 96 },
+      color: "#c04030",
+      fill: null,
+      strokeWidth: 1,
+    };
+    editor.getState().setOpened(
+      { doc: fakePdfDocument(), bytes: new Uint8Array(), fileName: "report.pdf", fileSize: 0 },
+      [page],
+      { pages: [page], overlays: [mark] },
+    );
+    let images = 0;
+    renderHook(
+      () => useAppShortcuts({
+        beginPageMerge: () => {
+          images += 1;
+          return async () => true;
+        },
+      }),
+      {
+        wrapper: ({ children }) => (
+          <EditorStoreContext.Provider value={editor}>{children}</EditorStoreContext.Provider>
+        ),
+      },
+    );
+    return {
+      editor,
+      copyMark() {
+        act(() => {
+          editor.getState().selectOnly(mark.id);
+          editor.getState().copySelected();
+        });
+      },
+      images: () => images,
+    };
+  }
+
+  function paste(target: EventTarget) {
+    const clipboardData = new window.DataTransfer();
+    clipboardData.items.add(new window.File(["image"], "scan.png", { type: "image/png" }));
+    const event = new window.ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  }
+
+  test("a copied mark stays off the PDF until the review closes", () => {
+    const report = openReport();
+    report.copyMark();
+    const review = render(
+      <Modal title="Export" onClose={() => undefined}>
+        <button>Save</button>
+      </Modal>,
+    );
+    const event = paste(review.getByRole("button", { name: "Save" }));
+    expect(report.editor.getState().model.overlays).toHaveLength(1);
+    expect(report.editor.getState().undoStack).toHaveLength(0);
+    expect(report.images()).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+
+    review.unmount();
+    expect(paste(window).defaultPrevented).toBe(true);
+    expect(report.editor.getState().model.overlays).toHaveLength(2);
+    expect(report.images()).toBe(0);
+  });
+
+  test("an image paste does not start an import behind a dialog", () => {
+    const report = openReport();
+    render(<Modal title="Settings" onClose={() => undefined}>Preferences</Modal>);
+    const event = paste(window);
+    expect(report.images()).toBe(0);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test("a caret in formatted text keeps native paste", () => {
+    const report = openReport();
+    report.copyMark();
+    const view = render(
+      <div contentEditable suppressContentEditableWarning>
+        <strong>Report title</strong>
+      </div>,
+    );
+    const event = paste(view.getByText("Report title"));
+    expect(event.defaultPrevented).toBe(false);
+    expect(report.editor.getState().model.overlays).toHaveLength(1);
+    expect(report.images()).toBe(0);
+  });
+
+  test("the quick switcher blocks paste even without the standard dialog shell", () => {
+    const report = openReport();
+    report.copyMark();
+    const view = render(
+      <div role="dialog" aria-modal="true">
+        <div role="listbox" tabIndex={-1} />
+      </div>,
+    );
+    const event = paste(view.getByRole("listbox"));
+    expect(report.editor.getState().model.overlays).toHaveLength(1);
+    expect(event.defaultPrevented).toBe(false);
   });
 });
