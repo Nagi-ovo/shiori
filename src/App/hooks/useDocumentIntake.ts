@@ -42,7 +42,7 @@ function mobileDocumentReferenceLabel(ref: MobileDocumentReference): string {
 
 interface DocumentIntakeParams {
   handleDocumentPayload: (payload: LoadedDocumentPayload) => Promise<unknown>;
-  handleFile: (file: File) => Promise<unknown>;
+  handleFiles: (files: File[]) => Promise<void>;
   handleFolderPath: (path: string) => Promise<unknown> | unknown;
   setNativeExpired: Dispatch<SetStateAction<boolean>>;
 }
@@ -54,10 +54,8 @@ interface DocumentIntakeParams {
  * the iOS/Android share/open queue, and the embedded browser panel's nav/open
  * events. Moved verbatim from the App God-component.
  *
- * The open pipeline itself (handleDocumentPayload / handleFile) stays in App —
- * it is entangled with tab state — and is passed in, so this hook is purely
- * "listen for an incoming document, then hand it to the pipeline". pickFile
- * and its ref bridge also stay in App (they depend on document-kind gating).
+ * Hand one browser drop to acquisition. Native paths and mobile deliveries
+ * have their own classification and deduplication rules below.
  *
  * Platform coverage note (AGENTS.md fact #9): only the desktop routes
  * (nativeDragDrop, nativePaths) can be exercised from a dev build here; the
@@ -78,7 +76,7 @@ function reportNativeRouteFailure(route: string, err: unknown): void {
 
 export function useDocumentIntake({
   handleDocumentPayload,
-  handleFile,
+  handleFiles,
   handleFolderPath,
   setNativeExpired,
 }: DocumentIntakeParams): { openPlatformPath: (path: string) => Promise<void> } {
@@ -143,15 +141,7 @@ export function useDocumentIntake({
       e.preventDefault();
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (files.length === 0) return;
-      void (async () => {
-        for (const file of files) {
-          try {
-            await handleFile(file);
-          } catch (err) {
-            showPlatformOpenError(err, file.name, t, file.name);
-          }
-        }
-      })().catch((err) => reportNativeRouteFailure("web-drop", err));
+      void handleFiles(files).catch((err) => reportNativeRouteFailure("web-drop", err));
     };
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
@@ -159,7 +149,7 @@ export function useDocumentIntake({
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [handleFile, t]);
+  }, [handleFiles]);
 
   // Open a file from a native path through the normal in-app pipeline —
   // used by Finder file associations below and by the export toast's

@@ -83,7 +83,7 @@ export async function openNonPdf(
     }
     throw err;
   }
-  const { shouldActivate, shouldContinue } = openClaim(ports, options);
+  const { claim, shouldActivate, shouldContinue } = openClaim(ports, options);
   let pendingCacheId = payload.cacheId;
   const abandon = () => abandonOpen(ports, options.tabId, pendingCacheId);
   if (!(await ports.persistActive())) return;
@@ -98,7 +98,10 @@ export async function openNonPdf(
     (tabSource.type !== "cache" ? sourcePayload.cacheId : undefined);
   const existing = options.skipDuplicateCheck
     ? null
-    : await findExistingTab(ports, payload.kind, tabSource, contentHash);
+    : await findExistingTab({
+        ports, kind: payload.kind, candidate: tabSource, hash: contentHash,
+        selectedCopyId: payload.cacheId,
+      });
   if (existing && existing.id !== options.tabId) {
     if (
       sourcePayload.cacheId &&
@@ -110,7 +113,7 @@ export async function openNonPdf(
       if (options.tabId) abandon();
       return;
     }
-    await ports.activateLoadedTab(existing.id);
+    await ports.reuseTab({ tabId: existing.id, claim });
     return;
   }
   if (!shouldContinue()) return abandon();

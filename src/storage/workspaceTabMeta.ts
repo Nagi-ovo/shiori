@@ -25,6 +25,8 @@ export function isWorkspaceTabMeta(value: unknown): value is WorkspaceTabMeta {
     isDocumentSource(tab.source) &&
     (tab.workingCopyCacheId === undefined ||
       typeof tab.workingCopyCacheId === "string") &&
+    (tab.publishedTextCopyId === undefined ||
+      typeof tab.publishedTextCopyId === "string") &&
     (tab.textDirty === undefined || typeof tab.textDirty === "boolean") &&
     (tab.hash === undefined || typeof tab.hash === "string") &&
     (tab.sourceHash === undefined || typeof tab.sourceHash === "string") &&

@@ -39,15 +39,20 @@ import type { IntakePorts, PdfOpenInput, PdfOpenOptions } from "./types";
  * supersedes this one, and a superseded open still builds its tab, it just
  * does not take the screen.
  */
-export function openPdf(
+export async function openPdf(
   input: PdfOpenInput,
   options: PdfOpenOptions,
   ports: IntakePorts,
 ): Promise<void> {
-  const { shouldActivate, shouldContinue } = openClaim(ports, options);
-  return ports.enqueuePdfOpen(() =>
+  const { claim, shouldActivate, shouldContinue } = openClaim(ports, options);
+  const reuse = await ports.enqueuePdfOpen(() =>
     runPdfOpen(input, options, ports, shouldActivate, shouldContinue),
   );
+  // An unloaded tab restores through this same queue. Release its slot
+  // before waiting for that restore, then check who still owns the screen.
+  if (reuse && shouldActivate()) {
+    await ports.reuseTab({ tabId: reuse.tabId, claim });
+  }
 }
 
 async function runPdfOpen(
@@ -56,9 +61,10 @@ async function runPdfOpen(
   ports: IntakePorts,
   shouldActivate: () => boolean,
   shouldContinue: () => boolean,
-): Promise<void> {
+): Promise<{ tabId: string } | void> {
   const { store, engine } = ports;
   let pendingCacheId = input.cacheId;
+  let sourceHash = input.hash;
   const abandon = () => abandonOpen(ports, options.tabId, pendingCacheId);
   // An open that ends without its tab hands a dropped file's reserved cache
   // row back; a row a tab or recent still points at is kept.
@@ -82,7 +88,8 @@ async function runPdfOpen(
     });
     pendingCacheId = sourcePayload.cacheId;
     const tabSource = sourceForPayload(sourcePayload);
-    const hash = input.hash ?? (await sha256Hex(input.bytes));
+    const hash = sourceHash ?? (await sha256Hex(input.bytes));
+    sourceHash = hash;
     const settings = ports.settings();
     const explicitPdfView = options.pdfView
       ? pdfViewForLayout(options.pdfView, settings.compactLayout)
@@ -91,7 +98,7 @@ async function runPdfOpen(
       explicitPdfView ?? defaultPdfView(settings.compactLayout);
     const existing = options.skipDuplicateCheck
       ? null
-      : await findExistingTab(ports, "pdf", tabSource, hash);
+      : await findExistingTab({ ports, kind: "pdf", candidate: tabSource, hash });
     if (existing && existing.id !== options.tabId) {
       if (
         sourcePayload.cacheId &&
@@ -104,8 +111,7 @@ async function runPdfOpen(
         if (options.tabId) abandon();
         return;
       }
-      await ports.activateLoadedTab(existing.id);
-      return;
+      return { tabId: existing.id };
     }
     const { doc, bytes: keep } = await engine.load(input.bytes, {
       password: input.password,
@@ -408,14 +414,16 @@ async function runPdfOpen(
         }));
         return;
       }
+      const { bytes, ...source } = input;
+      // Only a new upload has a private reservation. A restored tab might
+      // have newer bytes in its runtime snapshot than in the source cache.
       ports.ui.requestPassword({
-        // The full request frame: a restored tab keeps its identity, view,
-        // duplicate policy and activation guard when the password retry
-        // re-enters.
-        input: { ...input, cacheId: pendingCacheId, password: undefined },
+        input: pendingCacheId && !input.cacheId && !options.tabId && sourceHash
+          ? { ...source, kind: "reserved", cacheId: pendingCacheId, hash: sourceHash, password: undefined }
+          : { ...source, kind: "snapshot", bytes, cacheId: pendingCacheId, password: undefined },
         // Not the claim: submitting the password is a new act by the reader,
         // and the retry claims afresh like any other open.
-        options: { ...options, claim: undefined },
+        options: { ...options, password: undefined, claim: undefined },
         wrongPassword: !!input.password,
       });
       return;

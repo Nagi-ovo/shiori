@@ -197,9 +197,10 @@ describe("reserved workspace source writes", () => {
       size: 4,
       bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
     });
-    const cacheId = input.cacheId!;
+    if (!input.cacheId) throw new Error("Expected the upload to be reserved");
+    const cacheId = input.cacheId;
 
-    makePasswordPromptRetryable({ input, options: {} });
+    makePasswordPromptRetryable({ input: { ...input, kind: "snapshot" }, options: {} });
 
     expect(reservedWorkspaceSourceIds()).not.toContain(cacheId);
     await Bun.sleep(0);

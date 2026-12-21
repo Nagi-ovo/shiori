@@ -89,6 +89,7 @@ export function metaFromRuntimeTab(tab: WorkspaceRuntimeTab): WorkspaceTabMeta {
     size: tab.size,
     source: tab.source,
     workingCopyCacheId: tab.workingCopyCacheId,
+    publishedTextCopyId: tab.publishedTextCopyId,
     // Same reason as the export fields below: an unsaved text edit must still
     // look unsaved after a restart, not silently clean.
     textDirty: tab.textDirty,

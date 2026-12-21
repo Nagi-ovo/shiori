@@ -63,6 +63,10 @@ export type WorkspaceTabMeta = {
   // resources and identity while edits autosave into this app-local working
   // copy. The working copy is always preferred when restoring the tab.
   workingCopyCacheId?: string;
+  // Last edition this tab published to history. Autosave can replace the
+  // working copy many times before the next visit to Home. This is only a
+  // version check, never an additional reference to cached bytes.
+  publishedTextCopyId?: string;
   // Text documents only: there are edits in the working copy that have not
   // been written back to the file the tab was opened from. Persisted so the
   // unsaved marker — and the warning on close — survive a restart, exactly

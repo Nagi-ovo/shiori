@@ -1,6 +1,8 @@
+import { sourceKey } from "../../documents/types";
 import type { RuntimeSessionRecord } from "../../storage/runtimeSessions";
 import { documentSourcePayloadFields } from "../tabSources";
 import type { WorkspaceRuntimeTab } from "../types";
+import type { NavigationClaim } from "../workspaceStore";
 import { openDocument } from "./openDocument";
 import type { TabSourceRead } from "./readTabSource";
 import type { IntakePorts } from "./types";
@@ -41,7 +43,7 @@ const needsLoad = (tab: WorkspaceRuntimeTab | undefined) =>
  */
 export function loadActiveTab(
   ports: ColdLoadPorts,
-  options: ColdLoadOptions = {},
+  options: ColdLoadOptions = { kind: "navigate" },
 ): Promise<void> {
   const { tabs, activeTabId } = ports.store.getState();
   const tab = tabs.find((candidate) => candidate.id === activeTabId);
@@ -49,18 +51,20 @@ export function loadActiveTab(
   return Promise.resolve();
 }
 
-export type ColdLoadOptions = {
+export type ColdLoadOptions =
+  | { kind: "navigate" }
+  /** A picker selection that already claimed the screen before the swap. */
+  | { kind: "reuse"; claim: NavigationClaim }
   /**
    * Load without superseding any open already in flight. A restore retrying
    * after it lost its claim must not outrank the open that took it: at launch
    * that is the document handed in by the CLI, Finder or an Android intent,
    * and a fresh claim here put the saved workspace's tab back on screen in
-   * its place. For the same reason it never opens the password dialog, whose
-   * one slot may hold that open's prompt: an encrypted tab is left "password
-   * required" for the reader to unlock from the tab.
+   * its place. For the same reason a background restore must not add a
+   * password prompt to the reader's selection. The encrypted tab stays
+   * "password required" for the reader to unlock from the tab.
    */
-  follow?: boolean;
-};
+  | { kind: "follow" };
 
 /**
  * Settles a restore that gave up. A tab left saying "loading" is one this
@@ -78,7 +82,7 @@ export function settleSupersededLoad(
     .updateTab(tabId, (tab) =>
       tab.status === "loading" ? { ...tab, status: "unloaded" } : tab,
     );
-  return loadActiveTab(ports, { follow: true });
+  return loadActiveTab(ports, { kind: "follow" });
 }
 
 /**
@@ -89,7 +93,7 @@ export function settleSupersededLoad(
 export async function coldLoadTab(
   tabId: string,
   ports: ColdLoadPorts,
-  options: ColdLoadOptions = {},
+  options: ColdLoadOptions = { kind: "navigate" },
 ): Promise<void> {
   const { store } = ports;
   const tab = store.getState().tabs.find((candidate) => candidate.id === tabId);
@@ -97,13 +101,18 @@ export async function coldLoadTab(
   // Claimed now, before the reads below, not when the bytes are in hand: a
   // claim taken after them outranked any open that began meanwhile, so a
   // document handed in at launch lost the screen to the saved workspace's tab.
-  const claim = options.follow
-    ? store.getState().observeNavigation()
-    : store.getState().claimOpen();
+  const state = store.getState();
+  const claim = options.kind === "reuse" ? options.claim
+    : options.kind === "follow" ? state.observeNavigation() : state.claimOpen();
   store.getState().updateTab(tabId, (current) => ({ ...current, status: "loading" }));
   const isOnScreen = () =>
     store.getState().activeTabId === tabId &&
     store.getState().tabs.some((candidate) => candidate.id === tabId);
+  // Another selected file can be visible by the time the reader answers
+  // this tab's password. Only that original source can accept the answer.
+  const sameSource = () => store.getState().tabs.some((candidate) =>
+    candidate.id === tabId && sourceKey(candidate.source) === sourceKey(tab.source),
+  );
   let reload: Promise<void> | undefined;
   try {
     await ports.storageRepaired();
@@ -130,9 +139,10 @@ export async function coldLoadTab(
         textView: tab.textView,
         workingCopyCacheId: loaded.workingCopyCacheId,
         skipDuplicateCheck: true,
-        shouldActivate: isOnScreen,
+        shouldActivate: options.kind === "reuse" ? sameSource : isOnScreen,
+        foregroundIntent: claim.retryIntent,
         claim,
-        deferPassword: options.follow,
+        deferPassword: options.kind === "follow",
       },
       ports,
     );

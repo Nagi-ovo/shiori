@@ -380,6 +380,7 @@ function RecentRow({
   onForget: () => void;
 }) {
   const { t } = useTranslation();
+  const stateId = useId();
   const [hover, setHover] = useState(false);
   const [tooltipAt, setTooltipAt] = useState<TooltipPoint | null>(null);
   const tooltipPosition = tooltipAt ? placeTooltip(tooltipAt) : null;
@@ -421,6 +422,7 @@ function RecentRow({
           type="button"
           onClick={onClick}
           aria-label={entry.name}
+          aria-describedby={entry.textDirty ? stateId : undefined}
           data-recent-open
           style={{
             appearance: "none",
@@ -510,6 +512,13 @@ function RecentRow({
                     : t("landing.recentPages", { count: entry.pages })}{" "}
                 · {formatBytes(entry.size)}
               </span>
+              {entry.textDirty ? (
+                <span id={stateId} style={{ color: T.ink, font: "var(--opx-type-hint)" }}>
+                  {entry.path || entry.webFileHandleId
+                    ? t("documents.unsavedEdits")
+                    : t("documents.unsavedCopy")}
+                </span>
+              ) : null}
               {needsAccess ? (
                 <span
                   title={t("landing.recentNeedsAccessHint")}

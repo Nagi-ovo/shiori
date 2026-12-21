@@ -17,7 +17,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const markdown = (overrides: Partial<WorkspaceRuntimeTab> = {}) =>
+const markdown = (overrides: Partial<WorkspaceRuntimeTab> = {}): WorkspaceRuntimeTab =>
   ({
     id: "md",
     kind: "markdown",
@@ -25,9 +25,10 @@ const markdown = (overrides: Partial<WorkspaceRuntimeTab> = {}) =>
     size: 5,
     text: "hello",
     status: "loaded",
+    updatedAt: 1,
     source: { type: "path", path: "/n/notes.md" },
     ...overrides,
-  }) as WorkspaceRuntimeTab;
+  });
 
 function setup(tab = markdown(), overrides: Partial<TextSourcePorts> = {}) {
   const store = createWorkspaceStore({ tabs: [tab], activeTabId: tab.id, folderPaths: [] });
@@ -344,8 +345,8 @@ describe("saving to the source file", () => {
     expect(notices).toEqual([{ kind: "savedNoChanges" }]);
   });
 
-  test("with nowhere to write, the web downloads and the desktop says so", async () => {
-    const tab = markdown({ textDirty: true, source: { type: "cache", id: "c" } });
+  test("with no durable source, the web downloads and the desktop says so", async () => {
+    const tab = markdown({ textDirty: true, source: { type: "ephemeral" } });
     const noOrigin = (requiresOrigin: boolean): TextSourcePorts["writeBack"] => ({
       target: () => null,
       write: async () => ({ status: "written" }),
@@ -358,9 +359,44 @@ describe("saving to the source file", () => {
     await web.sources.saveToSource("md");
     await desktop.sources.saveToSource("md");
 
-    expect(web.notices).toEqual([{ kind: "savedAs", path: "~/Downloads/notes.md" }]);
+    expect(web.notices).toEqual([{
+      kind: "savedAs", path: "~/Downloads/notes.md", platform: "web",
+    }]);
     expect(web.tabNow().textDirty).toBe(false);
     expect(desktop.notices).toEqual([{ kind: "saveOriginMissing", title: "notes.md" }]);
     expect(desktop.tabNow().textDirty).toBe(true);
+  });
+
+  test("a cached edition can be saved separately on desktop after cancellation or failure", async () => {
+    const tab = markdown({ textDirty: true, text: "My version", source: { type: "cache", id: "copy" } });
+    let result: "cancel" | "fail" | "save" = "cancel";
+    const saved: string[] = [];
+    const { sources, notices, tabNow } = setup(tab, {
+      writeBack: {
+        requiresOrigin: true,
+        target: () => null,
+        write: async () => { throw new Error("Unexpected file replacement"); },
+        saveAs: async (bytes) => {
+          if (result === "cancel") return { status: "cancelled" };
+          if (result === "fail") throw new Error("Disk full");
+          saved.push(new TextDecoder().decode(bytes));
+          return { status: "saved", path: "/copies/notes.md", platform: "desktop" };
+        },
+      },
+    });
+    await sources.saveToSource("md");
+    expect(tabNow().textDirty).toBe(true);
+    expect(notices).toEqual([]);
+    result = "fail";
+    await sources.saveToSource("md");
+    expect(tabNow().textDirty).toBe(true);
+    expect(notices.at(-1)?.kind).toBe("saveFailed");
+    result = "save";
+    await sources.saveToSource("md");
+    expect(saved).toEqual(["My version"]);
+    expect(notices.at(-1)).toEqual({
+      kind: "savedAs", path: "/copies/notes.md", platform: "desktop",
+    });
+    expect(tabNow().textDirty).toBe(false);
   });
 });

@@ -31,8 +31,9 @@ function activatePorts(store: WorkspaceStore, overrides: Partial<ActivateTabPort
     store,
     flushTextSources: async () => {},
     persistActivePdf: async () => true,
-    beforeActivate: () => {},
-    applyActivation: (target) => {
+    clearPasswordPrompt: () => {},
+    clearError: () => {},
+    applyActivation: ({ target }) => {
       activated.push(target?.id ?? null);
       store.setState({ activeTabId: target?.id ?? null });
     },
@@ -65,7 +66,7 @@ function closePorts(store: WorkspaceStore, overrides: Partial<CloseTabPorts> = {
     reportDraftSaveFailed: (closing) => reports.push(`draft:${closing.id}`),
     reportClosedUnexported: (closing) => reports.push(`unexported:${closing.id}`),
     clearPasswordPrompt: () => {},
-    applyActivation: (target) => {
+    applyActivation: ({ target }) => {
       activated.push(target?.id ?? null);
       store.setState({ activeTabId: target?.id ?? null });
     },
@@ -75,6 +76,65 @@ function closePorts(store: WorkspaceStore, overrides: Partial<CloseTabPorts> = {
 }
 
 describe("activateTab", () => {
+  test.each(["a", "b"])("reusing %s keeps the picker's other files and prompts", async (tabId) => {
+    const store = workspace(["a", "b"], "a");
+    const intent = store.getState().claimForegroundIntent();
+    const opening = store.getState().claimOpen(intent);
+    let asking = true;
+    const { ports } = activatePorts(store, {
+      clearPasswordPrompt: () => { asking = false; },
+    });
+
+    await activateTab({ kind: "reuse", tabId, ports, claim: opening });
+
+    expect(store.getState().activeTabId).toBe(tabId);
+    expect(asking).toBe(true);
+    expect(opening.ownsForeground()).toBe(true);
+    expect(store.getState().claimOpen(intent).ownsForeground()).toBe(true);
+  });
+
+  test("a new selection while saving wins before its first file loads", async () => {
+    const store = workspace(["a", "b"], "a");
+    const { ports } = activatePorts(store, {
+      persistActivePdf: async () => {
+        store.getState().claimForegroundIntent();
+        return true;
+      },
+    });
+
+    await activateTab({ kind: "reuse", tabId: "b", ports, claim: store.getState().claimOpen() });
+
+    expect(store.getState().activeTabId).toBe("a");
+  });
+
+  test("a click on the active tab interrupts a slower reuse", async () => {
+    const store = workspace(["a", "b"], "a");
+    const { ports } = activatePorts(store);
+    const claim = store.getState().claimOpen();
+    const pending = activateTab({ kind: "reuse", tabId: "b", ports, claim });
+    await activateTab({ kind: "navigate", tabId: "a", ports });
+    await pending;
+    expect(store.getState().activeTabId).toBe("a");
+  });
+
+  test("only a successful manual switch dismisses the pending password", async () => {
+    const store = workspace(["a", "b"], "a");
+    let asking = true;
+    let saved = false;
+    const { ports } = activatePorts(store, {
+      persistActivePdf: async () => saved,
+      clearPasswordPrompt: () => { asking = false; },
+    });
+
+    await activateTab({ kind: "navigate", tabId: "b", ports });
+    expect(store.getState().activeTabId).toBe("a");
+    expect(asking).toBe(true);
+    saved = true;
+    await activateTab({ kind: "navigate", tabId: "b", ports });
+    expect(store.getState().activeTabId).toBe("b");
+    expect(asking).toBe(false);
+  });
+
   test("activates the tab record as it is after the flushes, not before", async () => {
     const store = workspace(["a", "b"], "a");
     let received: WorkspaceRuntimeTab | null = null;
@@ -87,12 +147,12 @@ describe("activateTab", () => {
         });
         return true;
       },
-      applyActivation: (target) => {
+      applyActivation: ({ target }) => {
         received = target;
       },
     });
 
-    await activateTab("b", ports);
+    await activateTab({ kind: "navigate", tabId: "b", ports });
 
     expect(received).toMatchObject({ id: "b", title: "renamed" });
   });
@@ -105,7 +165,7 @@ describe("activateTab", () => {
       },
     });
 
-    await activateTab("b", ports);
+    await activateTab({ kind: "navigate", tabId: "b", ports });
 
     expect(activated).toEqual([]);
     expect(store.getState().activeTabId).toBe("a");
@@ -118,7 +178,7 @@ describe("activateTab", () => {
       persistActivePdf: async () => false,
     });
 
-    await activateTab("b", ports);
+    await activateTab({ kind: "navigate", tabId: "b", ports });
 
     expect(activated).toEqual([]);
   });
@@ -130,9 +190,10 @@ describe("activateTab", () => {
       releaseFirst = () => resolve(true);
     });
     const click = (tabId: string, persist: () => Promise<boolean>) =>
-      activateTab(tabId, {
-        ...activatePorts(store).ports,
-        persistActivePdf: persist,
+      activateTab({
+        kind: "navigate",
+        tabId,
+        ports: activatePorts(store, { persistActivePdf: persist }).ports,
       });
 
     const toB = click("b", () => firstPersist);
@@ -152,7 +213,7 @@ describe("activateTab", () => {
       },
     });
 
-    await expect(activateTab("b", ports)).rejects.toThrow("disk full");
+    await expect(activateTab({ kind: "navigate", tabId: "b", ports })).rejects.toThrow("disk full");
     expect(transitions).toEqual([true, false]);
   });
 
@@ -164,7 +225,7 @@ describe("activateTab", () => {
       },
     });
 
-    await activateTab("b", ports);
+    await activateTab({ kind: "navigate", tabId: "b", ports });
 
     expect(reports).toEqual(["a: Error: QuotaExceededError"]);
     expect(activated).toEqual([]);
@@ -182,7 +243,7 @@ describe("goHome", () => {
       recordTextRecent: () => true,
       reportTextSaveFailed: () => reports.push("text"),
       clearPasswordPrompt: () => {},
-      applyActivation: (target) => store.setState({ activeTabId: target?.id ?? null }),
+      applyActivation: ({ target }) => store.setState({ activeTabId: target?.id ?? null }),
       ...overrides,
     };
     return { ports, reports };
@@ -205,11 +266,24 @@ describe("goHome", () => {
     });
 
     const home = goHome(homePorts(store, { persistActive: () => save }).ports);
-    await activateTab("b", activatePorts(store).ports);
+    await activateTab({ kind: "navigate", tabId: "b", ports: activatePorts(store).ports });
     releaseSave();
     await home;
 
     expect(store.getState().activeTabId).toBe("b");
+  });
+
+  test("Home yields during a newer selection's first byte read", async () => {
+    const store = workspace(["a"], "a");
+    const { ports } = homePorts(store, {
+      persistActive: async () => {
+        store.getState().claimForegroundIntent();
+        return true;
+      },
+    });
+
+    await goHome(ports);
+    expect(store.getState().activeTabId).toBe("a");
   });
 
   test("stays on the document when it could not be saved", async () => {

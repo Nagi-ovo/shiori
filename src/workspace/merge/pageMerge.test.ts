@@ -163,8 +163,19 @@ describe("page merge", () => {
     const ok = await merging;
 
     expect(ok).toBe(false);
-    expect(open.isCurrent()).toBe(true);
+    expect(open.ownsForeground()).toBe(true);
     expect(pageIds()).toEqual(["p1", "p2"]);
+  });
+
+  test("an older file finishing its read cannot cancel a later paste", async () => {
+    const { store, merges, pageIds } = setup();
+    const older = store.getState().claimForegroundIntent();
+    store.getState().claimNavigation();
+    const insert = merges.begin({ placement: { kind: "append" }, ...announce });
+    store.getState().claimOpen(older);
+
+    expect(await insert(new Uint8Array([9]), "scan.pdf")).toBe(true);
+    expect(pageIds()).toHaveLength(3);
   });
 
   test("two quick pastes both land, the second after the first", async () => {

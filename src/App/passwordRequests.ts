@@ -12,13 +12,19 @@ export type PasswordChallenge = {
 
 type Attempt = {
   pending: PendingPassword;
-  grant?: ReturnType<typeof reserveWebFileHandles>;
+  grant: ReturnType<typeof reserveWebFileHandles> | undefined;
 };
+
+type Phase =
+  | { kind: "detached" }
+  | { kind: "idle" }
+  | { kind: "asking"; attempt: Attempt }
+  | { kind: "opening"; attempt: Attempt };
 
 /**
  * A PDF open can return to the picker with just a password prompt, before
- * there is a tab. Keep its file from that moment until retry hands it to a
- * tab or another prompt. Only the visible attempt can accept input.
+ * there is a tab. Protect every file on arrival and prompt in selection
+ * order. Only the visible dialog can answer or dismiss its own request.
  */
 export function createPasswordRequests({
   show,
@@ -26,73 +32,96 @@ export function createPasswordRequests({
   abandon,
 }: {
   show: (challenge: PasswordChallenge | null) => void;
-  retry: (input: { pending: PendingPassword; password: string }) => Promise<void>;
+  retry: (input: { pending: PendingPassword; password: string }) => Promise<PendingPassword | void>;
   abandon: (pending: PendingPassword) => void;
 }) {
-  let attached = false;
-  let current: Attempt | null = null;
+  const waiting: Attempt[] = [];
+  let phase: Phase = { kind: "detached" };
   let sequence = 0;
-  const attempts = new Set<Attempt>();
 
   function release(attempt: Attempt) {
-    if (!attempts.delete(attempt) || !attempt.grant) return;
+    if (!attempt.grant) return;
     attempt.grant.release();
+    attempt.grant = undefined;
     void pruneWebFileHandles();
   }
 
-  function cancel() {
-    if (!current) return;
-    const closing = current;
-    current = null;
-    show(null);
-    release(closing);
-    abandon(closing.pending);
+  function discard(attempt: Attempt) {
+    release(attempt);
+    abandon(attempt.pending);
   }
 
-  function request(pending: PendingPassword) {
-    if (!attached) return;
-    const id = pending.input.webFileHandleId;
-    const attempt: Attempt = { pending };
-    if (id) {
-      attempt.grant = reserveWebFileHandles();
-      attempt.grant.hold(id);
-    }
-    attempts.add(attempt);
-    const previous = current;
-    current = attempt;
-    if (previous) {
-      release(previous);
-      abandon(previous.pending);
-    }
+  function advance() {
+    const next = waiting.shift();
+    if (next) return ask(next);
+    phase = { kind: "idle" };
+    show(null);
+  }
+
+  function ask(attempt: Attempt) {
+    const { pending } = attempt;
+    const visible = { kind: "asking", attempt } satisfies Phase;
+    phase = visible;
     show({
       id: ++sequence,
       fileName: pending.input.name,
       wrongPassword: pending.wrongPassword,
       onClose() {
-        if (current === attempt) cancel();
+        if (phase !== visible) return;
+        discard(attempt);
+        advance();
       },
       async onSubmit(password) {
-        if (current !== attempt) return;
-        current = null;
+        if (phase !== visible) return;
+        const opening = { kind: "opening", attempt } satisfies Phase;
+        phase = opening;
         show(null);
+        let again: PendingPassword | void = undefined;
         try {
-          await retry({ pending, password });
+          again = await retry({ pending, password });
         } finally {
-          // A wrong password can already have opened another prompt.
-          release(attempt);
+          if (again && phase === opening) {
+            ask({ ...attempt, pending: again });
+          } else {
+            release(attempt);
+            // Navigation while the file was loading withdrew this prompt.
+            if (again) abandon(again);
+            if (phase === opening) advance();
+          }
         }
       },
     });
   }
 
-  function attach() {
-    attached = true;
-    return () => {
-      attached = false;
-      current = null;
-      for (const attempt of attempts) release(attempt);
-    };
+  function request(pending: PendingPassword) {
+    if (phase.kind === "detached") return;
+    const id = pending.input.webFileHandleId;
+    const grant = id ? reserveWebFileHandles() : undefined;
+    if (id) grant?.hold(id);
+    const attempt = { pending, grant };
+    if (phase.kind === "idle") ask(attempt);
+    else waiting.push(attempt);
   }
 
-  return { attach, request, cancel };
+  function clear(next: "idle" | "detached") {
+    if (phase.kind === "detached") return;
+    const previous = phase;
+    phase = { kind: next };
+    if (previous.kind === "asking") {
+      if (next === "idle") show(null);
+      discard(previous.attempt);
+    } else if (previous.kind === "opening" && next === "detached") {
+      release(previous.attempt);
+    }
+    for (const attempt of waiting.splice(0)) discard(attempt);
+  }
+
+  return {
+    attach() {
+      phase = { kind: "idle" };
+      return () => clear("detached");
+    },
+    request,
+    cancel: () => clear("idle"),
+  };
 }

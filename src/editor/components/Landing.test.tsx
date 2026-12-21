@@ -112,6 +112,24 @@ describe("Landing recent documents", () => {
     expect(opened[0]).toMatchObject(notes);
   });
 
+  test("distinguishes an edited original and a separate unsaved copy with the same name", () => {
+    const note = {
+      kind: "markdown", name: "Meeting.md", pages: 0, textDirty: true, size: 92,
+    } satisfies Omit<RecentEntry, "savedAt">;
+    recordRecent({ ...note, webFileHandleId: "file", cacheId: "linked" });
+    recordRecent({ ...note, cacheId: "separate" });
+    const reopened: string[] = [];
+    const view = renderLanding({
+      onReopen: async (entry) => {
+        if (entry.cacheId) reopened.push(entry.cacheId);
+        return true;
+      },
+    });
+    expect(view.getByText("Unsaved edits")).toBeTruthy();
+    fireEvent.click(view.getByText("Unsaved copy"));
+    expect(reopened).toEqual(["separate"]);
+  });
+
   test("shows an app-local Markdown recent on desktop and web", async () => {
     recordRecent({
       name: "notes.md",
@@ -399,14 +417,12 @@ describe("Landing drop handling", () => {
     }
   });
 
-  test("one unreadable file does not abandon the rest of the drop", async () => {
-    const opened: string[] = [];
+  test("dropping multiple files keeps their selection order", async () => {
+    let selection: string[] = [];
     const view = render(
       <Landing
-        onOpen={async (file) => {
-          if (!file) throw new Error("Expected a dropped file");
-          if (file.name === "broken.pdf") throw new Error("unreadable");
-          opened.push(file.name);
+        onOpen={(files) => {
+          selection = files?.map((file) => file.name) ?? [];
         }}
         onReopen={async () => false}
         onOpenChangelog={() => undefined}
@@ -416,11 +432,11 @@ describe("Landing drop handling", () => {
     dropOn(view, {
       files: [
         new File(["a"], "first.pdf", { type: "application/pdf" }),
-        new File(["b"], "broken.pdf", { type: "application/pdf" }),
+        new File(["b"], "notes.md"),
         new File(["c"], "third.pdf", { type: "application/pdf" }),
       ],
     });
 
-    await waitFor(() => expect(opened).toEqual(["first.pdf", "third.pdf"]));
+    await waitFor(() => expect(selection).toEqual(["first.pdf", "notes.md", "third.pdf"]));
   });
 });

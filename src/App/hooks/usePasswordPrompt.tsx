@@ -5,7 +5,7 @@ import {
   settleSupersededLoad,
   type ColdLoadPorts,
 } from "../../workspace/intake/coldLoad";
-import { openPdf } from "../../workspace/intake/openPdf";
+import { retryPassword } from "../../workspace/intake/retryPassword";
 import { showPlatformOpenError } from "../openErrors";
 import { createPasswordRequests, type PasswordChallenge } from "../passwordRequests";
 import { makePasswordPromptRetryable } from "../tabLifecyclePorts";
@@ -19,8 +19,9 @@ export function usePasswordPrompt(intake: ColdLoadPorts) {
     retry: async ({ pending, password }) => {
       const { input, options } = pending;
       try {
-        await openPdf({ ...input, password }, options, intake);
+        return await retryPassword({ pending, password, ports: intake });
       } catch (error) {
+        makePasswordPromptRetryable(pending);
         showPlatformOpenError(error, input.name, i18n.t, input.path);
       } finally {
         // A superseded load must not force a second prompt on the next visit.

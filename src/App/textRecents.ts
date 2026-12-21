@@ -2,6 +2,7 @@ import { isTextDocumentKind } from "../documents/types";
 import {
   canReopenRecent,
   getRecent,
+  recordLinkedText,
   recordRecent,
   replaceRecent,
   type RecentEntry,
@@ -43,9 +44,12 @@ export function recordTextRecent(tab: WorkspaceRuntimeTab): boolean {
   if (!recentEntry || !canReopenRecent({ entry: recentEntry, access: CAPABILITIES })) {
     return true;
   }
-  const recorded = tab.source.type === "cache" && tab.workingCopyCacheId
-    ? replaceRecent(tab.source, recentEntry)
-    : recordRecent(recentEntry);
+  const linked = tab.source.type === "path" || tab.source.type === "webFileHandle";
+  const recorded = linked && isTextDocumentKind(tab.kind)
+    ? recordLinkedText({ entry: recentEntry, previousCacheId: tab.publishedTextCopyId })
+    : tab.source.type === "cache" && tab.workingCopyCacheId
+      ? replaceRecent(tab.source, recentEntry)
+      : recordRecent(recentEntry);
   if (recorded) return true;
   const reopenCacheId = recentEntry.cacheId;
   return (

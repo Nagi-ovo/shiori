@@ -130,32 +130,26 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
     ports.notify({ kind: "recentMissing", detail });
   };
 
-  async function openFile(file: File): Promise<void> {
-    const kind = acceptedKind(file.name);
-    if (!kind) return;
-    if (kind !== "pdf") {
-      try {
-        // File.size is known before arrayBuffer(), so a large document is
-        // refused without first allocating all its bytes.
-        assertDocumentWithinFileLimit(kind, file.size);
-      } catch (error) {
-        if (error instanceof DocumentOpenPolicyError) {
-          ports.notify({ kind: "policyRefused", error, name: file.name, documentKind: kind });
-          return;
-        }
-        throw error;
-      }
-    }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await ports.open.document({ kind, name: file.name, size: file.size, bytes });
-  }
-
+  /** Browser drops and the fallback picker are both one selection. */
   async function openFiles(files: File[]): Promise<void> {
+    let foregroundIntent: number | undefined;
     for (const file of files) {
+      const { name, size } = file;
+      const kind = acceptedKind(name);
+      if (!kind) continue;
       try {
-        await openFile(file);
+        if (kind !== "pdf") assertDocumentWithinFileLimit(kind, size);
+        // Claim before reading, so a later choice can win during I/O. Read
+        // only this file until its tab or password request is ready.
+        foregroundIntent ??= ports.store.getState().claimForegroundIntent();
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        await ports.open.document({ kind, name, size, bytes }, { foregroundIntent });
       } catch (error) {
-        ports.notify({ kind: "openFailed", error, name: file.name, detail: file.name });
+        if (kind !== "pdf" && error instanceof DocumentOpenPolicyError) {
+          ports.notify({ kind: "policyRefused", error, name, documentKind: kind });
+        } else {
+          ports.notify({ kind: "openFailed", error, name, detail: name });
+        }
       }
     }
   }
@@ -175,11 +169,8 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
    * paths) and mobile, the File System Access picker on Chromium (a handle
    * that survives reload), the plain file input elsewhere.
    */
-  async function pick(file?: File): Promise<void> {
-    if (file) {
-      await openFile(file);
-      return;
-    }
+  async function pick(files?: File[]): Promise<void> {
+    if (files) return openFiles(files);
     const onError = (error: unknown, name?: string) =>
       ports.notify({ kind: "openFailed", error, name });
     try {
@@ -481,7 +472,7 @@ export function createDocumentAcquisition(ports: AcquirePorts) {
     return false;
   }
 
-  return { openFile, openFiles, pick, pickWorkspaceTarget, reselectTab, reopenRecent };
+  return { openFiles, pick, pickWorkspaceTarget, reselectTab, reopenRecent };
 }
 
 export type DocumentAcquisition = ReturnType<typeof createDocumentAcquisition>;

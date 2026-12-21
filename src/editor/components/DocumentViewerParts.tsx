@@ -4,6 +4,7 @@ import { T } from "../../design/tokens";
 import { Ic } from "./icons";
 import { IconBtn } from "./ui";
 import type { MarkdownViewMode } from "./DocumentViewer";
+import "./DocumentControls.css";
 
 export function MarkdownEditorLoading({ label }: { label: string }) {
   return (
@@ -140,44 +141,9 @@ export function DocumentControlBar({
 }) {
   if (!leading && !trailing) return null;
   return (
-    <div
-      style={{
-        flex: "0 0 auto",
-        minHeight: 36,
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "4px 12px",
-        // The active tab's colour, so the tab above joins this bar (see the
-        // PDF toolbar in ContextualToolbar).
-        background: T.paper,
-        borderBottom: `1px solid ${T.rule}`,
-      }}
-    >
-      <div
-        style={{
-          minWidth: 0,
-          flex: 1,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          flexWrap: "wrap",
-        }}
-      >
-        {leading}
-      </div>
-      {trailing ? (
-        <div
-          style={{
-            flex: "0 0 auto",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          {trailing}
-        </div>
-      ) : null}
+    <div className="shioriDocumentControls">
+      {leading ? <div className="shioriDocumentStatus">{leading}</div> : null}
+      {trailing ? <div className="shioriDocumentActions">{trailing}</div> : null}
     </div>
   );
 }

@@ -48,8 +48,7 @@ export type PdfOpenOptions = {
   /**
    * An encrypted document leaves its tab "password required" (retryable from
    * the tab) instead of opening the password dialog. For a load following an
-   * open it must not outrank: the dialog has one slot, and that open's prompt
-   * may be in it.
+   * open it must not outrank: the reader may be unlocking that selection.
    */
   deferPassword?: boolean;
 };
@@ -71,9 +70,13 @@ export type NonPdfPayload = LoadedDocumentPayload & {
   kind: Exclude<DocumentKind, "pdf">;
 };
 
-/** An open waiting on the password dialog; retried with the full frame. */
+/** New uploads already have a reserved local copy. For a path or handle
+ * keep the selected bytes, since the file can change while waiting. */
 export type PendingPassword = {
-  input: PdfOpenInput;
+  input: Omit<PdfOpenInput, "password" | "bytes"> & { password?: undefined } & (
+    | { kind: "reserved"; cacheId: string; hash: string }
+    | { kind: "snapshot"; bytes: Uint8Array }
+  );
   options: PdfOpenOptions;
   wrongPassword?: boolean;
 };
@@ -94,7 +97,7 @@ export type IntakePorts = {
 
   /** Saves the document on screen before another replaces it; false = stay. */
   persistActive: () => Promise<boolean>;
-  activateLoadedTab: (tabId: string) => Promise<void>;
+  reuseTab: (request: { tabId: string; claim: NavigationClaim }) => Promise<void>;
   /** A restore that lost its claim; the cold loader reads this back. */
   markSuperseded: (tabId: string) => void;
 

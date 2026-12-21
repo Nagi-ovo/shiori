@@ -50,10 +50,9 @@ const EMPTY_SESSION: ActiveSession = {
 /**
  * Who may take the screen when an async flow finishes.
  *
- * `generation` is claimed by every navigation and every open: only the holder
- * of the newest one may take the screen, so the reader's latest choice wins
- * rather than whichever flow finishes last. A superseded open still builds its
- * tab; it just stays in the background.
+ * `generation` advances on navigation and each foreground open. A late file
+ * from an earlier selection still builds its tab in the background without
+ * interrupting the reader's current choice.
  *
  * `foregroundIntent` is coarser: one intent can span a sequential multi-select
  * batch, so each picked document may come forward in turn, while a newer user
@@ -66,9 +65,9 @@ const EMPTY_SESSION: ActiveSession = {
 export type Navigation = { generation: number; foregroundIntent: number };
 
 export type NavigationClaim = {
-  /** No newer navigation or open has been claimed since. */
-  isCurrent: () => boolean;
-  /** Current, and the foreground intent this claim joined is still the newest. */
+  /** Only a member of a multi-file selection rejoins it on password entry. */
+  readonly retryIntent: number | undefined;
+  /** This choice still owns both the open generation and its selection. */
   ownsForeground: () => boolean;
 };
 
@@ -122,26 +121,27 @@ export function createWorkspaceStore(
   initial: Omit<WorkspaceState, "session" | "navigation">,
 ) {
   return create<WorkspaceState & WorkspaceActions>()((set, get) => {
+    const observe = ({
+      generation, foregroundIntent, retryIntent,
+    }: Navigation & Pick<NavigationClaim, "retryIntent">): NavigationClaim => ({
+      retryIntent,
+      ownsForeground: () => {
+        const current = get().navigation;
+        return current.generation === generation && current.foregroundIntent === foregroundIntent;
+      },
+    });
+
     const claim = (joinIntent?: number): NavigationClaim => {
       const { navigation } = get();
-      const generation = navigation.generation + 1;
-      const foregroundIntent = joinIntent ?? navigation.foregroundIntent + 1;
-      set({
-        navigation: {
-          generation,
-          foregroundIntent:
-            joinIntent === undefined
-              ? foregroundIntent
-              : navigation.foregroundIntent,
-        },
-      });
-      const isCurrent = () => get().navigation.generation === generation;
-      return {
-        isCurrent,
-        ownsForeground: () =>
-          isCurrent() &&
-          get().navigation.foregroundIntent === foregroundIntent,
+      if (joinIntent !== undefined && joinIntent !== navigation.foregroundIntent) {
+        return { retryIntent: joinIntent, ownsForeground: () => false };
+      }
+      const next = {
+        generation: navigation.generation + 1,
+        foregroundIntent: joinIntent ?? navigation.foregroundIntent + 1,
       };
+      set({ navigation: next });
+      return observe({ ...next, retryIntent: joinIntent });
     };
     return {
       ...initial,
@@ -171,16 +171,7 @@ export function createWorkspaceStore(
       setSession: (patch) => set({ session: { ...get().session, ...patch } }),
       claimNavigation: () => claim(),
       claimOpen: (joinIntent) => claim(joinIntent),
-      observeNavigation: () => {
-        const { generation, foregroundIntent } = get().navigation;
-        const isCurrent = () => get().navigation.generation === generation;
-        return {
-          isCurrent,
-          ownsForeground: () =>
-            isCurrent() &&
-            get().navigation.foregroundIntent === foregroundIntent,
-        };
-      },
+      observeNavigation: () => observe({ ...get().navigation, retryIntent: undefined }),
       claimForegroundIntent: () => {
         const foregroundIntent = get().navigation.foregroundIntent + 1;
         set({ navigation: { ...get().navigation, foregroundIntent } });
